@@ -1,0 +1,563 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		A30627912E0046C700C73945 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A306277B2E0046C500C73945 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A30627822E0046C500C73945;
+			remoteInfo = BlendShapeAvatarVideo;
+		};
+		A306279B2E0046C700C73945 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A306277B2E0046C500C73945 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A30627822E0046C500C73945;
+			remoteInfo = BlendShapeAvatarVideo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A30627832E0046C500C73945 /* BlendShapeAvatarVideo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BlendShapeAvatarVideo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30627902E0046C700C73945 /* BlendShapeAvatarVideoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BlendShapeAvatarVideoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A306279A2E0046C700C73945 /* BlendShapeAvatarVideoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BlendShapeAvatarVideoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A30627852E0046C500C73945 /* BlendShapeAvatarVideo */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BlendShapeAvatarVideo;
+			sourceTree = "<group>";
+		};
+		A30627932E0046C700C73945 /* BlendShapeAvatarVideoTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BlendShapeAvatarVideoTests;
+			sourceTree = "<group>";
+		};
+		A306279D2E0046C700C73945 /* BlendShapeAvatarVideoUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BlendShapeAvatarVideoUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A30627802E0046C500C73945 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A306278D2E0046C700C73945 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A30627972E0046C700C73945 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A306277A2E0046C500C73945 = {
+			isa = PBXGroup;
+			children = (
+				A30627852E0046C500C73945 /* BlendShapeAvatarVideo */,
+				A30627932E0046C700C73945 /* BlendShapeAvatarVideoTests */,
+				A306279D2E0046C700C73945 /* BlendShapeAvatarVideoUITests */,
+				A30627842E0046C500C73945 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A30627842E0046C500C73945 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A30627832E0046C500C73945 /* BlendShapeAvatarVideo.app */,
+				A30627902E0046C700C73945 /* BlendShapeAvatarVideoTests.xctest */,
+				A306279A2E0046C700C73945 /* BlendShapeAvatarVideoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A30627822E0046C500C73945 /* BlendShapeAvatarVideo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A30627A42E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideo" */;
+			buildPhases = (
+				A306277F2E0046C500C73945 /* Sources */,
+				A30627802E0046C500C73945 /* Frameworks */,
+				A30627812E0046C500C73945 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A30627852E0046C500C73945 /* BlendShapeAvatarVideo */,
+			);
+			name = BlendShapeAvatarVideo;
+			packageProductDependencies = (
+			);
+			productName = BlendShapeAvatarVideo;
+			productReference = A30627832E0046C500C73945 /* BlendShapeAvatarVideo.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A306278F2E0046C700C73945 /* BlendShapeAvatarVideoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A30627A72E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideoTests" */;
+			buildPhases = (
+				A306278C2E0046C700C73945 /* Sources */,
+				A306278D2E0046C700C73945 /* Frameworks */,
+				A306278E2E0046C700C73945 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A30627922E0046C700C73945 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A30627932E0046C700C73945 /* BlendShapeAvatarVideoTests */,
+			);
+			name = BlendShapeAvatarVideoTests;
+			packageProductDependencies = (
+			);
+			productName = BlendShapeAvatarVideoTests;
+			productReference = A30627902E0046C700C73945 /* BlendShapeAvatarVideoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A30627992E0046C700C73945 /* BlendShapeAvatarVideoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A30627AA2E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideoUITests" */;
+			buildPhases = (
+				A30627962E0046C700C73945 /* Sources */,
+				A30627972E0046C700C73945 /* Frameworks */,
+				A30627982E0046C700C73945 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A306279C2E0046C700C73945 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A306279D2E0046C700C73945 /* BlendShapeAvatarVideoUITests */,
+			);
+			name = BlendShapeAvatarVideoUITests;
+			packageProductDependencies = (
+			);
+			productName = BlendShapeAvatarVideoUITests;
+			productReference = A306279A2E0046C700C73945 /* BlendShapeAvatarVideoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A306277B2E0046C500C73945 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1640;
+				LastUpgradeCheck = 1640;
+				TargetAttributes = {
+					A30627822E0046C500C73945 = {
+						CreatedOnToolsVersion = 16.4;
+					};
+					A306278F2E0046C700C73945 = {
+						CreatedOnToolsVersion = 16.4;
+						TestTargetID = A30627822E0046C500C73945;
+					};
+					A30627992E0046C700C73945 = {
+						CreatedOnToolsVersion = 16.4;
+						TestTargetID = A30627822E0046C500C73945;
+					};
+				};
+			};
+			buildConfigurationList = A306277E2E0046C500C73945 /* Build configuration list for PBXProject "BlendShapeAvatarVideo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A306277A2E0046C500C73945;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A30627842E0046C500C73945 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A30627822E0046C500C73945 /* BlendShapeAvatarVideo */,
+				A306278F2E0046C700C73945 /* BlendShapeAvatarVideoTests */,
+				A30627992E0046C700C73945 /* BlendShapeAvatarVideoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A30627812E0046C500C73945 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A306278E2E0046C700C73945 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A30627982E0046C700C73945 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A306277F2E0046C500C73945 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A306278C2E0046C700C73945 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A30627962E0046C700C73945 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A30627922E0046C700C73945 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A30627822E0046C500C73945 /* BlendShapeAvatarVideo */;
+			targetProxy = A30627912E0046C700C73945 /* PBXContainerItemProxy */;
+		};
+		A306279C2E0046C700C73945 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A30627822E0046C500C73945 /* BlendShapeAvatarVideo */;
+			targetProxy = A306279B2E0046C700C73945 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A30627A22E0046C700C73945 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A30627A32E0046C700C73945 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A30627A52E0046C700C73945 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A30627A62E0046C700C73945 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideo;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A30627A82E0046C700C73945 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BlendShapeAvatarVideo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BlendShapeAvatarVideo";
+			};
+			name = Debug;
+		};
+		A30627A92E0046C700C73945 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideoTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BlendShapeAvatarVideo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BlendShapeAvatarVideo";
+			};
+			name = Release;
+		};
+		A30627AB2E0046C700C73945 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = BlendShapeAvatarVideo;
+			};
+			name = Debug;
+		};
+		A30627AC2E0046C700C73945 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Z6NKFV863F;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.BlendShapeAvatarVideoUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = BlendShapeAvatarVideo;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A306277E2E0046C500C73945 /* Build configuration list for PBXProject "BlendShapeAvatarVideo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A30627A22E0046C700C73945 /* Debug */,
+				A30627A32E0046C700C73945 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A30627A42E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A30627A52E0046C700C73945 /* Debug */,
+				A30627A62E0046C700C73945 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A30627A72E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A30627A82E0046C700C73945 /* Debug */,
+				A30627A92E0046C700C73945 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A30627AA2E0046C700C73945 /* Build configuration list for PBXNativeTarget "BlendShapeAvatarVideoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A30627AB2E0046C700C73945 /* Debug */,
+				A30627AC2E0046C700C73945 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A306277B2E0046C500C73945 /* Project object */;
+}
