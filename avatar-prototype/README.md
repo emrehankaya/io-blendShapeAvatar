@@ -383,6 +383,22 @@ tarama, kamera başına görünürlük (yazılımsal derinlik tamponu), cilt mas
 Python sonucuyla piksel düzeyinde aynı (`tools/compare_texture.py`: ortalama fark 0,00,
 birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn.
 
+**Örtülme sınırında doku (4 Aralık).** Bir avatarın göz iç köşelerinde açık renkli ince bir yay ve
+altında basamaklı çapraz bir çizgi görüldü. Geometri sağlamdı (fotoğrafsız çizimde iz yok); kusur
+dokudaydı. Göz köşesi, yan fotoğrafta burun sırtının arkasında kalır; oturtulan kafa fotoğrafla
+pikseli pikseline örtüşmediği için, "görünür" sayılan bölgenin tam sınırındaki dokular rengini öndeki
+şeyden (burun sırtının parlak kenarı) alıyordu, ve o fotoğrafın katkısı sınırda birden kesildiği için
+iki fotoğrafın ışığı arasında keskin bir çizgi kalıyordu. Düzeltme (`occlusion_falloff`, Python ve
+C++): her fotoğrafta, yakınında (yüz yüksekliğinin %1,5'i, yaklaşık 3 mm) en az 8 mm daha öndeki bir
+yüzey bulunan pikseller işaretlenir; işaretler aynı yarıçapta ortalanır ve fotoğrafın o dokudaki
+ağırlığı sınıra yaklaştıkça yumuşakça sıfıra iner. O bölgeyi başka bir fotoğraf (çoğunlukla öndeki)
+doldurur. Aynı çekimde izler kayboldu (`out/eyes/phone_before_after.jpg`); dokunun %2,7'si 10/255'ten
+fazla değişti, yüzün geri kalanında bozulma görülmedi. C++ ile Python farkı 0,006/255. iPhone 13'te
+doku pişirme 2,0–2,2 sn'den 2,3 sn'ye çıktı. Eski avatarlar yeniden üretilmedikçe eski dokularıyla
+kalır. Bu kusuru yakalayacak otomatik bir sınama yok (o çekim depoda değil); C++ ile Python'un aynı
+sonucu verdiği sınanıyor. İrisin alt kenarındaki tırtıklı görüntü ayrı bir kusurdur ("Göz bantları
+sabit") ve duruyor.
+
 ```bash
 .venv/bin/python tools/export_core.py texture <çekim> out/core_fixture/ad   # girdi + Python'un dokusu
 .venv/bin/python tools/compare_texture.py out/core_fixture/ad

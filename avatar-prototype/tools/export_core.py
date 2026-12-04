@@ -5,6 +5,8 @@
     export_core.py scenes                   -> assets/core/scenes/ (lighting presets for the phone)
     export_core.py fixture <capture> <out>  -> <out>/input.pack + <out>/expected.pack
     export_core.py texture <capture> <out>  -> <out>/texture_input.pack + texture_expected.pack
+    export_core.py texture-expected <out>   -> <out>/texture_expected.pack baked anew from <out>/texture_input.pack
+                                               (after the baking itself has changed; the capture is not needed)
     export_core.py compact <capture> <file> -> one small input pack (normal maps cropped to the
                                                face at 384 px, as the phone will produce them)
 
@@ -23,7 +25,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
-from avatarproto.pack import write_pack  # noqa: E402
+from avatarproto.pack import read_pack, write_pack  # noqa: E402
 from avatarproto.templates import binding_cache, depth_trust, get_template, measurable  # noqa: E402
 
 
@@ -181,6 +183,31 @@ def export_texture(capture: Path, out: Path) -> None:
     print(f"wrote {out}/texture_input.pack and texture_expected.pack (coverage {coverage:.3f})")
 
 
+def rebake_expected(out: Path) -> None:
+    """Bakes texture_expected.pack again from the fixture's own texture_input.pack, with the Python code as it is now."""
+    from avatarproto.fit import View
+    from avatarproto.landmarks import FaceObservation
+    from avatarproto.texture import bake_texture, without_eyeballs
+    tpl = get_template("ict")
+    binding = load_or_build_binding(tpl, binding_cache("ict"))
+    pack = read_pack(out / "texture_input.pack")
+    views, masks = [], []
+    for i in range(int(pack["view_count"][0])):
+        image = pack[f"v{i}_image"]
+        h, w = image.shape[:2]
+        fx, fy, cx, cy = (float(x) for x in pack[f"v{i}_K"])
+        K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1.0]])
+        obs = FaceObservation(pack[f"v{i}_landmarks"].astype(np.float64), np.zeros(478), {}, w, h)
+        views.append(View(image, obs, float(np.degrees(2 * np.arctan(h / 2 / fy))), K=K,
+                          R=pack[f"v{i}_R"].astype(np.float64), t=pack[f"v{i}_t"].astype(np.float64)))
+        masks.append(pack[f"v{i}_skin_mask"])
+    points = pack["points"].astype(np.float64)
+    texture, cover, coverage = bake_texture(tpl, points, [without_eyeballs(v) for v in views], skin_masks=masks,
+                                            face_points=binding.positions(tpl, points)[binding.valid])
+    write_pack(out / "texture_expected.pack", {"texture": texture, "cover": cover, "coverage": np.array([coverage], dtype=np.float32)})
+    print(f"wrote {out}/texture_expected.pack (coverage {coverage:.3f})")
+
+
 def export_fixture(capture: Path, out: Path) -> None:
     from avatarproto.capture import load_capture
     from avatarproto.fit import View, fit_identity, refine_surface_with_depth
@@ -229,6 +256,8 @@ if __name__ == "__main__":
         export_fixture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
     elif len(sys.argv) >= 2 and sys.argv[1] == "scenes":
         export_scenes()
+    elif len(sys.argv) == 3 and sys.argv[1] == "texture-expected":
+        rebake_expected(Path(sys.argv[2]) if Path(sys.argv[2]).is_absolute() else ROOT / sys.argv[2])
     elif len(sys.argv) == 4 and sys.argv[1] == "texture":
         export_texture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
     elif len(sys.argv) == 4 and sys.argv[1] == "compact":

@@ -74,6 +74,41 @@ def remove_shading(color: np.ndarray, normals: np.ndarray, weight: np.ndarray, s
     return color / shade[:, None]
 
 
+def occlusion_falloff(depth_map: np.ndarray, radius: int, step: float = 0.008) -> np.ndarray:
+    """(H,W) in 0..1: how far a photo can be trusted next to something that hides the surface behind it.
+
+    A texel is taken from a photo where nothing lies in front of it. The fitted head never lines up with
+    the photo to the pixel, so right beside the outline of something nearer (the bridge of the nose in
+    front of the inner corner of the eye, the nostril in front of the cheek) a texel that should be
+    hidden still counts as seen, and takes its colour from the thing in front: a bright sliver of nose
+    on the eye corner. And where a photo's share ends at such an outline it ends abruptly, leaving a
+    stair-stepped line between two photos' lighting.
+
+    So every pixel that has a surface at least `step` metres nearer within `radius` pixels is marked,
+    the marks are averaged over the same radius, and the weight falls from 1 (no mark within the
+    radius) to 0 (half the surroundings marked, which is where the marked region begins). Deliberately
+    simple and exactly defined, so the phone's C++ version (core/src/texture.cpp) gives the same numbers.
+    """
+    from scipy.ndimage import minimum_filter
+    side = 2 * radius + 1
+    nearest = minimum_filter(depth_map, size=side, mode="nearest")
+    marked = ((depth_map - nearest) > step).astype(np.float64)
+    h, w = marked.shape
+    total = np.zeros((h + 1, w + 1))
+    total[1:, 1:] = marked.cumsum(0).cumsum(1)
+    y0, y1 = np.clip(np.arange(h) - radius, 0, h), np.clip(np.arange(h) + radius + 1, 0, h)
+    x0, x1 = np.clip(np.arange(w) - radius, 0, w), np.clip(np.arange(w) + radius + 1, 0, w)
+    summed = total[y1][:, x1] - total[y0][:, x1] - total[y1][:, x0] + total[y0][:, x0]
+    share = summed / ((y1 - y0)[:, None] * (x1 - x0)[None, :])
+    return np.clip(1.0 - 2.0 * share, 0.0, 1.0).astype(np.float32)
+
+
+def falloff_radius(landmarks: np.ndarray) -> int:
+    """The radius, in photo pixels, over which a photo is trusted less beside an occluding outline:
+    1.5 % of the face's height in the photo (about 3 mm), at least 2."""
+    return max(2, int(round(0.015 * float(np.ptp(landmarks[:, 1])))))
+
+
 def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
     """Spread valid pixels into invalid ones (normalised blur)."""
     m = mask.astype(np.float32)
@@ -114,6 +149,7 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
         frontal.append(float(np.sum(region * towards)))     # how squarely this camera faces the face as a whole
         facing = np.clip(towards, 0.0, 1.0)
         wgt = np.where(inside & visible, facing ** sharpness, 0.0) * region
+        wgt *= _sample(occlusion_falloff(depth_map, falloff_radius(v.obs.points)), uv, linear=False)
         if skin_masks is not None:
             wgt *= _sample(skin_masks[k].astype(np.float32), uv)
         sampled = _sample(v.image.astype(np.float32), uv)

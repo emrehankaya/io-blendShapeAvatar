@@ -126,6 +126,50 @@ const int EYE_RINGS[2][16] = {{263, 249, 390, 373, 374, 380, 381, 382, 362, 398,
                               {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246}};
 
 // The two eye openings, grown a little (more vertically: lids move that way).
+// How far a photo can be trusted next to something that hides the surface behind it (texture.occlusion_falloff):
+// 1 where no pixel within `radius` has a surface at least `step` metres nearer, falling to 0 where half the
+// surroundings do. zbuf: nearest surface per pixel, a very large number where there is none.
+vector<float> occlusion_falloff(const vector<float>& zbuf, int w, int h, int radius, float step = 0.008f) {
+    // Nearest surface within the square around each pixel: rows, then columns.
+    vector<float> rows(zbuf.size()), nearest(zbuf.size());
+    parallel_for(h, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
+            for (int c = 0; c < w; ++c) {
+                float best = zbuf[size_t(r) * w + c];
+                for (int x = std::max(c - radius, 0); x <= std::min(c + radius, w - 1); ++x) best = std::min(best, zbuf[size_t(r) * w + x]);
+                rows[size_t(r) * w + c] = best;
+            }
+    });
+    parallel_for(h, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
+            for (int c = 0; c < w; ++c) {
+                float best = rows[size_t(r) * w + c];
+                for (int y = std::max(r - radius, 0); y <= std::min(r + radius, h - 1); ++y) best = std::min(best, rows[size_t(y) * w + c]);
+                nearest[size_t(r) * w + c] = best;
+            }
+    });
+    // Marked pixels, summed so that the count in any rectangle is four look-ups.
+    vector<uint32_t> total(size_t(w + 1) * (h + 1), 0);
+    for (int r = 0; r < h; ++r) {
+        uint32_t run = 0;
+        for (int c = 0; c < w; ++c) {
+            run += (zbuf[size_t(r) * w + c] - nearest[size_t(r) * w + c]) > step ? 1u : 0u;
+            total[size_t(r + 1) * (w + 1) + c + 1] = total[size_t(r) * (w + 1) + c + 1] + run;
+        }
+    }
+    vector<float> out(zbuf.size());
+    for (int r = 0; r < h; ++r) {
+        int y0 = std::max(r - radius, 0), y1 = std::min(r + radius + 1, h);
+        for (int c = 0; c < w; ++c) {
+            int x0 = std::max(c - radius, 0), x1 = std::min(c + radius + 1, w);
+            double marked = double(total[size_t(y1) * (w + 1) + x1]) - total[size_t(y0) * (w + 1) + x1] - total[size_t(y1) * (w + 1) + x0] + total[size_t(y0) * (w + 1) + x0];
+            double share = marked / (double(y1 - y0) * double(x1 - x0));
+            out[size_t(r) * w + c] = float(std::min(std::max(1.0 - 2.0 * share, 0.0), 1.0));
+        }
+    }
+    return out;
+}
+
 vector<uint8_t> eye_opening_mask(const float* lm, int w, int h) {
     vector<uint8_t> mask(size_t(w) * h, 0);
     for (const auto& ring : EYE_RINGS) {
@@ -508,6 +552,18 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                         if (z < best) best = z;
                     }
             }
+            // Beside the outline of something nearer the photo is trusted less (see occlusion_falloff):
+            // over 1.5 % of the face's height in the photo, or of the photo's height when the face is not given.
+            double extent = 0.4 * h;
+            if (v.landmarks) {
+                float lo = v.landmarks[1], hi = v.landmarks[1];
+                for (int l = 1; l < AVC_LANDMARKS; ++l) {
+                    lo = std::min(lo, v.landmarks[2 * l + 1]);
+                    hi = std::max(hi, v.landmarks[2 * l + 1]);
+                }
+                extent = double(hi) - double(lo);
+            }
+            const vector<float> trust = occlusion_falloff(zbuf, w, h, std::max(2, int(std::nearbyint(0.015 * extent))));
             double eye[3];
             for (int d = 0; d < 3; ++d) eye[d] = -(v.R[d] * v.t[0] + v.R[3 + d] * v.t[1] + v.R[6 + d] * v.t[2]);
 
@@ -532,12 +588,13 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                     bool inside = pu > 1 && pu < w - 2 && pv > 1 && pv < h - 2;
                     if (!inside || c[2] <= near) continue;
                     double sx = std::min(std::max(pu - 0.5, 0.0), w - 1.001), sy = std::min(std::max(pv - 0.5, 0.0), h - 1.001);
-                    float seen = zbuf[size_t(std::nearbyint(sy)) * w + size_t(std::nearbyint(sx))];
+                    size_t pixel = size_t(std::nearbyint(sy)) * w + size_t(std::nearbyint(sx));
+                    float seen = zbuf[pixel];
                     if (!(c[2] < seen + 0.004)) continue;
                     double d[3] = {eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
                     double len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
                     double facing = std::min(std::max((n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / len, 0.0), 1.0);
-                    double weight = std::pow(facing, sharpness) * region[size_t(active[a])];
+                    double weight = std::pow(facing, sharpness) * region[size_t(active[a])] * trust[pixel];
                     if (v.skin_mask) weight *= sample_mask(v.skin_mask, v.mw, v.mh, pu * v.mw / w, pv * v.mh / h);
                     wgt[size_t(a)] = float(weight);
                 }
