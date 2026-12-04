@@ -1,0 +1,1429 @@
+# Fotoğraftan avatar: Mac prototipi
+
+Birkaç fotoğraftan, şablonun 52 blendshape'ini taşıyan dokulu bir avatar üretir.
+Amaç, telefona taşımadan önce yöntemin (şablon oturtma) ne kadar benzerlik
+verdiğini ölçmek. Sunucu ya da ticari SDK kullanmaz; MediaPipe dışında her şey
+küçük doğrusal cebir ve birkaç çizim geçişidir.
+
+## Kurulum
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+```
+
+`assets/` klasörü depoya girmez; şunlar gerekir (`male_base` kullanılmayacaksa ilki atlanabilir):
+
+- `assets/template/`: şablon avatarın açılmış hali (`Male_Base.usdz` içeriği:
+  `Male_Base.usdc` + `textures/`).
+- `assets/template_ict/`: ICT şablonu (aşağıda "Şablonlar" bölümündeki iki komutla üretilir).
+- `assets/models/`: MediaPipe'ın `face_landmarker.task` ve
+  `selfie_multiclass_256x256.tflite` (burada `selfie_multiclass.tflite` adıyla) modelleri.
+
+## Şablonlar
+
+Avatar, hazır bir şablon kafanın kişiye uydurulmuş halidir. İki şablon var; `run.py --template` ile seçilir.
+
+| | `ict` (varsayılan) | `male_base` |
+|---|---|---|
+| Kaynak | ICT-FaceKit Light, MIT lisanslı | Elle hazırlanmış ilk şablon |
+| Köşe noktası | 26.719 | 31.992 |
+| Blendshape | 51 ARKit şekli (`tongueOut` yok) | 52 ARKit şekli |
+| Parçalar | Yüz, baş-boyun, ağız içi, diş eti-dil, dişler, göz küreleri | Yüz, dişler, göz küreleri, saç ve kaş kartları |
+| Kimlik | 100 istatistiksel kimlik modu; tek katsayı vektörü çözülür | Yok; serbest uzay esnetmesi (RBF) |
+| Blendshape aktarımı | Gerekmez (şekiller kimlikten bağımsız) | Her şekil esnetmeden geçirilir |
+| Doku | Yok; yüz fotoğraftan, gerisi kişinin ten rengi | Şablon dokusu kişinin tonuna boyanır |
+| SceneKit çıktısı | Dizilerden kurulur (`avatar_data/` → `avatar.scn`), ~18 MB | USD → `.scn`, ~108 MB |
+
+ICT şablonu bir kez hazırlanır:
+
+```bash
+git clone --depth 1 https://github.com/USC-ICT/ICT-FaceKit.git assets/ICT-FaceKit
+.venv/bin/python tools/build_ict_template.py      # assets/template_ict/template.npz yazar
+```
+
+`ict` çıktısındaki `avatar_data/` klasörü, telefonun ihtiyaç duyacağı biçimdir: konumlar,
+normaller, doku koordinatları, malzeme başına üçgenler, blendshape farkları ve dokular düz
+diziler halinde durur; `tools/build_scn.swift` bunlardan SceneKit sahnesini kurar.
+
+## Çalıştırma
+
+```bash
+.venv/bin/python run.py on.jpg sol.jpg sag.jpg --out out/kisi
+```
+
+Bir önden, en az bir de 25–45° yana dönük fotoğraf gerekir; nötr ifade ve düz
+ışık en iyi sonucu verir. Görüş açısı EXIF'ten okunur; yoksa `--focal35` ya da
+`--fov` ile verilir (verilmezse 26 mm varsayılır).
+
+Çıktılar (`out/kisi/`):
+
+| Dosya | İçerik |
+|---|---|
+| `avatar.scn` | Uygulamanın yüklediği biçim (SceneKit) |
+| `avatar.usdz` | Aynı avatar, USD olarak (yalnızca `male_base`) |
+| `avatar_data/` | Avatar düz diziler halinde (yalnızca `ict`) |
+| `skin_texture.png` | Fotoğraflardan pişirilen cilt dokusu |
+| `comparison.png` | Üstte fotoğraflar, altta aynı kameradan avatar |
+| `report.json` | Uyarılar, rig denetimi, oturtma hatası, süreler |
+| `rig_settings.json` | Bu avatara özgü iki oynatma sayısı: `jawOpen = 1` dudakları kaç mm açıyor, kapama oranı |
+
+Kullanılamayan çekim (yüz yok, hepsi aynı açıdan) avatar üretmeden sebebiyle
+reddedilir; `report.json` içinde `"ok": false` ve `reason` yazar.
+
+## Sesle konuşturma
+
+```bash
+.venv/bin/python speak.py out/kisi klip.wav [baska.wav ...]
+```
+
+WAV dosyasını uygulamanın kendi mel kodu ve Core ML modeliyle blendshape
+değerlerine çevirir (`tools/wav2blend`; `MelSpectromConverter.swift` ve
+`AudioProcessor.swift` uygulamadaki dosyalara sembolik bağdır, model ve isim
+listesi `~/Desktop/BlendShapeAvatarVideo` altından okunur). Sonra avatarı bu
+değerlerle oynatıp sesli bir takip videosu yazar: solda şablon (referans rig),
+ortada üretilen avatar, sağda o karedeki blendshape değerleri, altta ses dalga
+biçimi ve oynatma çizgisi.
+
+| Dosya (`out/kisi/audio/`) | İçerik |
+|---|---|
+| `<klip>.mp4` | Sesli takip videosu |
+| `<klip>.json` | Kare kare değerler: `model_scores` ham, `blendshape_scores` oynatılan (çarpan, sınır, yumuşatma, kapanma uygulanmış) |
+| `<klip>.sync.json` | Ses yüksekliği ile jawOpen arasındaki korelasyon ve en iyi kare kayması |
+
+Çene çarpanı avatara göre otomatik hesaplanır: `--jaw-opening-mm` (varsayılan 10),
+modelin 0,1'lik `jawOpen` çıktısının dudakları kaç milimetre açacağını söyler; çarpan,
+avatar üretilirken ölçülüp `rig_settings.json` içine yazılan değerden bulunur. Böylece
+her avatar aynı ses için aynı kadar açılır ve kişi başına elle ayar gerekmez.
+`--jaw-gain 10` uygulamadaki sabit çarpanı zorlar. `--clamp` ağırlıkları 0–1'de tutar,
+`--smooth-ms` alçak geçiren süzgecin zaman sabitidir; ikisi de uygulamada yoktur.
+`--compare-to` sol tarafın ne göstereceğini seçer: `reference` (şablon rig, varsayılan),
+`app` (aynı avatar, uygulama ayarıyla) ya da `no-closures` (aynı ayar, M/B/P katmanı olmadan).
+`--out-name` çıktıyı başka bir alt klasöre yazar.
+
+```bash
+.venv/bin/python speak.py out/kisi klip.wav --clamp --smooth-ms 36 --compare-to app --out-name audio_app_karsilastirma
+
+# Dudak açıklığını mesh üzerinden mm olarak ölçer (çizilen şeyi, yalnızca jawOpen kanalını değil)
+.venv/bin/python tools/lip_opening.py out/kisi audio_app_karsilastirma /ses/klasoru
+```
+
+Ölçülen (10 klip, konuşma kareleri): uygulamadaki ×10 ile ortalama açıklık 13,2 mm, en
+yüksek 73,4 mm, kare geçişlerinin %18'i 8 mm'den büyük sıçrama; otomatik çarpan (bu avatarda
+×3,95) + sınır + 36 ms yumuşatma ile 5,3 mm, 23,1 mm ve %0. Yumuşatma hareketi yaklaşık bir
+kare geciktirir.
+
+Otomatik çarpanın farklı rig'lerde aynı sonucu verdiği sayısal olarak denendi (açıklığın
+%95'lik değeri): sabit ×4 ile şablon 12,8 mm, sentetik avatar 12,7 mm, çene şekli yarıya
+indirilmiş rig 7,2 mm, 1,6 katına çıkarılmış rig 20,4 mm; otomatik çarpanla hepsi 13,0 mm.
+
+```bash
+# Tüm kliplerin kanal kanal özeti: sessizlikte / konuşmada ortalama, ses ile korelasyon
+.venv/bin/python tools/analyze_takes.py out/kisi/audio /ses/klasoru
+```
+
+## iPhone ile derinlikli çekim (TrueDepth)
+
+`ios-capture/` küçük bir iPhone uygulamasıdır: ön TrueDepth kamerayla her çekimde fotoğrafı, süzülmemiş
+derinlik haritasını ve kamera parametrelerini bir oturum klasörüne kaydeder.
+
+```bash
+cd ios-capture && xcodegen generate && open TrueDepthCapture.xcodeproj   # proje dosyası zaten üretilmiş durumda
+```
+
+1. Xcode'da kendi iPhone'unuzu seçip çalıştırın (TrueDepth simülatörde yok).
+2. "Yeni çekim" ile yönergeyi izleyerek üç çekim yapın: önden, ~35° sola, ~35° sağa
+   (ekranlar için aşağıda "iPhone uygulamasının arayüzü").
+3. Ana ekrandaki araç simgesi → "Çekim dosyalarını paylaş" ile oturum dosyalarını Mac'e gönderin (AirDrop) ya da
+   Dosyalar uygulamasından alın; hepsini tek klasöre koyun.
+4. Mac'te: `.venv/bin/python run.py --capture /yol/capture_YYYYMMDD_HHMMSS --out out/kisi`
+
+Her çekim üç dosyadır: `NN_etiket.jpg`, `NN_etiket.depth` (ham Float32, metre, ölçülemeyen yerler NaN) ve
+`NN_etiket.json` (boyutlar, odak ve merkez). Fotoğraf ve derinlik sensörün kendi yönünde saklanır;
+`avatarproto/capture.py` ikisini aynı çeyrek dönüşlerle dik hale getirir (yüzün dik durduğu yönü deneyerek
+bulur) ve kamera parametrelerini birlikte döndürür. Çıktıdaki `capture_check.png`, derinlik haritasını
+fotoğrafın üstüne renkli bindirir; ikisinin örtüştüğünü buradan kontrol edin.
+
+Oturtmada derinlik iki işe yarar: yüzün kabartması ölçülen mesafeye uydurulur ve her fotoğrafın kamera
+pozu derinliğe göre düzeltilir. Yalnızca kabartma kullanılır; ölçülen ile modellenen mesafe arasındaki
+sabit fark (baş büyüklüğü) fotoğraf başına çıkarılır. `--depth-weight 0` derinliği yok sayar.
+
+**Ölçüm** (`tools/eval_depth.py`, ICT, 12 sentetik kişi, derinlik fotoğrafın 1/3 çözünürlüğünde ve 0,7 mm gürültülü):
+
+| Girdi | Kimlik uzayından kişiler: köşe noktası / yüzey | Uzay dışı kişiler: köşe noktası / yüzey |
+|---|---|---|
+| Yalnızca yüz noktaları | %23 / %17 | %16 / %10 |
+| + DAViD normalleri | %35 / %35 | %16 / %14 |
+| + normaller + derinlik | %51 / %58 | %29 / %37 |
+
+"Yüzey" sütunu, gerçek yüzün oturtulan yüzeye uzaklığıdır (köşe noktasının yüzey üzerinde nereye düştüğüne
+bakmaz); kimlik uzayından kişilerde 1,43 mm'den 0,60 mm'ye iniyor.
+
+- `--depth-refine` ek bir adım çalıştırır: cildi normali boyunca ölçülen derinliğe doğru serbestçe kaydırır.
+  Uzay dışı kişilerde yüzey hatasını düşürdü (1,14 → 0,78 mm), ama köşe noktalarını yüzey üzerinde kaydırdığı
+  için köşe noktası hatasını artırdı ve özçekim mesafesindeki denemede sonucu kötüleştirdi. Varsayılan olarak kapalı.
+- Derinlik ağırlığını artırmak (2'nin üstü) sonucu bozuyor; varsayılan 1.
+- Mac tarafı ayrıca uygulamanın dosya biçiminde üretilmiş sentetik bir oturumla
+  (`tools/make_synthetic_capture.py`) uçtan uca sınandı.
+
+**Gerçek çekim (3 Aralık 2026, iPhone 13, tek kişi, üç çekim).** Uygulama cihazda çalıştı: çekim başına
+640×480 süzülmemiş, mutlak derinlik haritası; yüz yaklaşık 31 cm uzakta. Derinlik fotoğrafla örtüşüyor
+(`capture_check.png`). `tools/eval_capture.py`, her yöntemin yüzeyini çekimlerin derinlik haritasıyla
+karşılaştırır (noktadan düzleme uzaklık, mm, katı hizalama sonrası; fotoğraf yöntemleri derinliği hiç görmez):
+
+| Yöntem | Ölçülen yüzeye ortalama uzaklık |
+|---|---|
+| Ortalama şablon, oturtma yok | 2,21 mm |
+| Yalnızca yüz noktaları | 1,95 mm |
+| + DAViD normalleri | 1,96 mm |
+| + derinlik, ayrı tutulan çekimde ölçüm | 1,62 mm |
+| + serbest yüzey düzeltmesi (`--depth-refine`), ayrı tutulan çekimde | 1,45 mm |
+
+(Yalnızca sensörün görebildiği ciltte; ilk ölçümde burun deliği içi gibi gizli cilt de
+sayılıyordu ve aynı satırlar 2,62 / 2,36 / 2,36 / 2,06 / 1,75 mm idi.)
+
+- Normaller bu çekimde ölçülebilir bir kazanç vermedi (tek kişi, tek oturum); taramalı
+  20 kişilik testte ise belirgin kazandırıyor (aşağıda). Buradaki ölçüm gürültülü derinlik
+  haritasına karşı yapıldığı için sensör gürültüsü puanın içinde.
+- Serbest yüzey düzeltmesi gerçek yüzde işe yaradı, ama yanak ve çene hattında hafif pütürlü bir yüzey bırakıyor.
+- Kalan ~1,5 mm'nin ne kadarının sensör gürültüsü, sakal ya da gerçek şekil hatası olduğu ayrıştırılmadı.
+- Gizli cildi derinlik teriminden çıkarmak (aşağıda "Burun sorunu") bu çekimde puanı
+  değiştirmedi (1,43 → 1,45 mm), ama burun deliği kenarlarındaki buruşmayı giderdi.
+- Okuyucu, çekimi dik hale getirmek için kameranın yön etiketini kullanır; yüz algılayarak yön bulmak
+  baş aşağı bir çekimi kabul ettiği için yalnızca etiketsiz dosyalarda yedek olarak kalıyor. Ölçülmeyen
+  derinlik pikselleri yaklaşık 10 km'lik bir değerle geliyor ve atılıyor.
+
+### iPhone uygulamasının arayüzü (4 Aralık 2026)
+
+Uygulama artık tek bir sınama ekranı değil, dört ekranlık bir akış (`ios-capture/Sources/UI/`,
+kök `ContentView.swift`):
+
+| Ekran | Dosya | Ne gösterir |
+|---|---|---|
+| Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
+| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
+| Oluşturma ilerlemesi | `ProcessingScreen.swift` | Altı adım (fotoğraflar, yüz, yüzey ayrıntısı, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
+| Konuşan avatar | `SpeakingScreen.swift` | Avatar tam ekran; üstte sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, "Yeni çekim" |
+
+`AvatarPipeline.run` her adımın başında haber verir (`progress`), ilerleme ekranı bunu izler;
+kalan süre iPhone 13'teki tipik sürelerden tahmin edilir. Çizim başarısız olursa avatarın
+yerinde artık boş alan değil hata metni görünür. Dar ve uzun görünümde (konuşan avatar ekranı)
+kamera, kulaklar kesilmesin diye en çok dörtte bir geri çekilir; kare ve 4:5 görünümler ile
+Mac karşılaştırma çizimleri değişmedi.
+
+**Canlı yönlendirme (hedef 2.0).** Çekim sırasında kameranın video kareleri saniyede yaklaşık
+sekiz kez iOS'un yüz algılayıcısından (Vision) geçer; yüzün büyüklüğü, konumu ve baş açıları
+tek bir öneriye çevrilir ("Biraz yaklaşın", "Telefonu göz hizasına kaldırın", "Biraz daha
+çevirin" …).
+
+**Otomatik çekim.** Öneri "uygun" olduğunda ve yüz ardışık ölçümler arasında yerinde
+durduğunda (açılar 4°'den, yüz büyüklüğü 0,03'ten, konum 0,04'ten az değişiyorsa) bir sayaç
+başlar; 0,9 saniye dolunca fotoğraf çekilir. Hareket edilirse ya da poz bozulursa sayaç
+sıfırlanır. Her çekimden sonra 1,2 saniye beklenir. Yan adımlarda hangi yana dönüldüğü
+denetlenmez: ilk yan çekimde dönülen yön kaydedilir, ikinci yan çekim için öbür yön istenir;
+böylece algılayıcının hangi yönü artı saydığına bağlı hiçbir şey kalmadı. Yuvarlak düğme her
+an elle çeker; canlı ölçümün olmadığı durumda tek yol odur. Dosya adları eskisi gibi
+(`01_on`, `02_sol`, `03_sag`); yan çekimlerin etiketi artık gerçekten dönülen yöne göre verilir.
+
+Halkanın hangi yanının dolacağı şu varsayıma dayanır: ön kamera önizlemesi ayna gibidir, bu
+yüzden kişinin soluna dönüşü (kayıtlı fotoğraflarda artı sapma) ekranın sol yanına düşer.
+Halkanın altı durumu ayrı çizdirilip bakıldı. Kullanıcı 4 Aralık'ta iPhone 13'te halkalı
+çekimi denedi: düzgün çalışıyor ve dolan yan doğru.
+
+- **Eşikler kayıtlı çekim fotoğraflarında seçildi.** Aynı algılayıcı Mac'te iki çekimin sekiz
+  fotoğrafına uygulandı. Okuduğu sapma: ön çekimlerde 0,5°–4°, yan çekimlerde 22° / −15°
+  (iPhone) ve 14° / −8° (A56); yüz kutusu yüksekliği karenin 0,34'ü (iPhone) ve 0,46'sı (A56).
+- **Bu ölçüm bir şeyi ortaya çıkardı:** oturtmanın çözdüğü pozlara göre iki çekimde de yan
+  fotoğraflarda baş, istenen ~35° yerine yalnızca **17–20°** çevrilmiş. Yönlendirme yan
+  adımlarda algılayıcının okuduğu 22°–45° arasını "uygun" sayar.
+- **Algılayıcı kaba:** sapmayı gerçek dönüşten birkaç derece (A56 fotoğraflarında 4–12°) az
+  okuyor. Yukarı/aşağı açı (telefonun göz hizasına göre yeri) oturtmanın çözdüğüyle uyumlu.
+- **iPhone 13'te canlı:** uygulama kamerayla açıldığında günlükte saniyede bir `GUIDE` satırı
+  çıkar. 4 Aralık'ta kameraya bakan bir yüz için `yaw -1 pitch 8 roll 2 height 0.33` okundu;
+  bu, aynı kişinin ön fotoğrafındaki değerlerle (0,5°, 10°, 0,34) uyumlu.
+- **Canlı denenmeyenler:** otomatik çekimin kendisi (bekleme süresi ve "sabit durma"
+  eşikleri gerçek bir yüzle denenmedi; fazla sıkıysa fotoğraf geç çekilir ya da hiç
+  çekilmez, o durumda yuvarlak düğme kullanılır) ve eşiklerin başka kişilerde, başka ışıkta
+  ne kadar isabetli olduğu.
+
+```bash
+# Kamerayla açıp yönlendirme değerlerini izlemek (telefon kilitli olmamalı):
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -open capture
+# Sesi kapalı oynatmak (ekranı Mac'ten denetlerken): -mute
+```
+
+**Avatarların saklanması.** Her avatar kendi çekim klasörünün içinde (`capture_…/avatar/`)
+durur ve o çekim silinene kadar kalır; yeni bir çekim eskilerini etkilemez. Avatar
+oluşturulunca kendi küçük resmi de çizilip yanına yazılır (`avatar/thumb.png`, 480×600);
+daha önce oluşturulmuş avatarlar için uygulama ilk açılışta bir kez çizer (iPhone 13'teki
+yedi avatar için çizildi). Kamera ekranı artık ilk fotoğraf çekilene kadar klasör
+oluşturmuyor; önceki sürümlerin bıraktığı boş çekim klasörleri açılışta silinir.
+
+**Sesler.** Pakette artık on TTS klibinin tamamı var (`~/Downloads/notr_tts_10`; hepsi 16 kHz,
+6–8,6 sn), her birinin M/B/P kapanma dosyasıyla (`out/closures/`). Aynı dosyalar Android
+uygulamasının `assets/` klasörüne de kopyalandı. On klibin hepsi Mac'te ortak ses kodundan
+geçti; iPhone 13'te yeni eklenenlerden biri (`08_Studio-O`) denendi (0,09–0,10 sn).
+
+**Ekranların denetimi.** Ekranlara ayrı bir simülatörde ("Avatar UI", iPhone 17, iOS 27.2)
+bakıldı; içine kayıtlı bir çekim ve avatarı kopyalandı. Görülenler: ana ekran (açık ve koyu
+tema), konuşan avatar (sessiz oynatma, duraklatma simgesi, süre), oluşturma ilerlemesi
+(işlem hattı simülatörde baştan sona çalıştı ve ekran avatara geçti), çekim ekranının "kamera
+izni verilmedi" durumu (halkalı yeni düzenle), tarama halkasının altı durumu (örnek değerlerle), geliştirici araçları, avatar sırası (dokununca geçiş, yeniden
+açılınca seçimin korunması, silme onayı ve silme) ve on kliplik ses menüsü. iPhone 13'te ise yeni derleme kuruldu ve Mac'ten
+denetlendi: kamera + yönlendirme çalışıyor, ses yolu aynı sonucu veriyor, konuşan avatar
+15 saniyede ortalama 59 fps.
+
+**Görülmeyenler ve bilinen kusurlar:**
+
+- Telefondaki ekranlara ben bakamıyorum; gerçek kamerayla çekim akışı (halka, öneri satırı,
+  üç görünüm, "Avatarı oluştur") yalnızca kullanıcı tarafından görülebilir. Kullanıcı
+  4 Aralık'ta otomatik çekimin (halkadan önceki oval düzenle) düzgün çalıştığını söyledi.
+- Uygulama çekimin ortasında kapatılırsa (ör. Mac'ten yapılan denetimde) yarım çekim
+  klasörü kalır ve "Avatarı oluşturulmamış çekimler" listesinde görünür; oradan silinebilir.
+- Hata ekranı ve "hiç çekim yok" ekranı yalnızca yazıldı, çalışırken görülmedi.
+- Avatarın çizildiği bir ekrana girerken çizim motoru ana iş parçacığında kuruluyor;
+  simülatörde bu birkaç saniye sürdü ve o sırada yapılan dokunuş kayboldu. iPhone 13'te ne
+  kadar sürdüğü ölçülmedi.
+- Çekimden "Vazgeç" ile çıkılırsa o çekimin fotoğrafları onay sorulduktan sonra silinir.
+  Bir avatarı silmek, o çekimin fotoğraflarını da siler ve geri alınamaz.
+- Küçük resimlerde uzun basınca açılan menü simülatörde açılmadı (nedeni bilinmiyor);
+  silme bu yüzden görünür "…" menülerine de kondu.
+- Android uygulaması da aynı akışa geçirildi (aşağıda "Android uygulamasının arayüzü"); orada
+  yalnızca emülatörde bakılabildi.
+
+Arayüz değişikliğinden önceki kaynakların bir kopyası `out/backup/ios-Sources-20261204-arayuz-oncesi/`
+altında (depo henüz bu klasörü izlemediği için).
+
+## Telefonda çalışan oturtma çekirdeği (`core/`)
+
+`avatarproto/fit.py` içindeki oturtmanın (kimlik tabanı + normal + derinlik + serbest yüzey)
+bağımlılıksız C++17 karşılığı. iOS'ta Swift'ten, Android'de JNI üzerinden aynı C arayüzüyle
+(`core/include/avatar_core.h`) çağrılır; OpenCV, Eigen ya da başka kütüphane gerektirmez.
+
+```bash
+.venv/bin/python tools/export_core.py template                    # assets/core/template_ict.pack (33 MB)
+.venv/bin/python tools/export_core.py fixture <çekim> out/core_fixture/ad   # girdi + Python'un sonucu
+./core/build.sh                                                   # core/build/fit_cli (Mac)
+.venv/bin/python tools/compare_core.py out/core_fixture/ad        # C++ ile Python'u karşılaştırır
+```
+
+**Doğrulama (3 Aralık 2026).** Aynı girdide C++ sonucu Python referansından en çok 0,05 mm
+ayrılıyor (ortalama 0,005 mm), kamera pozları aynı; gerçek iPhone çekiminde ve bir sentetik
+çekimde sınandı. Normal haritası telefondaki gibi yalnızca yüz çevresi için 384 px verildiğinde
+(tam boy harita yerine) sonuç ortalama 0,04–0,08 mm değişiyor.
+
+**Süre** (3 çekim, oturtma + serbest yüzey; yüz noktası ve normal modelleri hariç):
+
+| Cihaz | Yalnızca fotoğraf | Derinlikle | Şablonu yükleme |
+|---|---|---|---|
+| Python (Mac) | ~4 sn | ~5 sn | — |
+| C++ (Mac) | ~0,10 sn | ~0,14 sn | 0,02 sn |
+| C++ (iPhone 13) | 0,14 sn | 0,21 sn | 0,02–0,05 sn |
+
+iPhone ölçümü çekim uygulamasının içinden alındı ("Hız testi" düğmesi; Mac'ten
+`xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -speedtest`).
+
+### Telefonda uçtan uca: çekim → yüz noktaları → normaller → oturtma (3 Aralık 2026)
+
+`ios-capture/` artık çekimden sonra oturtmayı da telefonda yapıyor ("Avatarı oturt" düğmesi,
+`Sources/AvatarPipeline.swift`): çekim dosyalarını okur, görüntüyü dik çevirip 1600 px'e
+indirir, MediaPipe ile 478 yüz noktasını ve cilt maskesini bulur, DAViD ile yüzey
+normallerini tahmin eder ve çekirdeği çağırır. Sonuç çekim klasörüne `device_fit.pack`
+olarak yazılır.
+
+```bash
+# Bir kez: normal modelini Core ML'e çevir (ayrı ortam: anaconda'nın torch + coremltools'u, onnx 1.16, onnx2torch)
+/opt/anaconda3/bin/python -m venv --system-site-packages .venv-convert
+.venv-convert/bin/python -m pip install "onnx==1.16.2" "numpy==1.26.4" onnx2torch
+.venv-convert/bin/python tools/convert_david_coreml.py        # assets/models/david_normal.mlpackage (226 MB)
+
+cd ios-capture
+xcodegen generate && LANG=en_US.UTF-8 pod install     # MediaPipeTasksVision (CocoaPods)
+open TrueDepthCapture.xcworkspace                      # .xcodeproj değil
+# Mac'ten, telefondaki bir oturumda başsız çalıştırma ve sonucu karşılaştırma:
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -process capture_YYYYMMDD_HHMMSS [-nodepth]
+xcrun devicectl device copy from --device <id> --domain-type appDataContainer --domain-identifier com.emrehan.TrueDepthCapture \
+      --source Documents/capture_YYYYMMDD_HHMMSS/device_fit.pack --destination out/device/device_fit.pack
+.venv/bin/python tools/compare_device.py <çekimin Mac'teki kopyası> out/device/device_fit.pack
+```
+
+`ios-capture/Resources/` depoya girmez; şunlarla doldurulur: `assets/core/template_ict.pack`,
+`assets/models/face_landmarker.task`, `assets/models/selfie_multiclass.tflite`,
+`assets/models/david_normal.mlpackage` ve
+`tools/export_core.py compact <çekim> ios-capture/Resources/bench_fixture.pack`.
+
+**Normal modelinin Core ML çevirisi.** ONNX → PyTorch (onnx2torch) → Core ML (FP16). Mac'te
+özgün modelle (ONNX Runtime) karşılaştırma: ortalama 0,04°, %95'i 0,12° içinde. Boyut
+428 MB → 226 MB. Süre Mac'te: ONNX Runtime işlemci 337 ms, Core ML işlemci 140 ms, Core ML
+grafik işlemci 24 ms. (ONNX Runtime'ın iOS paketi kurulamamıştı: indirme sunucusu
+`download.onnxruntime.ai` bu ağdan erişilemezdi; ayrıca onun Core ML hızlandırıcısı bu
+modelin planını kuramıyordu.)
+
+**iPhone 13'te süre** (3 çekim, derinlikle, ikinci çalıştırma):
+
+| Adım | Süre |
+|---|---|
+| Çekimleri okuma ve ölçekleme | 0,35 sn |
+| Yüz noktaları | 0,04 sn |
+| Cilt maskesi | 0,52 sn |
+| Normal modelini yükleme | 0,73 sn |
+| Yüzey normalleri | 0,56 sn |
+| Oturtma + yüzey düzeltmesi | 0,24 sn |
+| Doku pişirme (2048 px) | 2,33 sn |
+| Dokuyu PNG olarak kaydetme | 0,20 sn |
+| **Toplam** | **4,6–5,0 sn** |
+
+Yalnızca fotoğrafla (derinliksiz) oturtma 0,16 sn sürüyor; diğer adımlar aynı. Uygulama ilk
+kez çalıştığında normal modelinin yüklenmesi 7,8 sn sürüyor (cihaz modeli derliyor).
+Uygulama paketi 330 MB.
+
+**Doku pişirme** (`core/src/texture.cpp`, `avatarproto/texture.py` karşılığı): UV uzayında
+tarama, kamera başına görünürlük (yazılımsal derinlik tamponu), cilt maskesi, ışık çıkarma
+(küresel harmonik), pozlama eşleme, harmanlama ve dikiş doldurma. Mac'te aynı girdide
+Python sonucuyla piksel düzeyinde aynı (`tools/compare_texture.py`: ortalama fark 0,00,
+birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn.
+
+```bash
+.venv/bin/python tools/export_core.py texture <çekim> out/core_fixture/ad   # girdi + Python'un dokusu
+.venv/bin/python tools/compare_texture.py out/core_fixture/ad
+```
+
+Göz açıklıklarını boyama adımı bu taşıma için değiştirildi: OpenCV'nin `inpaint` işlevi
+yerine, iki tarafta birebir aynı çalışan basit bir doldurma (`fill_from_surroundings`:
+içe doğru halka halka, sonra yumuşatma). Görsel olarak eşdeğer
+(`out/fsmview_check/eye_fill.png`); `without_eyeballs(view, "telea")` eskisini verir.
+
+**Telefon ile Mac aynı sonucu veriyor mu** (aynı çekim dosyaları, `tools/compare_device.py`):
+
+- Görüntü boyutu, kamera parametreleri ve derinlik haritası birebir aynı.
+- Yüz noktaları ortalama 0,7–0,8 px (en çok 3 px) ayrılıyor; yüz 560 px yüksekliğinde.
+- Normaller yüz cildinde ortalama 1,1–1,5° (%95'i 3–4° içinde) ayrılıyor; cilt maskesi iki
+  tarafta aynı alanı kaplıyor.
+- Aynı C++ çekirdeği Mac'te telefonun girdileriyle: 0,0002 mm'den küçük fark.
+- Telefon ile ham dosyalardan çalışan Python referansı: yüzde ortalama 0,10 mm (derinlikle
+  en çok 0,28 mm, yalnızca fotoğrafla en çok 0,43 mm).
+- Doku (her biri kendi oturtmasından): fotoğraftan gelen bölgede ortalama 2,2/255 fark,
+  renk kayması yok; kapsama iki tarafta %36.
+
+**Renk profili.** iPhone fotoğrafları Display P3'tür. Mac hattı piksel değerlerini profili
+yok sayarak okur; telefon da karşılaştırılabilir kalsın diye aynı şeyi yapar (görüntüyü
+kendi renk uzayında çizer). İlk denemede telefon sRGB'ye çeviriyordu ve doku ortalama
+8/255 kaymıştı. Doğrusu iki tarafta da sRGB'ye çevirmektir; yapılmadı.
+
+### Telefonda çizim (Filament, 3 Aralık 2026)
+
+Mac'teki çizici paylaşılan bir sınıfa ayrıldı (`filament_renderer/avatar_renderer.{h,cpp}`;
+`main.cpp` artık yalnızca Mac test programı, görüntüleri eskisiyle birebir aynı). iOS
+uygulaması aynı sınıfı Filament'in iOS kütüphaneleriyle (v1.81.0, `assets/filament-ios/`)
+bağlar; `Sources/FilamentBridge.{h,mm}` Swift'e açar.
+
+```bash
+# Bir kez: Filament'in iOS paketi (32 MB) assets/filament-ios/ altına açılır:
+#   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-ios.tgz
+.venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi)
+.venv/bin/python tools/export_core.py scenes       # assets/core/scenes/ (üç sahne: ayar metni + ışık + 512 px arka plan)
+for m in skin eye mouth; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
+cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/
+
+./core/build.sh && ./core/build/avatar_cli assets/core/template_ict.pack out/core_fixture/ad/texture_input.pack "$PWD/assets/core/render_ict" "$PWD/out/core_fixture/ad/avatar"
+.venv/bin/python tools/render_device_avatar.py out/core_fixture/ad/avatar --scene ev     # telefonun yazdığı biçimdeki avatarı Mac'te çizer
+```
+
+Telefonda akışın sonuna iki adım eklendi: **avatarı yazma** (`core/src/avatar.cpp`:
+konumlar, normaller, doku, göz rengi ve avatarın çizim satırları; kişiden bağımsız veriler
+uygulama paketinden okunur) ve **çizim**. Uygulamada "Avatarı oturt" ekranından
+"Avatarı göster" ile canlı görünüme geçilir (kamera salınır, ağız açılır, göz kırpar;
+üç sahne arasında geçiş).
+
+- **Mac ile aynı görüntü.** Telefonun ekran dışı çizdiği üç kare, aynı avatar dosyalarını
+  Mac'in çizdiğiyle ortalama 0,57/255 fark veriyor (`out/device/render_phone_vs_mac.jpg`).
+- **C++ ile yazılan avatar, Python'un dışa aktardığıyla** aynı sahnede ortalama 1,3/255
+  farklı. Farkın kaynakları aşağıdaki üç yaklaşıklık.
+- **Hız (iPhone 13, ekran dışı, her kare beklenerek, 300 kare):** 1170×1560'ta 70–76 fps,
+  tam ekran 1170×2532'de 58–59 fps. Kareler tek tek beklendiği için gerçek hız en az bu
+  kadar. Yalnızca ~5 saniyelik ölçüm; iş planındaki "3 dakika boyunca ≥ 30 fps" ve ısı
+  ölçülmedi.
+- Avatar dosyalarını yazma 0,01 sn; ilk üç karenin çizimi (yükleme dahil) 0,08 sn.
+  Çekimden çizilmiş avatara toplam yaklaşık 4,8 sn. Uygulama paketi 374 MB.
+
+Telefondaki avatarın Mac'tekinden bilinen farkları:
+
+- **Ortam kapanması (AO) kişiye özel değil.** Mac her avatar için 128 yönden pişirir;
+  telefon ortalama şablonun AO'sunu kullanır.
+- **Göz bantları sabit.** Gözbebeği / iris / göz akı üçgenleri şablonda bir kez belirlenir
+  (Mac her avatarda açıya göre yeniden ayırıyordu).
+- **Nötr dudak kapatma yok** (`close_neutral_lips`): nötr yüzde dudaklar hafif aralık kalabilir.
+- Arka plan 1024 yerine 512 px.
+
+### Telefonda sesle sürüş (3 Aralık 2026)
+
+> **4 Aralık 2026:** iPhone uygulaması sesi artık Android ve Mac ile **aynı ortak C++ koduyla**
+> işliyor (aşağıda "Blendshape kontrol API'si"). Bu bölümde anlatılan Swift + Core ML yolu
+> uygulamada karşılaştırma için duruyor (`-speech <klip> -coreml`); ekranda kullanılmıyor.
+
+Asıl uygulamanın ses kodu ve modeli bu uygulamaya **kopyalandı**; asıl uygulamaya
+dokunulmadı (kural: tüm geliştirme burada yapılır).
+
+| Kopyalanan | Yeri | Değişiklik |
+|---|---|---|
+| `MelSpectromConverter.swift` | `ios-capture/Sources/Audio/` | yok |
+| `AudioProcessor.swift` (mel, parçalama, `ModelRunner`) | `ios-capture/Sources/Audio/` | `ModelRunner` modeli adıyla arıyor (bu uygulamada iki Core ML modeli var) |
+| `mel2blendshape.mlpackage`, `blendshape_names.json` | `ios-capture/Resources/` | yok |
+| `QALogger` | `Sources/Audio/QALogger.swift` | asıl uygulamadakinin yerine sistem günlüğüne yazan küçük bir karşılık |
+
+Mel kodunun kullandığı FFT paketi (PlainPocketFFT 0.0.9, PocketFFT 0.0.1) `project.yml`
+içinde Swift paketi olarak tanımlı.
+
+Model çıktısının avatara uygulanması `Sources/SpeechDriver.swift` içinde, Mac'teki
+`speak.py` + `avatarproto/lips.py` ile aynı sırada:
+
+1. **Çene kazancı rig'den** (asıl uygulamadaki sabit ×10 yerine): 0,1'lik model çıktısı
+   dudakları 10 mm açsın diye ×3,05. Blendshape deltaları şablondan geldiği için rig
+   değerleri her avatarda aynı (`rig.txt`: 32,758 mm/birim, kapanma oranı 0,841).
+2. Ağırlıklar 0–1'e sınırlanır, 36 ms zaman sabitiyle yumuşatılır.
+3. **M/B/P kapanması:** ses dosyasının yanında `<ad>.closures.json` varsa uygulanır
+   (önceden üretilmiş TTS ile birlikte gelir; Mac'te `tools/align_bilabials.py` üretir).
+4. Ada göre avatarın 55 şekline eşlenir; modelin vermediği dört ayrık şekil
+   (`browInnerUpLeft/Right`, `cheekPuffLeft/Right`) sıfır kalır, birleşik hâlleri sürülür.
+
+Çalma sırasında kare, sesin o anki zamanına göre seçilir (`kare = ⌊t · 30⌋`, asıl
+uygulamadaki gibi); göz kırpma üstüne eklenir. Uygulamada: "Avatarı oturt" → "Avatarı
+göster" ya da ana ekrandaki "Son avatar" → ses seç → "Konuştur" ("Dosyadan…" ile başka
+bir WAV; onda M/B/P verisi olmaz). Pakette iki örnek ses var.
+
+```bash
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -speech 01_Chirp3-HD-Leda
+```
+
+- **Telefon ile Mac aynı ağırlıkları üretiyor** (aynı klip, Mac'te `tools/wav2blend`):
+  model çıktısında ortalama 0,00006, en çok 0,003 fark; kazanç, sınır, yumuşatma ve M/B/P
+  sonrasında ortalama 0,00004, en çok 0,002.
+- **Süre (iPhone 13, 8 saniyelik klip, 242 kare):** mel 8 ms, model 337 ms (ilk
+  çalıştırmada 37 ms + 527 ms).
+- Görüntünün sesle eşzamanlılığı ve dudak kapanmaları telefonda ölçülmedi; iPhone 13'te
+  gözle kontrol edildi (düzgün görünüyor).
+
+### Telefonda 3 dakikalık performans (iPhone 13, 3 Aralık 2026)
+
+İş planının eşiği: referans cihazda 3 dakika boyunca ≥ 30 fps. Konuşan avatar ekranda,
+tam ekran (1170×2532), "ev" sahnesi, ses döngüde (sessiz); her saniye gerçekten çizilen
+kare sayılır (`Sources/PerformanceTest.swift`):
+
+```bash
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -perf capture_YYYYMMDD_HHMMSS 180
+```
+
+| Ölçü | Sonuç |
+|---|---|
+| Ortalama | 59,6 fps (ekran 60 Hz) |
+| En düşük saniye | 52 fps |
+| 30 fps'in altındaki saniye | 0 / 180 |
+| Dakika dakika ortalama | 59,6 / 59,7 / 59,6 |
+| Kare çizilmeyen ekran yenilemesi | 16 / ~10.800 |
+| İki kare arasındaki en uzun süre | 117 ms (bir kez) |
+| Isı durumu | baştan sona "fair" (değişmedi) |
+| Bellek | 268–293 MB |
+
+- 180 saniyenin 155'i tam 60 fps, 17'si 59, 8'i 52–58.
+- Telefon ölçüm başlarken zaten "fair" ısı durumundaydı (kabloya bağlı ve önceki
+  denemelerden ısınmış); 3 dakikada daha kötüye gitmedi. Soğuk telefonla ya da daha uzun
+  süreyle ölçülmedi.
+- Tek cihaz. Orta sınıf Android ölçümü yok.
+
+**Telefonda henüz olmayanlar:** video dışa aktarma, nötr dudak kapatma, canlı (akış hâlinde)
+ses, etiketsiz (EXIF yönü 1) dosyalarda yön bulma. Canlı görünüm ekranı iPhone 13'te
+gözle kontrol edildi (düzgün görünüyor); ölçümle doğrulanan kısım ekran dışı çizim. Tek bir
+iPhone 13'te, tek bir çekimde sınandı.
+
+## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
+
+İş planının 5.0 hedefinin ilk adımı: avatarın yüzünü süren kod iki telefonda ve Mac'te **tek
+yerde**. Önceden iPhone'da Swift + Core ML, Android'de C++ çalışıyordu; göz kırpma her
+uygulamanın kendi ekran kodundaydı, modelin çıktı adları kodun içinde avatara eşleniyordu.
+
+| Parça | Dosya | Ne yapar |
+|---|---|---|
+| Ses → ağırlıklar | `core/src/speech.cpp`, `avatar_core_speech.h` | WAV → mel → ses modeli → avatarın şekilleri (aşağıda "Android'de sesle sürüş") |
+| Modelin ayar dosyası | `config/speech_model.txt` | Kare hızı, çene açıklığı, sınır, yumuşatma ve **hangi çıktı hangi avatar şeklini sürer** |
+| Katmanlı kontrol | `core/src/control.cpp`, `avatar_core_control.h` | Katmanları sırayla harmanlayıp o an için tek bir ağırlık satırı verir |
+| iOS köprüsü | `ios-capture/Sources/FaceController.swift`, `SpeechDriver.swift` | Aynı C arayüzünü çağırır |
+| Android köprüsü | `native.cpp` (`createFace`, `setFaceSpeech`, `faceWeights`), `AvatarView.kt` | Aynı C arayüzünü çağırır |
+
+**Katmanlar.** Bir kontrolcü, eklenme sırasıyla uygulanan katmanlardan oluşur; her katmanın
+bir harmanlama biçimi (yerine geç / topla / büyük olanı al) ve 0–1 arası bir gücü vardır:
+
+- **klip:** zaman içinde ağırlık tablosu (ör. bir konuşma); uygulama her karede "sesin
+  neresindeyiz" bilgisini verir, katman o ana ait kareyi seçer (`kare = ⌊t · fps⌋`). Ses
+  çalmıyorken katkı vermez.
+- **göz kırpma:** kontrolcünün kendi saatine göre belli aralıkla iki gözü kapatıp açar.
+- **elle değerler:** uygulamanın adıyla verdiği şekiller (bir ifade, bir sınama pozu).
+
+İki uygulamanın kullandığı yığın tek işlevde tanımlı (`avc_controller_create_face`): konuşma
+klibi + üstünde 3,2 saniyede bir 0,16 saniyelik göz kırpma.
+
+**Ayar dosyasıyla eşleme.** Modele özgü olan her şey `speech_model.pack` (ağ ve çıktı adları)
+ile `config/speech_model.txt` içinde; kodda yok. Listelenmeyen çıktılar aynı adlı avatar
+şeklini sürer; `map <çıktı> <şekil> [kazanç]` satırı bir çıktıyı başka bir şekle (ya da
+birkaçına) bağlar, `-` çıktıyı düşürür. Avatarda ya da modelde olmayan bir ad yazılırsa işlem
+açık bir hata ile durur. Kazanç, sınır, yumuşatma ve M/B/P kapanması eşlemeden **sonra**,
+avatarın şekil adları üzerinde uygulanır; yani başka adlar kullanan bir model için yalnızca
+yeni bir paket ve ayar dosyası gerekir.
+
+**Doğrulama:**
+
+| Karşılaştırma | Sonuç |
+|---|---|
+| Ortak kod, ayar dosyasıyla ↔ ayar dosyası eklenmeden önce (Mac, klip 01) | fark yok (0) |
+| iPhone 13'te ortak kod ↔ Mac'te ortak kod (klip 01 ve 05, model çıktısı ve avatar ağırlıkları) | fark yok (0) |
+| iPhone 13'te ortak kod ↔ aynı telefonda eski Core ML yolu (klip 01, ilk 234 kare) | model çıktısı ortalama 0,00006, en çok 0,0026; avatar ağırlıkları 0,00004 / 0,0022 |
+| Android emülatöründe ortak kod ↔ Mac | en çok 0,0000001 |
+| Kontrolcü (klip + göz kırpma, 576 an) ↔ aynı hesabın Python'da yapılmışı (`tools/compare_speech.py`) | en çok 0,000004 |
+| Deneme ayar dosyaları: yanlış şekil adı; bir çıktının iki şekle yarımşar bağlanması | hata veriyor; beklenen değerler çıkıyor |
+
+**Süre (iPhone 13, 8,2 sn'lik klip, model yüklemesi dahil):** ortak kod 0,10–0,13 sn; aynı
+telefonda aynı gün eski Core ML yolu 0,8–1,0 sn (3 Aralık'ta 0,35 sn ölçülmüştü).
+
+**Ekranda (iPhone 13):** konuşan avatar yeni kontrolcüyle 15–20 saniyelik iki denemede
+ortalama 59 fps, 30 fps'in altına düşen saniye yok. Görüntüye kullanıcı henüz bakmadı.
+
+```bash
+R=ios-capture/Resources
+./core/build/speech_cli assets/core/speech_model.pack $R/01_Chirp3-HD-Leda.wav $R/blendshapes.txt out/speech/01_cpp.pack \
+      $R/01_Chirp3-HD-Leda.closures.json $R/rig.txt config/speech_model.txt
+.venv/bin/python tools/compare_speech.py out/speech/01_cpp.pack out/device/ortak_ses/speech_01_Chirp3-HD-Leda_coreml.json
+# iPhone'da: ortak kod, sonra eski yol; sonuçlar Documents/speech_<klip>.json ve speech_<klip>_coreml.json
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -speech 01_Chirp3-HD-Leda
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -speech 01_Chirp3-HD-Leda -coreml
+```
+
+Uygulamalara kopyalananlar: `assets/core/speech_model.pack` ve `config/speech_model.txt`
+(`ios-capture/Resources/` ve Android `assets/` altına).
+
+### Canlı ayna: avatarı kameradaki yüzle sürmek (4 Aralık 2026)
+
+Avatar ekranında "Ses" ile "Canlı" arasında bir seçim var. "Canlı"da ön kamera kişinin yüzünü
+izler ve avatar aynadaki yansıma gibi aynı ifadeyi yapar, başını aynı yana çevirir. İkisi
+birlikte çalışmaz: "Canlı"ya geçince ses durur.
+
+| Parça | iPhone | Android |
+|---|---|---|
+| Yüzü ölçen | ARKit yüz takibi (TrueDepth), 52 değer, saniyede 60 (`LiveFace.swift`) | MediaPipe yüz noktaları + 52 blendshape değeri, küçük kamera önizlemesinin kopyasından, en çok saniyede 25 (`LiveFace.kt`) |
+| Baş dönüşü | yüzün baktığı yön ile yüz–telefon doğrultusu arasındaki açı (düşey eksen çevresinde) | göz dış köşelerinin derinlik farkından (çekim yönlendirmesindeki hesap) |
+| Küçük kamera görüntüsü | `LivePreview` (geri düğmesinin altında, yüz izlenirken yeşil çerçeve) | aynı yerde, aynı çerçeve |
+| Avatara aktarım | `AvatarMetalView.live` → `FaceController.setLive` | `AvatarView.live` → `Native.setFaceLive` |
+
+Ortak kısım `core/src/control.cpp` içinde yeni bir katman türü ("canlı"): izleyicinin verdiği
+değerleri adlarıyla alır (`eyeBlinkLeft` ya da ARKit'in yazımıyla `eyeBlink_L`), avatarda
+karşılığı olmayanları yok sayar, istenirse sağ–solu değiştirir, değerleri 50 ms'lik bir
+gecikmeyle izler (titremesin diye) ve 0,4 sn beslenmezse 0,2 sn içinde devreden çıkar. İki
+uygulamanın yüz yığını artık üç katman: konuşma klibi, canlı yüz, zamanlı göz kırpma; canlı
+yüz devredeyken zamanlı göz kırpma susar (kişi kırpınca avatar kırpar).
+
+- **Ayna yönü.** iPhone'da ARKit değerleri kişinin kendi sağ–soluna göre adlandırır; avatar
+  kişiye baktığı için sağ–sol değiştirilerek aktarılır. Android'de değerler ekranda görünen
+  resme göre adlandırılır ve değiştirilmeden aktarılır. İkisinde de amaç aynı: küçük kamera
+  görüntüsünün bir yanında olan, avatarın ekrandaki aynı yanında olur.
+- **Çizicinin sınırı:** baş yalnızca sağa–sola döner (en çok 40°); öne–arkaya eğilme ve yana
+  yatma aktarılmaz. Şablonda dil şekli (`tongueOut`) yok.
+
+**Denetlenenler:**
+
+| Ne | Sonuç |
+|---|---|
+| Canlı katman, Mac'te yazılmış bir "izleyici" ile (`speech_cli` → `tools/compare_speech.py`) | beslenmeden önce 0, beslenirken 1, sonra 0; çene 0,15 içinde izleniyor; kişinin sol göz kırpması avatarın sağ gözünde; bilinmeyen ad yok sayılıyor |
+| iPhone 13, Mac'ten konsol (`-open speak -live`) | yüz yokken `LIVE no face`; yüz varken değerler hareketle değişiyor (ör. çene 0,64, gülümseme 0,75, baş dönüşü 35°) |
+| iPhone ekran düzeni (simülatör; yüz izleme desteklenmiyor) | seçim, uyarı satırı ve düğme yerinde |
+| Android, kayıtlı A56 fotoğraflarında (`--es livetest`) | fotoğraf başına 52 değer; baş dönüşü 2° / 28° / −25°; çene 0,00 |
+| Android ayna kipi, emülatör (`--ei mirror 1`) | seçim, küçük kamera görüntüsü ve durum satırı yerinde; sanal sahnede yüz olmadığı için `LIVE no face` |
+
+```bash
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -open speak -live
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei mirror 1"      # LIVE satırları: adb logcat -s AvatarProto
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <fotoğraf klasörü>"
+```
+
+**Görülmeyenler:**
+
+- **iPhone'da avatarın kendisi:** değerlerin izleyiciden geldiği konsoldan görüldü; ekrandaki
+  avatarı kullanıcı 4 Aralık'ta iPhone 13'te denedi ve düzgün çalıştığını söyledi (hangi
+  yanda kırptığı ve hangi yöne döndüğü ayrıca sorulmuştu). Ayrı bir ölçüm yapılmadı.
+- **Android'de gerçek yüz:** ayna kipi hiçbir telefonda ve hiçbir canlı yüzle çalışmadı;
+  hız (telefonda saniyede kaç ölçüm), gecikme ve yön bilinmiyor.
+- İki ölçüm yöntemi aynı değildir: ARKit derinlik sensörünü kullanır, MediaPipe yalnızca
+  görüntüyü; aynı ifade için farklı değerler verebilirler. Karşılaştırılmadı.
+- Ayna kipinde çizim hızı ölçülmedi (iPhone'da ARKit ile çizim birlikte çalışıyor).
+
+**Henüz olmayanlar (5.0'ın kalanı):**
+
+- **Akışla (parça parça gelen) ses:** şu an klibin tamamı baştan işleniyor. Ağ her video
+  karesi için o andan sonraki 0,2 saniyelik sese baktığından akışta en az bu kadar gecikme olur.
+- **Ses → model → avatar → video çıktısı** telefonda yok (Mac'te `speak.py` var).
+- **Başka bir mel ön işlemi isteyen model:** mel ayarları (80 bant, 16 karelik pencere) kodda
+  sabit; ayar dosyası yalnızca çıktı tarafını kapsıyor.
+- "Elle değerler" katmanı ve katman gücü yazıldı ama hiçbir ekran kullanmıyor ve yalnızca
+  derlenerek denendi (klip, canlı yüz ve göz kırpma katmanları kullanılıyor).
+- Eski Swift + Core ML yolu, mel kodu ve FFT paketleriyle birlikte iPhone uygulamasında
+  duruyor (yalnızca karşılaştırma için).
+
+## Android uygulaması (`android-app/`, 3 Aralık 2026)
+
+iOS ile **aynı C++ kodunu** kullanan Android uygulamasının başlangıcı: oturtma, doku pişirme
+ve avatar yazma (`core/`) ile Filament çizicisi (`filament_renderer/avatar_renderer.cpp`,
+Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köprüsüdür.
+
+```bash
+# Bir kez: Filament'in Android yerel paketi (87 MB) assets/filament-android/ altına açılır:
+#   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-android-native.tgz
+A=android-app/app/src/main/assets
+for m in skin eye mouth; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
+cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
+cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
+
+cd android-app
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:assembleDebug            # AGP 9.5.3, Gradle 9.9.3, NDK 29.0.13599879, Kotlin (AGP'nin yerleşik desteği)
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Doku + çizim denemesi için Mac'te üretilen girdiyi uygulamanın klasörüne koy:
+adb push ../out/core_fixture/ad/texture_input.pack /sdcard/Android/data/com.emrehan.avatarproto/files/
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei selftest 1" && adb logcat -s AvatarProto:I
+adb pull /sdcard/Android/data/com.emrehan.avatarproto/files/device_render.png
+```
+
+Uygulama bir menüyle açılır (Çekim yap / Son çekimden avatar oluştur / Avatarı göster /
+Kendi kendini sına). Kendi kendini sınama (`--ei selftest 1` ya da menüdeki düğme): (1) kayıtlı çekimde oturtma hız testi (iPhone'daki
+"Hız testi" ile aynı iş), (2) itilen girdi varsa doku pişirme + avatar dosyaları + ekran
+dışı üç karelik çizim. Sonuçlar ekrana, logcat'e ve yukarıdaki klasöre yazılır.
+
+**Gerçek telefonda: Samsung Galaxy A56** (SM-A566B, Exynos 1580, 8 GB, Android 16, 1080×2340,
+orta sınıf). Aynı girdi, Mac ile karşılaştırma:
+
+- Oturtma: katsayı büyüklüğü 0,540 (fotoğraf) ve 0,670 (derinlik); iPhone ve Mac ile aynı.
+- Doku: Mac'in aynı girdiden ürettiğiyle **bit bit aynı** (kapsama %36); göz ve ten rengi aynı.
+- Çizim (OpenGL ES, ANGLE üzerinden Xclipse 540) ile Mac'in (Metal) aynı avatarı çizmesi
+  arasında ortalama 0,85/255 fark (`out/android/a56/render_a56_vs_mac.jpg`).
+
+| Adım | Galaxy A56 | iPhone 13 |
+|---|---|---|
+| Oturtma, yalnızca fotoğraf (3 çekim) | 0,23 sn | 0,14 sn |
+| Oturtma, derinlikle + yüzey düzeltmesi | 0,28 + 0,04 sn | 0,18 + 0,03 sn |
+| Doku pişirme (2048 px) | 3,7 sn | 2,2–2,3 sn |
+| İlk üç karenin çizimi (yükleme dahil) | 0,35–0,59 sn | 0,08 sn |
+| Çizim hızı, tam ekran, ekran dışı, 300 kare | 59–60 fps (1080×2340) | 58–59 fps (1170×2532) |
+
+- A56'da piksel sayısı dörtte bire inince hız 86 fps'e çıkıyor; yani tam ekrandaki ~60 fps
+  bir tavan değil, grafik işlemcinin o çözünürlükteki hızı.
+
+### Android'de ekranda canlı görünüm ve 3 dakikalık performans (Galaxy A56)
+
+`AvatarView.kt`: Filament, `SurfaceView`'in yüzeyine ayrı bir çizim iş parçacığından çizer;
+kareleri `Choreographer` ister. Avatar, iPhone'da üretilmiş gerçek bir konuşma klibinin
+blendshape ağırlıklarıyla (`speech_demo.f32`, döngüde) hareket eder ("Avatarı göster" ve
+performans ölçümü böyle çalışır; sesle konuşturma için aşağıdaki "Android'de sesle sürüş"e bakın).
+
+```bash
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei live 1"          # avatarı göster
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei perf 180"        # tam görünüm, 3 dakika ölç
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei perf 180 --ef rate 60 --ez force false --es quality 'msaa 1;shadowtype pcf'"   # hafif kademe
+adb logcat -s AvatarProto:I | grep PERF
+```
+
+| | Tam görünüm (4x MSAA, yumuşak PCSS gölge), 120 Hz | Hafif kademe (MSAA yok, PCF gölge), 60 Hz |
+|---|---|---|
+| Ortalama | 43,0 fps | 60,0 fps |
+| En düşük saniye | 37 fps | 47 fps (ilk saniye; sonra 59–60) |
+| 30 fps'in altındaki saniye | 0 / 180 | 0 / 180 |
+| Dakika dakika | 43,1 / 42,9 / 42,9 | 59,8 / 60,0 / 60,1 |
+| Isı durumu | değişmedi ("none") | değişmedi ("none") |
+| Pil sıcaklığı | 30,8 → 30,8 °C | 30,8 → 32,1 °C |
+| Bellek (PSS) | 510 MB | 377 MB |
+
+- **İş planının eşiği (3 dakika ≥ 30 fps) orta sınıf Android'de iki ayarla da karşılanıyor.**
+- **Karar (3 Aralık 2026): Android'de varsayılan tam görünüm.** Hafif kademe kodda duruyor
+  (`quality` satırları) ve gerekirse sonra açılacak.
+- İki kademe arasındaki görüntü farkı küçük: Mac'te aynı avatarda ortalama 0,56/255
+  (`out/android/a56/quality_zoom.jpg`). Kenar yumuşatma hafif kademede Filament'in FXAA'sından gelir.
+- Ekran dışı kare maliyeti (A56, 1080×2340): tam görünüm 17,8 ms; MSAA'sız 14,2; PCF gölgeyle
+  13,9; ikisi birlikte 11,3; tam görünüm %75 boyutta 15,9 (çözünürlük az etkiliyor).
+  Ekranda her kare bunun ~5 ms üstünde.
+- **Zamanlama bulgusu:** Filament'in "GPU geride, kareyi atla" tavsiyesine uyulduğunda 120 Hz
+  ekranda hız kalite ayarından bağımsız ~40 fps'te ve dalgalı kalıyordu. Kare her
+  yenilemede çizdirilince (`draw(force = true)`, Android'de varsayılan) tam görünüm kararlı
+  43 fps veriyor.
+- Uygulama hata ayıklama (debug) derlemesi; C++ kısmı -O2 ile derleniyor.
+- Emülatörde de (Android 16, arm64) aynı doğrulama yapıldı: doku bit bit aynı, çizim 0,92/255.
+
+### Android'de çekimden avatara: fotoğraf → yüz noktaları → oturtma → doku → çizim (Galaxy A56)
+
+`CapturePipeline.kt` bir çekim oturumunu (iPhone çekim uygulamasının yazdığı `NN_ad.jpg` +
+`.json` + varsa `.depth` dosyaları) hazırlar: fotoğrafı dik ve en çok 1600 px yapar,
+MediaPipe'ın Android sürümüyle (`com.google.mediapipe:tasks-vision` 1.2.3; model dosyaları
+Mac ve iPhone'dakilerle aynı) 478 yüz noktasını ve yüz cildi maskesini bulur, hepsini tek
+bir pakete yazar. Gerisi ortak C++ kodundadır: yeni `avc_avatar_from_capture`
+(`core/include/avatar_core_capture.h`) paketten oturtmayı, dokuyu, göz rengini ve avatar
+dosyalarını üretir. Aynı işlev Mac'te `core/build/capture_cli` ile çalışır; telefonun
+paketini Mac'e alıp aynı sonucu üretmek tek komuttur.
+
+```bash
+APPDIR=/sdcard/Android/data/com.emrehan.avatarproto/files
+# Klasörü uygulama açmalı (adb'nin açtığı klasörü uygulama listeleyemez): ilk çalıştırma klasörü açar.
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es process capture"
+adb push ~/Desktop/blendshape/. $APPDIR/capture/
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es process capture --ez nodepth true"   # yalnızca fotoğraf
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es process capture"                     # derinlik dosyaları da kullanılır
+adb logcat -s AvatarProto:I | grep "PROCESS\|RENDER"
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei live 1"                              # üretilen avatarı canlı göster
+
+# Mac'le karşılaştırma (telefondan capture_input.pack, device_fit.pack ve avatar/ → avatar_phone/ alındıktan sonra):
+python tools/compare_device.py ~/Desktop/blendshape out/android/capture_foto/device_fit.pack
+python tools/compare_capture_pack.py ~/Desktop/blendshape out/android/capture_foto --nodepth
+```
+
+Tek kişinin tek çekimiyle (3 fotoğraf, 4032×3024), Galaxy A56'da:
+
+| Adım | Yalnızca fotoğraf | Derinlikle |
+|---|---|---|
+| MediaPipe modellerini yükleme | 0,27 sn | 0,29 sn |
+| Fotoğrafları açma, çevirme, küçültme | 0,47 sn | 0,48 sn |
+| Yüz noktaları (3 fotoğraf) | 0,13 sn | 0,15 sn |
+| Cilt maskesi (3 fotoğraf) | 0,84 sn | 0,84 sn |
+| Derinliği okuma | — | 0,12 sn |
+| Oturtma (+ yüzey düzeltmesi) | 0,03 sn | 0,10 + 0,04 sn |
+| Doku pişirme (2048 px) | 3,66 sn | 3,70 sn |
+| **Toplam (çekim dosyalarından avatar dosyalarına)** | **5,6 sn** | **6,0 sn** |
+| İlk üç karenin çizimi | 0,33 sn | 0,32 sn |
+
+Mac ile karşılaştırma:
+
+- **Ortak kod:** telefonun hazırladığı paket Mac'te `capture_cli`'den geçirildiğinde köşe
+  konumları, normaller ve doku telefonunkiyle **bit bit aynı**.
+- **Telefonun hazırladığı girdi** Mac'inkinden az farklı (JPEG çözücü, küçültme yöntemi ve
+  MediaPipe derlemesi farklı): fotoğraf pikselleri ortalama 1,2/255; yüz noktaları ortalama
+  0,25–0,71 px (yüz ~560 px), en çok 2,2 px; cilt maskesinde piksellerin %0,01–0,03'ü
+  eşiğin öbür yanında; mercek değerleri ve derinlik haritası aynı.
+- **Sonuç:** Python başvurusuna göre yüz köşeleri ortalama 0,04 mm (fotoğraf) / 0,06 mm
+  (derinlikle) farklı, en çok 0,21 mm. Doku ortalama 1,4/255 (fotoğraf) / 0,8/255 (derinlikle)
+  farklı; teksellerin %1,3–1,5'i 8'den fazla ayrışıyor (kenarlar).
+- Fotoğraflar iPhone'da çekilmiş bir oturumun dosyaları; Android kamerasıyla çekim henüz yok.
+
+### Android'de normal modeli (ONNX Runtime, Galaxy A56)
+
+`NormalModel.kt` DAViD'i ONNX Runtime'ın Android paketiyle
+(`com.microsoft.onnxruntime:onnxruntime-android` 1.32.0) çalıştırır; adımlar Mac
+(`avatarproto/normals.py`) ve iPhone (`estimateNormals`) ile aynıdır. Model dosyası
+(`david_normal_vitb16_384.onnx`, 449 MB) APK'nın içinde **değil**; uygulama klasörüne
+kopyalanır, orada yoksa akış normalsiz çalışır.
+
+```bash
+adb push assets/models/david_normal_vitb16_384.onnx /sdcard/Android/data/com.emrehan.avatarproto/files/
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es process capture --ez nodepth true"
+# --ez nonormals true: normalsiz; --ei threads 4, --es provider cpu|xnnpack|nnapi: modelin çalışma biçimi
+python tools/compare_device.py ~/Desktop/blendshape out/android/capture_normal/device_fit.pack
+```
+
+Aynı çekim, yalnızca fotoğraf + normaller, Galaxy A56:
+
+| Adım | Galaxy A56 | iPhone 13 (Core ML) |
+|---|---|---|
+| Normal modelini yükleme | 0,8 sn | (uygulama açılışında) |
+| Yüzey normalleri (3 fotoğraf) | **8,4 sn** (fotoğraf başına 2,8 sn) | ~1,1 sn |
+| Oturtma (normallerle) | 0,23 sn | 0,14 sn |
+| Doku pişirme | 3,7 sn | 2,2–2,3 sn |
+| **Toplam (çekim dosyalarından avatar dosyalarına)** | **15,2 sn** | ~4,8 sn |
+
+- **Doğruluk Mac ile aynı:** telefonun normalleri Mac'inkilerden yüz cildinde ortalama
+  1,0–1,4° farklı (iPhone'da 1,1–1,5° idi); oturan yüzün köşeleri Python başvurusundan
+  ortalama 0,06 mm, en çok 0,27 mm farklı. Ortak C++ kodu aynı girdiyle yine bit bit aynı.
+  Katsayı büyüklüğü 0,540; iPhone ve Mac'tekiyle aynı.
+- **Hız işlemciden geliyor.** Model 4 iş parçacığıyla işlemcide çalışıyor. Denenen öbür
+  ayarlar hızlandırmadı: 8 iş parçacığı 8,4 sn, 2 iş parçacığı 15,2 sn, XNNPACK 13,6 sn,
+  NNAPI 8,4 sn (işlemcide kalıyor). iPhone'daki hız Core ML'in grafik işlemciyi/sinir
+  motorunu kullanmasından geliyor; Android'de karşılığı (TFLite GPU, daha küçük girdi ya da
+  küçültülmüş model) denenmedi.
+- **Ölçülmeyenler:** model çalışırken bellek kullanımı ve ısınma; 449 MB'lık dosyanın
+  uygulamayla nasıl dağıtılacağı (iPhone'da yarı duyarlıklı 226 MB'lık sürüm kullanılıyor).
+
+### Android'de kamerayla çekim (`FrontCamera.kt`, `CaptureScreen.kt`)
+
+Menüdeki "Çekim yap" ön kamerayı açar (Camera2; yeni bağımlılık yok) ve iPhone
+uygulamasıyla aynı üç adımı ister: ön, ~35° sol, ~35° sağ. Her çekim kameranın en büyük 4:3
+fotoğrafı olarak, iPhone'unkiyle aynı adlarla ve aynı kayıt dosyasıyla
+(`01_on.jpg` + `01_on.json`, derinliksiz) uygulama klasöründeki yeni bir
+`capture_<tarih>_<saat>` klasörüne yazılır. "Avatarı oluştur" o klasörü yukarıdaki akıştan
+geçirir; "Avatarı göster" sonucu canlı çizer. Klasör Mac'e alınırsa Mac akışı da okur
+(`run.py --capture`).
+
+```bash
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --ei capture 1"       # doğrudan çekim ekranı
+adb pull /sdcard/Android/data/com.emrehan.avatarproto/files/capture_<tarih>_<saat> out/android/
+```
+
+- **Mercek değerleri:** telefon kendi kalibrasyonunu bildiriyorsa
+  (`LENS_INTRINSIC_CALIBRATION`, optik merkez sensörün ortasına yakınsa) o kullanılır;
+  bildirmiyorsa odak uzaklığı ve sensör boyutundan hesaplanır. Hangisinin kullanıldığı kayıt
+  dosyasına yazılır (`intrinsicsSource`). **Galaxy A56 kalibrasyon bildirmiyor**; ön kamerası
+  için hesap 3,18 mm odak ve 4,48 mm sensör genişliğinden 4000 pikselde ~2840 px odak
+  (yatayda ~70°) veriyor. Bu değerin doğruluğu ölçülmedi.
+- **Yön:** fotoğraf sensörün kendi yönünde saklanır, nasıl çevrileceği etiketle yazılır;
+  önizleme ayna gibi görünür, kaydedilen fotoğraf aynalanmaz.
+- **Sınananlar:** emülatörde (sanal ön kamera) önizleme, üç çekim, kayıt dosyaları, yön
+  etiketi ve "Avatarı oluştur"a geçiş çalıştı (sanal sahnede yüz olmadığı için akış beklendiği
+  gibi "yüz bulunamadı" dedi). Galaxy A56'da uygulama menüsüyle açılıyor.
+- **Canlı yönlendirme yok:** çekim sırasında baş açısı ve yüzün kadrajda olması denetlenmiyor;
+  iPhone uygulamasında da yok.
+
+**Galaxy A56'nın kendi kamerasıyla ilk gerçek çekim (1 kişi, 3 Aralık 2026).** Kullanıcı
+uygulamada beş fotoğraf çekti (üç adım + iki ek ön çekim, 4000×3000), avatarı telefonda
+oluşturdu, canlı görünüme baktı ve "düzgün görünüyor" dedi.
+
+| Adım (5 fotoğraf) | Galaxy A56 |
+|---|---|
+| Fotoğrafları açma, yüz noktaları, cilt maskesi | 2,0 sn |
+| Normal modeli (yükleme + 5 fotoğraf) | 0,7 + 14,1 sn |
+| Oturtma (normallerle) | 0,32 sn |
+| Doku pişirme | 4,3 sn |
+| **Toplam** | **22,1 sn** |
+
+- **Telefon ile Mac aynı fotoğraflardan aynı sonucu üretiyor:** yüz noktaları ortalama
+  0,4–0,6 px (yüz 590–765 px), normaller 0,9–1,4°, yüz köşeleri ortalama 0,04 mm (en çok
+  0,14 mm), doku ortalama 1,1/255 farklı; ortak C++ kodu aynı girdiyle bit bit aynı.
+  Yüzün gerçek şekline göre doğruluk ölçülemiyor (tarama yok).
+- **Bulgu ve düzeltme: doku fotoğraflardan daha turuncu çıkıyordu.** Fotoğraflarda cilt
+  ortalaması (171, 122, 96) iken dokunun ten rengi (192, 127, 72) idi. Neden doku
+  pişirmedeki renk eşitleme adımıydı: bütün fotoğraflar "en çok alanı kaplayan" fotoğrafa
+  kanal kanal eşitleniyordu ve bu çekimde o fotoğraf bir yan çekimdi (sağ); yüzün o yanı
+  daha sıcak ışık almış, öbür fotoğraflar kırmızıda ×1,09–1,23, mavide ×0,66–0,84 ile ona
+  çekiliyordu. Kamera kaynaklı değildi: beş fotoğrafın cilt rengi birbirine çok yakın.
+  **Artık başvuru, yüze en dik bakan (ön) fotoğraf** (`core/src/texture.cpp` ve
+  `avatarproto/texture.py`, ikisi yine birebir aynı sonucu veriyor). Yeni ten rengi
+  (174, 127, 88). Aynı adım iPhone çekiminde dokuyu hafif soğuğa çekiyordu; orada ten rengi
+  (182, 142, 110) → (191, 144, 99) oldu (ön fotoğrafta cilt 173, 129, 98).
+  Kullanıcı 4 Aralık'ta Galaxy A56'da yeni rengi "düzgün" buldu. Aynı gün düzeltmeli uygulama
+  iPhone 13'e kuruldu ve avatar kayıtlı çekimden telefonda yeniden üretildi (5,9 sn; dokunun
+  ortalaması 178, 139, 110 → 186, 139, 98; `out/device/renk_duzeltme/`); kullanıcı iPhone'daki
+  yeni rengi de "düzgün" buldu.
+  Önce/sonra: `out/android/texture_before_after.jpg`. Bu belgede daha önce verilen doku
+  karşılaştırma sayıları (telefon–Mac farkları) eski başvuruyla ölçüldü; iki taraf aynı kodu
+  kullandığı için farklar değişmez, ama dokuların kendisi artık farklı.
+- Çekimde kullanıcı telefona yukarıdan bakıyor (telefon göz hizasının altında, gözler
+  aşağıda); uygulama bunu denetlemiyor.
+- Bu denemede kendi kendini sınamanın, çekimden üretilen avatarın üstüne yazdığı görüldü;
+  sınama artık kendi klasörüne (`avatar_selftest`) yazıyor.
+
+### Android'de sesle sürüş (ortak C++ kodu, 4 Aralık 2026)
+
+Ses → mel → model → blendshape zinciri artık **ortak C++ kodunda** (`core/src/speech.cpp`,
+arayüz `core/include/avatar_core_speech.h`); başka kütüphane gerektirmez ve Mac'te de çalışır.
+Asıl uygulamaya dokunulmadı.
+
+| Adım | Neyin karşılığı |
+|---|---|
+| WAV okuma, 16 kHz'e çevirme | iOS'ta sistemin dönüştürücüsü (burada pencereli sinc) |
+| Mel spektrogramı (80 bant, 12,5 ms adım) | asıl uygulamanın `MelSpectromConverter.swift` dosyası, adım adım |
+| Video karesi başına 16 mel karelik pencere | `AudioProcessor.chunkMelForFPS` |
+| Ses modeli | Core ML modelinin adımları (5 evrişim + 3 doğrusal katman), ağırlıklar aynı |
+| Avatar şekillerine eşleme, çene kazancı, sınır, yumuşatma, M/B/P | `ios-capture/Sources/SpeechDriver.swift` içindeki eski Swift yolu |
+
+**Model.** Modelin tek biçimi Core ML dosyası (`mel2blendshape.mlpackage`) ve Core ML
+Android'de çalışmaz. Ağ küçük ve sade olduğu için başka bir çalıştırıcıya dönüştürmek yerine
+ağırlıkları dosyadan çıkarılıyor ve aynı adımları C++ kodu kendisi çalıştırıyor:
+
+```bash
+.venv-convert/bin/python tools/export_speech_model.py --check    # assets/core/speech_model.pack (2,0 MB, 23 adım, 499 bin ağırlık)
+./core/build.sh                                                  # core/build/speech_cli (Mac)
+R=ios-capture/Resources
+./core/build/speech_cli assets/core/speech_model.pack $R/01_Chirp3-HD-Leda.wav $R/blendshapes.txt out/speech/01_cpp.pack $R/01_Chirp3-HD-Leda.closures.json $R/rig.txt config/speech_model.txt
+.venv/bin/python tools/compare_speech.py out/speech/01_cpp.pack out/device/speech_01.json out/device/speech_01_mac.json
+```
+
+**Doğrulama** (klip `01_Chirp3-HD-Leda`, 8,2 sn, 16 kHz):
+
+| Karşılaştırma | Ortalama fark | En büyük fark |
+|---|---|---|
+| Modelin adımları ↔ Core ML (Mac, işlemci), 20 rastgele girdi | — | 0,0016 |
+| C++ (Mac) ↔ iPhone 13, model çıktısı | 0,00006 | 0,0026 |
+| C++ (Mac) ↔ iPhone 13, kazanç + sınır + yumuşatma + M/B/P sonrası | 0,00004 | 0,0022 |
+| C++ (Mac) ↔ Mac'teki Swift aracı (`tools/wav2blend`), model çıktısı | 0,00005 | 0,0022 |
+| C++ (Android emülatörü) ↔ C++ (Mac), avatar ağırlıkları | 0,000000003 | 0,0000001 |
+
+Bu, iPhone ile Mac'teki Swift aracı arasındaki farkla aynı düzeyde (0,00006 / 0,003).
+Sayılar klibin ilk 234 karesi için; son kareler ayrı:
+
+- **Klibin sonu farklı, bilerek.** Asıl uygulamanın kodu sesi 16 kHz'e yeniden yazarken son
+  tamamlanmamış 4096 örneklik bloğu atıyor (bu klipte 131 755 → 131 072 örnek, yani son
+  43 ms). C++ kodu klibin tamamını kullanır: 242 yerine 243 kare üretir ve son 8 karede
+  fark en çok 0,013'e çıkar.
+- **16 kHz olmayan klipler.** Aynı klibin 48 kHz ve 22,05 kHz (stereo, float) hâlleriyle
+  denendi. C++ kodu 16 kHz'e kendi süzgeciyle çevirir, iOS sistemin dönüştürücüsüyle; sonuç
+  örnek örnek aynı olmaz: aynı dosyada Swift aracına göre ortalama 0,0006–0,0009, en çok
+  0,05–0,07 fark. 16 kHz asıl klibe göre ise C++ ortalama 0,0005 (en çok 0,04), Swift aracı
+  ortalama 0,0010–0,0011 (en çok 0,09–0,11) ayrışıyor; yani model yeniden örneklemeye duyarlı
+  ve C++ kodu bu konuda daha kötü değil. TTS klipleri 16 kHz üretilirse sorun hiç doğmaz.
+- **Süre:** Mac'te mel 8 ms + model 38 ms (243 kare, 4 iş parçacığı); emülatörde 13–39 ms +
+  53–192 ms. iPhone 13'te Core ML ile aynı klip 8 ms + 337 ms sürüyordu. **Gerçek Android
+  telefonda ölçülmedi.**
+
+**Uygulamada.** Menüde "Avatarı konuştur" → ses seçilir → avatar klibi konuşur; ekrana
+dokununca klip yeniden çalar, klip bitince yüz dinlenir. Pakette iki örnek ses var; uygulama
+klasörüne kopyalanan her `.wav` (yanında varsa `<ad>.closures.json` ile) listede çıkar.
+Ses `SpeechPlayback.kt` içinde bellekten çalınır (`AudioTrack`); gösterilen kare, ses
+sisteminin bildirdiği "hangi örnek ne zaman hoparlörden çıktı" bilgisinden bulunur
+(`kare = ⌊t · 30⌋`, iOS'taki gibi), yani telefonun ses gecikmesi hesaptan düşülmüş olur.
+
+```bash
+adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es speech 01_Chirp3-HD-Leda --ef volume 0"   # sessiz çalar
+adb pull /sdcard/Android/data/com.emrehan.avatarproto/files/speech_take.pack out/android/speech/01_telefon.pack
+.venv/bin/python tools/compare_speech.py out/android/speech/01_telefon.pack out/device/speech_01.json
+```
+
+Günlükte (`adb logcat -s AvatarProto`) saniyede bir `SPEECH heard 4.167 s, frame 125 of 243`
+satırı çıkar: sesin neresinde olunduğu ve o an gösterilen kare.
+
+**Sınırları:**
+
+- **Yalnızca emülatörde çalıştırıldı** (4 Aralık'ta telefon bağlı değildi), ses kapalı.
+  Ağırlıklar Mac'tekiyle aynı, avatar çiziliyor, kare sesin zamanını izliyor, dokunma
+  klibi yeniden başlatıyor. Emülatör saniyede 2–3 kare çizdiği için görüntünün akıcılığı
+  ve sesle eşzamanlılığı orada değerlendirilemez.
+- **Gerçek telefonda görülmedi ve dinlenmedi:** süre, sesin kendisi ve dudak–ses
+  eşzamanlılığı Galaxy A56'da denenmeli.
+- Emülatörde sesin saati 8 saniyede toplam yaklaşık 0,5 sn duraksadı (kare de onunla
+  birlikte bekledi); bunun emülatörün ses çıkışından kaynaklandığını varsayıyorum,
+  doğrulanmadı.
+- iPhone uygulaması da aynı gün bu ortak koda geçirildi (yukarıda "Blendshape kontrol
+  API'si"); Android'de yüzün ağırlıkları da artık aynı ortak kontrolcüden geliyor.
+
+### Android uygulamasının arayüzü (4 Aralık 2026)
+
+iPhone uygulamasındaki dört ekranlık akışın aynısı (düğme listesi ve metin günlüğü yerine).
+Uygulamada görsel kaynak dosyası yok; ekranlar Kotlin'de görünüm sınıflarıyla kurulur
+(Compose ya da yeni bir kütüphane eklenmedi).
+
+| Ekran | Dosya | iPhone'daki karşılığı |
+|---|---|---|
+| Ortak görünüm parçaları (renkler, düğmeler, simgeler, biçimleme) | `ui/Ui.kt` | `Theme.swift` |
+| Avatar kitaplığı | `AvatarLibrary.kt` | `AvatarLibrary.swift` |
+| Ana ekran | `HomeScreen.kt` | `HomeScreen.swift` |
+| Halkalı otomatik çekim | `CaptureScreen.kt` (`ScanOverlay`), `FaceGuide.kt` | `CaptureScreen.swift` (`ScanRing`), `FaceGuide.swift` |
+| Oluşturma ilerlemesi | `ProcessingScreen.kt` | `ProcessingScreen.swift` |
+| Konuşan avatar | `SpeakingScreen.kt` | `SpeakingScreen.swift` |
+| Ekranlar arası geçiş, Mac'ten denetim anahtarları, geliştirici ekranı | `MainActivity.kt` | `ContentView.swift`, `TrueDepthCaptureApp.swift` |
+
+iPhone'dakinden farklı olanlar:
+
+- **Avatarın yeri değişti.** Eskiden tek avatar `<uygulama klasörü>/avatar` içinde durur ve
+  her çekimde üstüne yazılırdı. Artık her avatar kendi çekim klasöründe
+  (`capture_…/avatar/`, küçük resmi `thumb.png`). Eski tek avatar, ilk açılışta avatarı
+  olmayan en yeni çekimin içine taşınır (o çekimden üretilmiş olduğu varsayılarak).
+- **Canlı yönlendirme MediaPipe ile.** Ekrandaki kamera önizlemesi saniyede yaklaşık sekiz
+  kez küçük bir resme kopyalanır (240×320) ve MediaPipe'ın yüz noktaları bulunur; baş açıları
+  noktaların derinlikteki konumundan hesaplanır (göz dış köşeleri arası → sapma; alın–çene
+  → yukarı/aşağı). Resim ekranda göründüğü hâliyle alındığı için "sağa dönük" ekranın sağı
+  demektir; halkanın dolan yanı telefonun önizlemeyi ayna gibi gösterip göstermemesine bağlı değildir.
+- **Eşikler ayrı ayarlandı** (MediaPipe'ın okuduğu değerlere göre): ön görünüm için sapma en
+  çok 8°, yan görünüm için 28°–50°. Kayıtlı sekiz fotoğrafta bu hesap ön çekimlerde 1–2°,
+  yan çekimlerde 20°–27° okudu; yani eski yan çekimler (istenen ~35° yerine daha az
+  dönülmüş) bu eşiği geçmezdi.
+- **Adımlar üç tane:** fotoğrafların incelenmesi (yüz noktaları, cilt maskesi, varsa
+  normaller; fotoğraf fotoğraf), yüz şekli ve cilt dokusu (ortak C++ kodu, tek çağrı),
+  avatarın küçük resmi.
+- Dar ve uzun görünümde kameranın geri çekilmesi ortak çizicide (`avatar::composeJob`).
+
+**Mac'ten denetim anahtarları** (`MainActivity.kt` başındaki açıklamada): `--ei capture 1`,
+`--es process <çekim>`, `--es speech <klip> [--ef volume 0]`, `--ei selftest 1`, `--ei live 1`,
+`--ei perf 180` ve yeni `--es guidetest <klasör>` (yönlendirmenin yüz ölçümünü klasördeki
+fotoğraflarda çalıştırır).
+
+**Emülatörde görülenler** (`medium_phone`, ekran görüntüleri `out/android/arayuz/`):
+
+- Ana ekran: canlı avatar, tarih, "…" menüsü, iki düğme, iki avatarlı "Avatarlarım" sırası;
+  eski tek avatarın çekim klasörüne taşınması ve küçük resimlerin çizilmesi.
+- Çekim ekranı: dairesel önizleme, halka, yönerge; canlı ölçüm çalışıyor (sanal sahnede yüz
+  olmadığı için "yüz yok"); "Elle çek" ile ön görünüm alınınca halkanın üst ve alt bölümü
+  yeşile döndü ve yönerge ilerledi.
+- `guidetest`: kayıtlı A56 fotoğraflarında sapma 1,7° / 27,8° / −25,5°, yüz yüksekliği 0,48
+  (Mac'teki ayarla aynı).
+- Oluşturma: kayıtlı A56 fotoğraflarından avatar üretildi ve ekran konuşan avatara geçti
+  (emülatörde 181 sn; telefonda ölçülmedi).
+- Konuşan avatar: sessiz oynatma, süre ve ilerleme, duraklatma simgesi; dar ekranda başın
+  tamamı kadrajda.
+
+**Görülmeyenler:**
+
+- **Gerçek telefonda hiçbir ekran görülmedi** (Galaxy A56 4 Aralık'ta elde değildi).
+- **Otomatik çekim Android'de gerçek bir yüzle hiç çalışmadı:** bekleme süresi, "sabit
+  durma" eşikleri, açı eşikleri ve halkanın dolan yanı telefonda denenmeli.
+- Hata ekranı, "hiç avatar yok" ekranı, silme onayı, sahne değiştirme, duraklat/sürdür ve
+  koyu tema yazıldı ama çalışırken görülmedi.
+- Emülatör avatarı çok geç çiziyor (bir dakikaya yakın); telefondaki süre bilinmiyor.
+
+Arayüz değişikliğinden önceki Kotlin kaynaklarının bir kopyası
+`out/backup/android-kotlin-20261204-arayuz-oncesi/` altında.
+
+**Derleme notu.** Filament'in hazır Android kütüphaneleri clang 21 ile derlenmiş; bu Mac'te
+kurulu NDK'lar en çok clang 20 içeriyor ve bağlama tek bir eksik simgeyle (`std::__hash_memory`)
+başarısız oluyordu. `app/src/main/cpp/libcxx_shim.cpp` bu işlevi sağlar. Temiz çözüm clang 21
+tabanlı bir NDK kurup bu dosyayı silmektir.
+
+**Android'de henüz olmayanlar:** sesle sürüşün gerçek telefonda denenmesi (yukarıda), daha
+hızlı ya da daha küçük bir normal modeli ve 449 MB'lık model dosyasının dağıtımı. Android
+telefonlarda derinlik sensörü olmadığı için yalnızca fotoğraf yolu kullanılacak.
+
+## Sahne ve ışık (Filament)
+
+Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve
+Android'de de çalışır. Mac'te ekran dışı çizim yapan küçük bir C++ programı (`filament_renderer/`)
+avatarı `avatar_data/` dizilerinden yükler.
+
+```bash
+# Bir kez: Filament SDK'sı (45 MB) ve HDRI'lar
+mkdir -p assets/filament && curl -sSL -o assets/filament/filament-mac.tgz \
+    https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-mac.tgz
+tar -xzf assets/filament/filament-mac.tgz -C assets/filament
+# assets/hdri/ altına Poly Haven'dan (CC0) 2k HDRI'lar: reading_room, small_empty_room_1, urban_courtyard_02
+./filament_renderer/build.sh
+
+# Üç sahne ön ayarında durağan görüntüler -> out/kisi/scenes.png
+.venv/bin/python tools/scene_sheet.py out/kisi
+
+# Sesle oynatma, Filament ile (ict avatarlarında varsayılan); solda aynı kare SceneKit ile
+.venv/bin/python speak.py out/kisi klip.wav --clamp --smooth-ms 36 --closures out/closures \
+    --scene ev --compare-to scenekit --out-name audio_filament
+```
+
+**Sahne ön ayarları** (`avatarproto/filament_scene.py` içinde `PRESETS`): `ev`, `ofis`, `dis`. Her biri tek bir
+kayıttır: yüzü aydınlatan ve aynı zamanda bulanık arka planı oluşturan HDRI, tek yumuşak gölgeli ana ışık,
+pozlama ve ton eşleme. Ön ayar değiştirmek yalnızca bu değerleri değiştirir; malzeme çeşidi gerekmez.
+
+**Uygulananlar** (araştırma raporundaki sıralamaya göre):
+
+| Teknik | Durum |
+|---|---|
+| Arka planla uyuşan ışık (HDRI hem ışık hem fon) | Var |
+| Dokudaki pişmiş ışığın azaltılması | Var: yüzey normaline bağlı yumuşak gölgelenme fotoğraf başına çıkarılır (`run.py --keep-photo-lighting` kapatır) |
+| Nötr ton eşleme (Khronos PBR Neutral) | Var |
+| Gözler: ayrı malzeme, ıslak parıltı (clear coat) | Var; iris ve göz bebeği düz renk, kornea kırılması yok |
+| Pişirilmiş ortam kapanması | Var: avatar üretilirken köşe noktası başına hesaplanır (`ao.u8`) |
+| Yumuşak cilt modeli | Var: Filament'in `subsurface` modeli; LUT tabanlı ön-bütünlenmiş model değil |
+| Portre kamerası (85 mm eşdeğeri, 1,05 m) | Var |
+| 4x MSAA, yumuşak ana ışık gölgesi (PCSS) | Var |
+| Ağız içi: çene açıklığına bağlı koyulaşma | Var |
+| SSAO, TAA, ekran uzayı SSS, çalışma anı alan derinliği | Bilerek kapalı (mobil maliyeti yüksek) |
+| Normal/pürüz haritası, gözenek ayrıntısı, saç | Yok |
+| Film greni, vinyet, renk LUT'u | Yok (vinyet ve parlama parametreleri var, kapalı) |
+
+**Hız (Mac, ekran dışı, diske okuma dahil):** 640×640'ta 301 kare/sn, 1080×1080'de 93 kare/sn. Bunlar
+masaüstü GPU rakamlarıdır; telefon performansı hakkında bir şey söylemez.
+
+**Bilinen kusurlar:** boyunda köşe noktası başına AO'dan gelen basamaklı gölge; ağız açıkken ağız
+köşesinde alt dişlerin görünmesi (ICT diş geometrisi); alnın üstünde fotoğraftaki saç çizgisinin izi;
+cilt tonu sıcak ön ayarda fazla doygun.
+
+## M/B/P dudak kapanması
+
+Model dudak kapanması üretmiyor (`mouthClose` hiç 0,02'yi geçmiyor), bu yüzden
+kapanma ayrı bir katman olarak ekleniyor. Ses önceden üretilmiş TTS olduğu için
+kapanma anları ses üretilirken bir kez bulunur ve sesle birlikte küçük bir dosya
+olarak gönderilir; telefonda ek model çalışmaz.
+
+```bash
+# 1) Ses üretilen yerde, bir kez: M/B/P aralıklarını bul (torch + transformers ister, telefona girmez)
+/opt/anaconda3/bin/python tools/align_bilabials.py out/closures /ses/klasoru/*.wav
+
+# 2) Oynatırken: kapanma katmanını uygula
+.venv/bin/python speak.py out/kisi klip.wav --clamp --smooth-ms 36 \
+    --closures out/closures --compare-to no-closures --out-name audio_mbp
+
+# 3) Ölç: her M/B/P aralığında dudaklar 1 mm'nin altına iniyor mu?
+.venv/bin/python tools/lip_opening.py out/kisi audio_mbp /ses/klasoru out/closures
+```
+
+- **Hizalama (`align_bilabials.py`):** wav2vec2 her harfe bir zaman verir; gerçekten
+  söylenen M/B/P harfleri seçilir ("ph" ve sessiz b/p telaffuz sözlüğüyle elenir) ve
+  her biri yakındaki yüksek frekans enerji çukuruna oturtulur. Çıktı: `<klip>.closures.json`.
+- **Katman (`avatarproto/lips.py`):** Kapanma aralığına 70 ms kala başlar, 50 ms sonra
+  biter. Dudakları ayıran şekilleri söndürür, çeneyi yarı yarıya kaldırır ve kalan
+  açıklığı `mouthClose` ile kapatır. Gereken `mouthClose / jawOpen` oranı rig'den
+  hesaplanır (bu şablonda 1,12). Yumuşatmadan sonra uygulanır ki bir iki karelik
+  kapanma bulanıklaşmasın.
+- **Ölçülen (10 klip, 52 kapanma):** katman olmadan 3/52 kapanmada dudaklar 1 mm'nin
+  altına iniyordu (ortanca 2,7 mm); katmanla 52/52 (ortanca 0,1 mm).
+- **Doğrulanmayan:** Ölçüm, katmanın verilen anlarda dudakları kapattığını gösterir;
+  bu anların sesteki gerçek M/B/P ile ne kadar örtüştüğü dinlenerek kontrol edilmedi.
+
+## Doğrulama araçları
+
+```bash
+# Avatarı SceneKit'te açıp blendshape pozlarını çizer
+swift tools/scenekit_check.swift out/kisi/avatar.scn out/kisi/scenekit
+
+# Kayıtlı bir blendshape dizisini avatarda oynatır
+swift tools/scenekit_play.swift out/kisi/avatar.scn take.json out/kisi/frames
+.venv/bin/python tools/frames_to_video.py out/kisi/frames out/kisi/take.mp4
+
+# Gerçek şekli bilinen sentetik kişi üretir ve oturtmayı milimetre olarak ölçer
+.venv/bin/python tools/make_synthetic.py --seed 1 --out out/synth1
+.venv/bin/python tools/eval_synthetic.py out/synth1
+.venv/bin/python tools/diagnose.py        # hatanın kaynağını ayrıştırır (synth1..6 gerekir)
+
+# Gerçek insanların taranmış kafalarında ölçer (FaceScape "TU models" klasörü ister)
+.venv/bin/python tools/eval_facescape.py ~/Downloads/facescape_trainset_801_847 --sheet
+
+# Gerçek stüdyo fotoğraflarında ölçer (FaceScape "multi-view" fotoğraf klasörü ister)
+.venv/bin/python tools/fsmview.py ~/Downloads/fsmview_trainset --sheet     # ön / sol / sağ kamerayı seçer
+.venv/bin/python tools/eval_fsmview.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"
+.venv/bin/python tools/eval_ceiling.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"   # sonucu ne sınırlıyor?
+```
+
+## Nasıl çalışır
+
+1. **Eşleme (bir kez):** Şablon bilinen kameralardan çizilir, MediaPipe çalıştırılır,
+   her yüz noktası üçgenlenip şablon yüzeyine bağlanır (`binding.py`).
+2. **Oturtma:** Her fotoğrafın kamera pozu (PnP) ve noktaların 3D konumu
+   (çok görünümlü üçgenleme) dönüşümlü çözülür (`fit.py`).
+3. **Esnetme:** Nokta kaymaları yumuşak bir uzay dönüşümüne (RBF) çevrilir; tüm
+   köşe noktaları bundan geçer. Gözler ve dişler katı kalır.
+4. **Blendshape aktarımı:** Her blendshape hedefi aynı dönüşümden geçirilir; böylece
+   şablonda birbirine değen yerler (göz kapakları, dudaklar) yeni yüzde de değer.
+5. **Doku:** Cilt dokusunun her pikseli fotoğraflara yansıtılır; görünmeyen yerler
+   kişinin ten rengine uyarlanmış şablon dokusuyla dolar. Göz rengi fotoğraftan alınır.
+
+## Ölçülen sonuçlar (2 Aralık 2026)
+
+### Şablon karşılaştırması (`tools/eval_templates.py`, altışar sentetik kişi)
+
+"Geri kazanılan": şablon ile gerçek yüz arasındaki farkın oturtma sonrası giderilen kısmı.
+
+| Şablon ve test kişileri | Serbest esnetme | Kimlik tabanı |
+|---|---|---|
+| `ict`, kimlik modlarından örneklenen kişiler (2,5 mm fark) | %14 | %22 |
+| `ict`, rastgele yumrularla deforme kişiler (4,3 mm fark) | %24 | %16 |
+| `male_base`, rastgele yumrularla deforme kişiler (4,4 mm fark) | %36 | — |
+| `ict`, kimlik tabanı, kusursuz 2D noktalarla | — | %87 |
+
+Yorum: şablonu değiştirmek geometri doğruluğunu tek başına artırmıyor; sınırlayan hâlâ MediaPipe
+noktaları (kusursuz noktalarla aynı çözücü %87 veriyor). ICT'nin kazancı başka yerde: bütün parçalar
+hazır, blendshape aktarımı yok, her iki cinsiyet için tek şablon, pürüzsüz SceneKit görüntüsü ve
+küçük dosya. `ict` ile `male_base` satırları doğrudan karşılaştırılamaz: ICT'nin cilt dokusu
+olmadığı için test görüntüleri düz renkli.
+
+### Yüzey normali terimi (`tools/eval_normals.py`, ICT şablonu, altışar sentetik kişi)
+
+Yüz noktaları özelliklerin görüntüdeki yerini verir ama aradaki yüzeyin eğimini vermez. Her
+fotoğraf için Microsoft'un DAViD modeliyle (MIT) piksel başına yüzey normali tahmin edilip
+oturtmaya eklenir (`run.py --normal-weight`, varsayılan 2; 0 kapatır).
+
+| Normal kaynağı | Kimlik modlarından kişiler | Derinlik ekseni | Rastgele deforme kişiler | Derinlik ekseni |
+|---|---|---|---|---|
+| Yok (yalnızca yüz noktaları) | %22 | %24 | %16 | −%2 |
+| DAViD tahmini (çizimlerde ort. 6,3° hata) | %39 | %43 | %18 | %6 |
+| Kusursuz normal (üst sınır) | %56 | %66 | %23 | %25 |
+
+- Kazanç, yüz ICT'nin kimlik uzayına benzediği ölçüde gelir; uzayın ifade edemediği şekillerde
+  (rastgele deforme kişiler) normaller de az şey katar.
+- DAViD buradaki düz renkli çizimlerde 6,3° hata yapıyor; yayınlanmış gerçek yüz ölçümlerinde bu
+  16–17° civarında, dolayısıyla gerçek fotoğraftaki kazanç daha küçük beklenmeli.
+- Gerçek fotoğrafta (tek kişi) gerçek şekil bilinmediği için kazanç ölçülemedi. Gözlenen: iki
+  oturtma yüzde ortalama 0,86 mm ayrışıyor (en çok derinlikte), avatar yüzeyi ile DAViD
+  normalleri arasındaki açı 10,2°'den 9,0°'ye iniyor.
+- Maliyet (Mac, CPU): normal tahmini fotoğraf başına 0,5 sn; oturtma 0,5 sn'den 3,9 sn'ye çıkıyor.
+
+Kurulum: `uv pip install --python .venv/bin/python onnxruntime` ve DAViD deposundaki
+`normal-model-vitb16_384.onnx` dosyası (449 MB) `assets/models/david_normal_vitb16_384.onnx` adıyla.
+Dosya yoksa hat uyarı verip yalnızca yüz noktalarıyla devam eder.
+
+### İlk şablonla ayrıntılı ölçüm (`male_base`)
+
+Altı sentetik kişi (şablonun rastgele deforme edilmiş, farklı tenli halleri), üçer fotoğraf:
+
+| Ölçüm | Sonuç |
+|---|---|
+| Yüz şekli hatası, şablon → oturtulmuş | 4,41 mm → 3,03 mm (farkın %31'i geri kazanıldı) |
+| Mükemmel 2D noktalarla aynı hat | 4,41 mm → 0,59 mm (%87) |
+| Sağ-sol / yukarı-aşağı yönünde yakalanan fark | gerçeğin ~%45–50'si |
+| Derinlik yönünde yakalanan fark | gerçeğin ~%15'i |
+| Toplam süre (Mac) | ~5 sn + 2–3 sn `.scn` dönüşümü |
+
+Yorum: esnetme ve üçgenleme iyi çalışıyor; sınırlayan şey MediaPipe noktalarının
+kişiye özgü şekli, özellikle derinliği, tam izlememesi. Daha fazla fotoğraf bunu
+düzeltmiyor (3, 5 ve 9 fotoğraf aynı sonucu verdi).
+
+### Taranmış gerçek kafalar (`tools/eval_facescape.py`, FaceScape, 46 kişi, 3 Aralık 2026)
+
+FaceScape'in "TU models" indirmesi ham fotoğraf değil, kişi başına milimetre ölçekli
+kayıtlı tarama + 4096 px doku verir. Araç her kafayı kendi çizicimizle telefon gibi
+çeker (ön, ~35° sol ve sağ, 36 cm, 1080×1440; derinlik 1/3 çözünürlükte, 0,7 mm
+gürültülü) ve oturtulan yüzü taramanın yüzeyiyle karşılaştırır (benzerlik hizalamasından
+sonra ortalama uzaklık). Şekil ve cilt gerçek, kamera benzetimdir.
+
+| Yöntem | Ortalama | Ortanca | Şablona göre kazanç | Şablondan iyi |
+|---|---|---|---|---|
+| Ortalama şablon (oturtma yok) | 2,18 mm | 2,13 mm | — | — |
+| Yalnızca landmark | 1,88 mm | 1,87 mm | %14 | 41 / 46 |
+| Landmark + normal (DAViD) | 1,42 mm | 1,38 mm | %35 | 45 / 46 |
+| + derinlik | 0,72 mm | 0,72 mm | %67 | 46 / 46 |
+| + derinlik + serbest yüzey (yumuşaklık 8) | 0,43 mm | 0,43 mm | %80 | 46 / 46 |
+
+Puan yalnızca bir kameranın ölçebileceği ciltte hesaplanır (aşağıda "Tavan ölçümü" ve
+"Burun sorunu"). İlk ölçümde şablonun burun deliği içi, dudak arkası ve göz yuvası köşe
+noktaları da sayılıyordu; taramada o yüzeyler olmadığı için bütün yöntemler daha kötü ve
+birbirine daha yakın görünüyordu (o hâliyle 2,47 / 2,21 / 1,92 / 1,34 / 1,10 mm).
+
+- Sıralama ve kazançlar sentetik kişilerdekine yakın (sentetikte yüzey kazancı
+  landmark / + normal / + derinlik için %17 / %35 / %58 idi).
+- Oturtulan kafa taramadan ortalama %6–9 küçük çıkıyor. Derinlik yalnızca kabartma
+  olarak kullanıldığı için boyut şablondan geliyor; taramaların gerçek boyutta olup
+  olmadığı da doğrulanmadı. Şekil puanını etkilemez.
+- Sınırlar: taramalarda göz çevresi mozaikli ve göz yuvaları boş (veri kümesinin
+  gizlilik işlemi; araç basit göz küreleri koyar), herkes bone takıyor, görüntüler
+  fotoğraf değil çizim (kamera gürültüsü ve gerçek ışık yok). 832 numaralı kişinin
+  nötr taraması yok.
+- Veri "yalnızca ticari olmayan araştırma" lisanslıdır ve depoya konmaz; kişi başı
+  görüntüler `out/facescape_eval/` altında kalır (yayımlanamaz).
+
+### Gerçek stüdyo fotoğrafları (`tools/eval_fsmview.py`, FaceScape multi-view, 20 kişi, 3 Aralık 2026)
+
+FaceScape'in "multi-view" indirmesi kişi başına ~55 kalibre, mozaiksiz stüdyo fotoğrafı
+verir (1–359 numaralı kişiler). `tools/fsmview.py` her kişi için ön ve ±35°'ye en yakın
+üç kamerayı seçer: hangi kameranın önde olduğu veride yazmadığı için başın yönü
+MediaPipe + kalibrasyonla bulunur, yan ya da baş aşağı monte kameraların görüntüsü dik
+çevrilir, "fc2_save" adlı makine görüşü kameraları (dosyası başka kişiyi gösterebiliyor)
+elenir. Seçilen kameralar gerçekte ön 0° ± 7°, yanlar 28°–44° arasında.
+
+**Şekil** (`--shapes` ile; oturtulan yüz ile kişinin taraması arasındaki ortalama uzaklık,
+benzerlik hizalamasından sonra). Fotoğraflar gerçek; derinlik yöntemlerine verilen
+derinlik haritası taramadan, aynı üç kameradan üretilir (1/3 çözünürlük, 0,7 mm gürültü).
+
+| Yöntem | Ortalama | Ortanca | Şablona göre kazanç | Şablondan iyi |
+|---|---|---|---|---|
+| Ortalama şablon (oturtma yok) | 1,83 mm | 1,69 mm | — | — |
+| Yalnızca landmark | 1,60 mm | 1,56 mm | %13 | 17 / 20 |
+| Landmark + normal (DAViD) | 0,97 mm | 0,95 mm | %47 | 20 / 20 |
+| + derinlik (benzetim) | 0,58 mm | 0,58 mm | %68 | 20 / 20 |
+| + derinlik + serbest yüzey (yumuşaklık 8) | 0,35 mm | 0,33 mm | %81 | 20 / 20 |
+
+(Yalnızca bir kameranın ölçebileceği ciltte; ilk ölçümdeki 2,21 / 2,00 / 1,61 / 1,31 /
+1,19 mm puanlama hatasını içeriyordu.)
+
+**Kamera pozu.** Kalibrasyon üç kameranın birbirine göre gerçek dönüşünü verir; oturtma
+bunu yalnızca yüzden bulur.
+
+| Yöntem | Ön–yan dönüş hatası (ortalama) | Ortanca | En kötü |
+|---|---|---|---|
+| Ortalama şablon (oturtma yok) | 4,14° | 3,90° | 11,21° |
+| Yalnızca landmark | 2,56° | 2,46° | 6,38° |
+| Landmark + normal | 2,65° | 2,63° | 4,97° |
+| + derinlik (benzetim) | 2,35° | 1,87° | 5,30° |
+
+- Sıralama sentetik kişilerde ve çizilmiş taramalarda görülenle aynı. Gerçek fotoğrafta
+  normal terimi çizimdekinden daha çok kazandırıyor (%47; çizilmiş taramalarda %35).
+- Yalnızca landmark 20 kişinin 3'ünde ortalama şablondan kötü.
+- Milimetreler göz bebekleri arası 63 mm varsayımıyla hesaplanır (düzeneğin koordinatları
+  birimsizdir ve ölçek kişiden kişiye değişir: 0,19–0,38 m/birim görüldü). Kişi başı
+  birkaç yüzde sapabilir; yüzdeler bundan etkilenmez. FaceScape deposundaki
+  `Rt_scale_dict.json` ile kesinleştirilebilir (indirilmedi).
+- Fotoğraflar telefon değil uzun odaklı DSLR (dikey görüş açısı ~10–14°, selfie'de ~52°,
+  mesafe 1,5–2 m); perspektif farklı. Gerçek TrueDepth verisi yok.
+- Taramanın fotoğraflarla örtüştüğü çizilerek doğrulandı (`out/fsmview_check/scan_overlay.jpg`).
+
+### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
+
+Soru: sonucu ne sınırlıyor ve daha ne kadar iyileşebilir? Aynı kişiler ve aynı puan;
+normal akışın yanında üç "ya şöyle olsaydı" çalıştırılır.
+
+| Durum | Tümü | Burun | Ağız | Göz | Alın | Yanak | Çene |
+|---|---|---|---|---|---|---|---|
+| Akış: + derinlik | 0,58 | 0,64 | 0,53 | 0,52 | 0,60 | 0,64 | 0,70 |
+| Akış: + derinlik + serbest yüzey 8 | 0,35 | 0,42 | 0,33 | 0,32 | 0,33 | 0,35 | 0,46 |
+| Kusursuz sensör: + derinlik | 0,58 | 0,64 | 0,53 | 0,52 | 0,60 | 0,64 | 0,69 |
+| Kusursuz sensör: + serbest yüzey 8 | 0,34 | 0,42 | 0,32 | 0,31 | 0,33 | 0,33 | 0,45 |
+| Kusursuz sensör: + serbest yüzey 2 | 0,29 | 0,38 | 0,28 | 0,26 | 0,24 | 0,26 | 0,33 |
+| Doğrudan taramaya: yalnızca kimlik tabanı | 0,60 | 0,69 | 0,61 | 0,57 | 0,56 | 0,58 | 0,59 |
+| Doğrudan: taban + serbest yüzey 8 | 0,39 | 0,42 | 0,42 | 0,37 | 0,35 | 0,38 | 0,40 |
+| Doğrudan: taban + serbest yüzey 2 | 0,23 | 0,25 | 0,27 | 0,24 | 0,20 | 0,19 | 0,22 |
+| Doğrudan: taban + serbest yüzey 0 (yapıştırma) | 0,05 | 0,03 | 0,14 | 0,06 | 0,01 | 0,00 | 0,01 |
+| Puanlanan noktaların payı | | %17 | %21 | %23 | %23 | %12 | %3 |
+
+(mm, 20 kişinin ortalaması. "Kusursuz sensör": derinlik haritası tam çözünürlükte ve
+gürültüsüz. "Doğrudan": fotoğraf, landmark ve kamera olmadan şablon taramaya oturtulur.)
+
+- **Puanın tabanı 0,05 mm.** Noktalar taramaya yapıştırılınca kalan bu.
+- **Sensör kalitesi sınır değil.** Kusursuz derinlik 0,35 → 0,34 mm; hiçbir şey kazandırmıyor.
+- **Akış tavana ulaştı.** Aynı yumuşaklıkta doğrudan oturtma 0,39 mm, akış 0,35 mm; her
+  bölgede aynı ya da daha iyi. Geometride bu şablon ve bu yumuşaklıkla kazanılacak bir şey
+  kalmadı.
+- **Kimlik tabanı tek başına 0,60 mm'de tıkanıyor** (bu tavan iyimser: katsayılar 3 sigma
+  büyüklüğünde). Serbest yüzey adımı bu yüzden şart.
+- **Daha düşük yumuşaklık** kusursuz veriyle çok (0,39 → 0,23), sensör verisiyle az
+  (0,34 → 0,29) kazandırıyor; gerçek sensörde pütür riski nedeniyle 8'de bırakıldı.
+
+### Burun sorunu ve gizli cilt (`avatarproto/visibility.py`, 3 Aralık 2026)
+
+Tavan ölçümünün ilk hâlinde akış burunda 1,03 mm'de kalıyor, serbest yüzey adımı burnu
+düzeltmiyordu. İki ayrı neden çıktı:
+
+1. **Puanlama.** Şablonun cildi burun deliklerinin içine, dudakların arkasına ve göz
+   yuvalarına devam eder. Taramalar bu boşlukları sığ bir çukurla kapatır; oradaki köşe
+   noktaları oturtma ne kadar iyi olursa olsun 2–3 mm "taramanın içinde" görünür. Bu
+   noktalar puandan çıkarıldı (`scored_region`).
+2. **Derinlik terimi.** Aynı gizli noktalar derinlik terimine de giriyordu. Sensör o
+   piksel ışınında öndeki kenarı ölçtüğü için 3–4 mm'lik sahte bir fark görüyor, taban
+   adımında burnu çekiştiriyor, serbest yüzey adımında yumuşaklık terimi bu kaymayı
+   komşulara yayıp burnun altını ~0,5 mm dışarı itiyordu.
+
+Çözüm: her köşe noktasının 20 bakış yönünün kaçından görülebildiği şablon için bir kez
+hesaplanır (`openness`, `assets/template_ict/openness.npy`). Yönlerin yarısından azında
+görünen cilt derinlik ve normal terimine girmez, çevresinin hareketini izler; kenardaki
+cilde (burun deliği kenarı, dudak çizgisi) serbest yüzey adımında kademeli olarak daha az
+güvenilir. Aynı puanla, altı kişide önce / sonra:
+
+| | Tüm yüz | Burun | Burun altı |
+|---|---|---|---|
+| Gizli cilt derinlik teriminde | 0,39 mm | 0,60 mm | 0,86 mm |
+| Gizli cilt dışarıda | 0,36 mm | 0,44 mm | 0,48 mm |
+
+Gerçek iPhone çekiminde tüm yüz puanı değişmedi, ama alttan bakınca görülen burun deliği
+buruşması giderildi (`out/fsmview_check/nose_stages.png`: eski, ara, son).
+
+### Gerçek fotoğraf ve ses (tek kişi, 10 klip)
+
+iPhone 16 ön kamerayla çekilmiş üç selfie'den avatar üretildi (8,7 sn) ve on TTS
+klibiyle konuşturuldu. Gerçek yüz şekli bilinmediği için benzerlik ölçülmedi; gözle
+değerlendirme: kişi dokudan tanınıyor, kafa şekli büyük ölçüde şablonun.
+
+Uygulamanın modelinin (`mel2blendshape`) bu on klipteki çıktısı, 2255 kare:
+
+| Gözlem | Değer |
+|---|---|
+| `jawOpen` ham en yüksek değer | 0,29 (× 10 sonrası 2,9; ağırlık 1'i aşıyor) |
+| `jawOpen` ortalaması, sessizlik / konuşma | 0,026 / 0,050 |
+| `jawOpen` ile ses yüksekliği korelasyonu | klibe göre 0,10–0,40; en iyi kayma −5 ile +4 kare arasında değişiyor |
+| `mouthPucker` ortalaması, sessizlik / konuşma | 0,32 / 0,33 (en yüksek 0,98) |
+| Sesten bağımsız sabit değerler | `eyeSquint` 0,27 / 0,22, `browOuterUpLeft` 0,26 (sağ 0,14), `eyeLookUp` 0,24 |
+| Hiç 0,02'yi geçmeyen kanal | 16 (`mouthClose`, `jawForward`, `cheekPuff` dahil) |
+
+Aynı değerlerle sürülen referans rig ile üretilen avatar aynı ağız şekillerini
+yapıyor; yani aktarım tutarlı, yukarıdaki gözlemler modelin çıktısına ve çarpana ait.
+
+## Bilinen sınırlar
+
+- **Benzerlik yalnızca sentetik veride ölçüldü.** Gerçek fotoğrafla tek kişi denendi; sonuç gözle değerlendirildi.
+- **Göz çevresi koyu çıkıyor:** Fotoğraftaki göz çukuru gölgesi ve kaşlar şablonun göz kapaklarına biniyor;
+  avatarın gözleri fotoğraftakinden daha açık duruyor.
+- **Doku birleşim izi:** Yandan bakışta fotoğraftan gelen yüz ile şablondan gelen cilt arasındaki sınır görülüyor.
+- **Uygulamada denenmedi:** Oynatma Mac'te SceneKit ile yapıldı; iOS uygulamasının içinde çalıştırılmadı.
+- **`tongueOut` yok (`ict`):** ICT-FaceKit bu şekli içermiyor; mevcut ses modeli de üretmiyor.
+- **Yüz dışı düz renk (`ict`):** Şablonun cilt dokusu yok; baş, kulak ve boyun kişinin ortanca ten rengiyle boyanıyor.
+- **Çocuk yüzleri denenmedi.**
+- **Saç ve kaş:** Şablonun saç ve kaş kartları gizlenir; kaşlar dokuya fotoğraftan
+  gelir, saç üretilmez (avatar keldir).
+- **Rig denetimi dar:** 52 isim, NaN ve blendshape hareket miktarını denetler. Göz
+  kapağı kapanması ve dudak birleşmesi yalnızca poz sayfasında gözle kontrol edildi.
+- **Kötü girdi tespiti temel düzeyde:** Yüze benzeyen ama fotoğraf olmayan bir görüntü
+  ya da farklı kişilere ait fotoğraflar reddedilmez.
+- **GLB çıktısı yok:** Android için gereken GLB dışa aktarımı yazılmadı.
+- **SceneKit görüntüsü (`male_base`):** Yüzeyli (faceted) gölgeleme şablonun kendisinde de var;
+  SceneKit'in USD içe aktarımı normal vektörlerini almıyor. `ict` yolunda normaller dizilerle
+  verildiği için bu sorun yok.
+- **Denenip çıkarılan adım:** Ön fotoğrafı yan fotoğraflarla optik akışla eşleyip
+  derinliği düzelten bir adım hatayı artırdı (3,0 → 4,3 mm); kamera pozlarını da
+  birlikte düzeltmeden işe yaramıyor.

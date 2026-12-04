@@ -1,0 +1,24 @@
+{
+  "originHash" : "27b3e847cb9aef9cb9a625054f21596594ffb93a08bf59c699107503e8073b0a",
+  "pins" : [
+    {
+      "identity" : "plain-pocketfft",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/dhrebeniuk/plain-pocketfft.git",
+      "state" : {
+        "revision" : "b9633be41ad61e40a93f58abafed9fb5e281ed18",
+        "version" : "0.0.9"
+      }
+    },
+    {
+      "identity" : "pocketfft",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/dhrebeniuk/pocketfft",
+      "state" : {
+        "revision" : "f7f2ac6085d9123ab130bb8daebcc11acd72d52c",
+        "version" : "0.0.1"
+      }
+    }
+  ],
+  "version" : 3
+}

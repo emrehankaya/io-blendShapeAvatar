@@ -1,0 +1,55 @@
+// Bakes the texture for a fixture and writes the drawable avatar, as the phone does.
+//
+//   avatar_cli <template.pack> <texture_input.pack> <static render dir> <out dir>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "avatar_core_avatar.h"
+#include "pack.h"
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: avatar_cli <template.pack> <texture_input.pack> <static render dir> <out dir>\n");
+        return 2;
+    }
+    char error[256] = "";
+    avc_template* tpl = avc_template_load(argv[1], error, sizeof(error));
+    if (!tpl) { std::fprintf(stderr, "template: %s\n", error); return 1; }
+    try {
+        avc::Pack in = avc::read_pack(argv[2]);
+        int count = in.at("view_count").i32()[0];
+        std::vector<avc_texture_view> views(count);
+        std::vector<std::vector<double>> R(count), t(count);
+        for (int i = 0; i < count; ++i) {
+            std::string p = "v" + std::to_string(i) + "_";
+            const avc::Array& img = in.at(p + "image");
+            const float *K = in.at(p + "K").f32(), *Rf = in.at(p + "R").f32(), *tf = in.at(p + "t").f32();
+            R[i].assign(Rf, Rf + 9);
+            t[i].assign(tf, tf + 3);
+            avc_texture_view v = {};
+            v.height = int(img.shape[0]); v.width = int(img.shape[1]); v.channels = int(img.shape[2]);
+            v.pixels = img.u8();
+            v.fx = K[0]; v.fy = K[1]; v.cx = K[2]; v.cy = K[3];
+            v.R = R[i].data(); v.t = t[i].data();
+            v.landmarks = in.at(p + "landmarks").f32();
+            const avc::Array& m = in.at(p + "skin_mask");
+            v.skin_mask = m.f32(); v.mh = int(m.shape[0]); v.mw = int(m.shape[1]);
+            views[i] = v;
+        }
+        const float* points = in.at("points").f32();
+        avc_texture tex = {};
+        if (avc_bake_texture(tpl, points, views.data(), count, nullptr, &tex, error, sizeof(error)) != 0) throw std::runtime_error(error);
+        float iris[3];
+        avc_iris_color(views.data(), count, iris);
+        if (avc_write_avatar(tpl, points, tex.rgb, tex.size, tex.skin_tone, iris, argv[3], argv[4], error, sizeof(error)) != 0) throw std::runtime_error(error);
+        std::printf("wrote %s: skin tone %.0f %.0f %.0f, iris %.0f %.0f %.0f\n", argv[4], tex.skin_tone[0], tex.skin_tone[1], tex.skin_tone[2],
+                    iris[0], iris[1], iris[2]);
+        avc_texture_free(&tex);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+    avc_template_free(tpl);
+    return 0;
+}

@@ -1,0 +1,28 @@
+// Skin: photo-derived albedo, soft subsurface look, baked ambient occlusion in vertex colour.
+material {
+    name : skin,
+    shadingModel : subsurface,
+    requires : [ uv0, color ],
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : float, name : roughness },
+        { type : float, name : thickness },
+        { type : float3, name : subsurfaceColor },
+        { type : float, name : subsurfacePower },
+        { type : float, name : aoStrength }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 uv = getUV0();
+        uv.y = 1.0 - uv.y;                           // image rows are stored top first
+        material.baseColor.rgb = texture(materialParams_albedo, uv).rgb;
+        material.roughness = materialParams.roughness;
+        material.reflectance = 0.42;                 // F0 = 0.028, the usual value for skin
+        material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
+        material.thickness = materialParams.thickness;
+        material.subsurfaceColor = materialParams.subsurfaceColor;
+        material.subsurfacePower = materialParams.subsurfacePower;
+    }
+}

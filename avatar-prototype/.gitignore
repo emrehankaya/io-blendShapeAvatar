@@ -1,0 +1,16 @@
+.venv/
+assets/
+out/
+__pycache__/
+*.pyc
+ios-capture/Resources/
+core/build/
+ios-capture/build/
+ios-capture/Pods/
+.venv-convert/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/app/.cxx/
+android-app/app/src/main/assets/
+android-app/local.properties

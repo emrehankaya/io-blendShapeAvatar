@@ -1,0 +1,514 @@
+import CoreGraphics
+import CoreML
+import Foundation
+import ImageIO
+import MediaPipeTasksVision
+import SwiftUI
+import UIKit
+
+/// Turns a capture session (the files CameraModel writes) into a fitted head, on the device.
+///
+/// Mirrors the Mac prototype step by step: avatarproto/capture.py (upright image, intrinsics,
+/// depth), avatarproto/landmarks.py (MediaPipe face landmarks and skin mask),
+/// avatarproto/normals.py (the DAViD normal model, converted to Core ML by
+/// tools/convert_david_coreml.py) and avatarproto/fit.py (the fitting core in ../core).
+final class AvatarPipeline {
+    struct StageTime: Identifiable {
+        let id = UUID()
+        let name: String
+        let seconds: Double
+    }
+
+    struct Outcome {
+        var stages: [StageTime] = []
+        var shots = 0
+        var withDepth = false
+        var withNormals = false
+        var textureCoverage = 0.0
+        var avatarFolder: URL?
+        var vertexCount = 0
+        var coefficientRMS = 0.0
+        var savedTo: URL?
+    }
+
+    enum Failure: LocalizedError {
+        case message(String)
+        var errorDescription: String? {
+            if case .message(let text) = self { return text }
+            return nil
+        }
+    }
+
+    /// One shot, upright and scaled as the fit wants it.
+    private struct Shot {
+        let name: String
+        let width: Int
+        let height: Int
+        let image: CGImage
+        let K: [Double]          // fx, fy, cx, cy of `image`
+        var depth: [Float]?      // row-major, metres, 0 where not measured
+        var depthWidth = 0
+        var depthHeight = 0
+        var depthK: [Double] = []
+        var landmarks: [Float] = []   // 478 x 2, pixels
+        let rgba: [UInt8]             // the upright image's pixels, row-major, 4 bytes each
+        // Surface normals for a square around the face (normalSide x normalSide x 3, camera axes)
+        // and how far to trust each pixel; map pixel = (photo pixel - origin) * scale.
+        var normals: [Float]?
+        var normalMask: [Float] = []
+        var normalOrigin: (x: Double, y: Double) = (0, 0)
+        var normalScale = 1.0
+        // How surely each pixel is facial skin (the segmenter's own resolution, stretched over the photo).
+        var skin: [Float] = []
+        var skinWidth = 0
+        var skinHeight = 0
+    }
+
+    private static let normalSide = 512          // the normal model's input and output size
+    private static let normalMargin = 2.2        // crop side relative to the landmarks' extent
+
+    /// How many quarter turns counter-clockwise make the stored pixels upright (as np.rot90 counts them).
+    private static let turnsForExif: [Int: Int] = [1: 0, 3: 2, 6: 3, 8: 1]
+    private static let maxSide = 1600
+    private static let maxDepthMetres: Float = 5.0
+
+    /// The steps as the user sees them (the processing screen lists these); `run` reports each as it starts.
+    enum Step: Int, CaseIterable {
+        case photos, face, surface, shape, texture, avatar
+
+        var title: String {
+            switch self {
+            case .photos: return "Fotoğraflar hazırlanıyor"
+            case .face: return "Yüz bulunuyor"
+            case .surface: return "Yüzey ayrıntısı çıkarılıyor"
+            case .shape: return "Yüz şekli oturtuluyor"
+            case .texture: return "Cilt dokusu hazırlanıyor"
+            case .avatar: return "Avatar hazırlanıyor"
+            }
+        }
+
+        /// The same step once it is over.
+        var doneTitle: String {
+            switch self {
+            case .photos: return "Fotoğraflar hazırlandı"
+            case .face: return "Yüz bulundu"
+            case .surface: return "Yüzey ayrıntısı çıkarıldı"
+            case .shape: return "Yüz şekli oturtuldu"
+            case .texture: return "Cilt dokusu hazırlandı"
+            case .avatar: return "Avatar hazır"
+            }
+        }
+
+        /// Roughly how long the step takes on an iPhone 13 (seconds), for the progress bar.
+        var expectedSeconds: Double {
+            switch self {
+            case .photos: return 0.9
+            case .face: return 0.6
+            case .surface: return 1.9
+            case .shape: return 0.3
+            case .texture: return 2.4
+            case .avatar: return 0.1
+            }
+        }
+    }
+
+    static func run(folder: URL, useNormals: Bool = true, useDepth: Bool = true, bakeTexture: Bool = true,
+                    renderCheck: Bool = false, progress: ((Step) -> Void)? = nil) throws -> Outcome {
+        var outcome = Outcome()
+        progress?(.photos)
+        var clock = CFAbsoluteTimeGetCurrent()
+        func lap(_ name: String) {
+            let now = CFAbsoluteTimeGetCurrent()
+            outcome.stages.append(StageTime(name: name, seconds: now - clock))
+            clock = now
+        }
+
+        // 1. Read the session.
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let metas = files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var shots: [Shot] = []
+        for meta in metas {
+            guard let info = try? JSONDecoder().decode(ShotInfo.self, from: Data(contentsOf: meta)) else { continue }
+            shots.append(try load(info: info, name: meta.deletingPathExtension().lastPathComponent, folder: folder))
+        }
+        guard shots.count >= 2 else { throw Failure.message("En az iki çekim gerekli (\(shots.count) bulundu).") }
+        lap("Çekimleri okuma")
+
+        // 2. Face landmarks.
+        progress?(.face)
+        guard let model = Bundle.main.path(forResource: "face_landmarker", ofType: "task") else {
+            throw Failure.message("face_landmarker.task uygulama paketinde yok.")
+        }
+        let options = FaceLandmarkerOptions()
+        options.baseOptions.modelAssetPath = model
+        options.runningMode = .image
+        options.numFaces = 1
+        options.minFaceDetectionConfidence = 0.3
+        options.minFacePresenceConfidence = 0.3
+        let landmarker = try FaceLandmarker(options: options)
+        lap("Yüz modeli yükleme")
+        for i in shots.indices {
+            let result = try landmarker.detect(image: MPImage(uiImage: UIImage(cgImage: shots[i].image)))
+            guard let face = result.faceLandmarks.first, face.count == Int(AVC_LANDMARKS) else {
+                throw Failure.message("\(shots[i].name): yüz bulunamadı.")
+            }
+            shots[i].landmarks = face.flatMap { [$0.x * Float(shots[i].width), $0.y * Float(shots[i].height)] }
+        }
+        lap("Yüz noktaları (\(shots.count) çekim)")
+
+        // 3. Facial skin in each photo: no hair, glasses, clothing or background.
+        if let maskModel = Bundle.main.path(forResource: "selfie_multiclass", ofType: "tflite") {
+            let maskOptions = ImageSegmenterOptions()
+            maskOptions.baseOptions.modelAssetPath = maskModel
+            maskOptions.runningMode = .image
+            maskOptions.shouldOutputConfidenceMasks = true
+            maskOptions.shouldOutputCategoryMask = false
+            let segmenter = try ImageSegmenter(options: maskOptions)
+            for i in shots.indices {
+                if let masks = try segmenter.segment(image: MPImage(uiImage: UIImage(cgImage: shots[i].image))).confidenceMasks, masks.count > 3 {
+                    let m = masks[3]                 // 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 others
+                    shots[i].skin = Array(UnsafeBufferPointer(start: m.float32Data, count: m.width * m.height))
+                    shots[i].skinWidth = m.width
+                    shots[i].skinHeight = m.height
+                }
+            }
+            lap("Cilt maskesi (\(shots.count) çekim)")
+        }
+
+        // 4. Surface normals of the face in each photo.
+        var usedNormals = false
+        progress?(.surface)
+        if useNormals, let modelURL = Bundle.main.url(forResource: "david_normal", withExtension: "mlmodelc") {
+            let configuration = MLModelConfiguration()
+            configuration.computeUnits = .all
+            let normalModel = try MLModel(contentsOf: modelURL, configuration: configuration)
+            lap("Normal modelini yükleme")
+            for i in shots.indices { try estimateNormals(&shots[i], model: normalModel) }
+            usedNormals = true
+            lap("Yüzey normalleri (\(shots.count) çekim)")
+        }
+
+        // 5. Fit.
+        progress?(.shape)
+        guard let templatePath = Bundle.main.path(forResource: "template_ict", ofType: "pack") else {
+            throw Failure.message("template_ict.pack uygulama paketinde yok.")
+        }
+        var error = [CChar](repeating: 0, count: 256)
+        guard let template = avc_template_load(templatePath, &error, error.count) else {
+            throw Failure.message("Şablon okunamadı: \(String(cString: error))")
+        }
+        defer { avc_template_free(template) }
+        lap("Şablonu yükleme")
+
+        // The C views point into Swift arrays; keep those alive and pinned for the call.
+        let landmarkBuffers = shots.map { UnsafeMutablePointer<Float>.allocate(capacity: $0.landmarks.count) }
+        let depthBuffers: [UnsafeMutablePointer<Float>?] = shots.map { shot in
+            guard useDepth, let depth = shot.depth else { return nil }
+            let p = UnsafeMutablePointer<Float>.allocate(capacity: depth.count)
+            p.initialize(from: depth, count: depth.count)
+            return p
+        }
+        func pinned(_ values: [Float]?) -> UnsafeMutablePointer<Float>? {
+            guard let values, !values.isEmpty else { return nil }
+            let p = UnsafeMutablePointer<Float>.allocate(capacity: values.count)
+            p.initialize(from: values, count: values.count)
+            return p
+        }
+        let normalBuffers = shots.map { pinned($0.normals) }
+        let maskBuffers = shots.map { $0.normals == nil ? nil : pinned($0.normalMask) }
+        defer {
+            landmarkBuffers.forEach { $0.deallocate() }
+            depthBuffers.forEach { $0?.deallocate() }
+            normalBuffers.forEach { $0?.deallocate() }
+            maskBuffers.forEach { $0?.deallocate() }
+        }
+        var views: [avc_view] = []
+        for (i, shot) in shots.enumerated() {
+            landmarkBuffers[i].initialize(from: shot.landmarks, count: shot.landmarks.count)
+            var v = avc_view()
+            v.width = Int32(shot.width)
+            v.height = Int32(shot.height)
+            v.fx = shot.K[0]; v.fy = shot.K[1]; v.cx = shot.K[2]; v.cy = shot.K[3]
+            v.landmarks = UnsafePointer(landmarkBuffers[i])
+            v.n_scale = 1
+            if let normals = normalBuffers[i] {
+                v.normals = UnsafePointer(normals)
+                v.normal_mask = maskBuffers[i].map { UnsafePointer($0) }
+                v.nw = Int32(normalSide)
+                v.nh = Int32(normalSide)
+                v.n_origin_x = shot.normalOrigin.x
+                v.n_origin_y = shot.normalOrigin.y
+                v.n_scale = shot.normalScale
+            }
+            if let depth = depthBuffers[i] {
+                v.depth = UnsafePointer(depth)
+                v.dw = Int32(shot.depthWidth)
+                v.dh = Int32(shot.depthHeight)
+                v.dfx = shot.depthK[0]; v.dfy = shot.depthK[1]; v.dcx = shot.depthK[2]; v.dcy = shot.depthK[3]
+            }
+            views.append(v)
+        }
+        var fitOptions = avc_default_options()
+        var result = avc_result()
+        let status = avc_fit(template, &views, Int32(views.count), &fitOptions, &result, &error, error.count)
+        guard status == 0 else { throw Failure.message("Oturtma başarısız: \(String(cString: error))") }
+        defer { avc_result_free(&result) }
+        outcome.stages.append(StageTime(name: "Oturtma", seconds: result.seconds_fit))
+        if result.seconds_refine > 0 {
+            outcome.stages.append(StageTime(name: "Yüzey düzeltmesi (derinlik)", seconds: result.seconds_refine))
+        }
+        clock = CFAbsoluteTimeGetCurrent()
+
+        // 6. Keep inputs and result next to the capture, for checking on the Mac.
+        let saved = folder.appendingPathComponent(useDepth ? "device_fit.pack" : "device_fit_photo.pack")
+        if avc_save_capture(saved.path, &views, Int32(views.count), &result, &error, error.count) == 0 {
+            outcome.savedTo = saved
+        }
+        lap("Sonucu kaydetme")
+
+        // 7. Skin texture from the photos.
+        if bakeTexture {
+            progress?(.texture)
+            let pixelBuffers = shots.map { shot -> UnsafeMutablePointer<UInt8> in
+                let p = UnsafeMutablePointer<UInt8>.allocate(capacity: shot.rgba.count)
+                p.initialize(from: shot.rgba, count: shot.rgba.count)
+                return p
+            }
+            let skinBuffers = shots.map { pinned($0.skin) }
+            defer {
+                pixelBuffers.forEach { $0.deallocate() }
+                skinBuffers.forEach { $0?.deallocate() }
+            }
+            var textureViews: [avc_texture_view] = []
+            for (i, shot) in shots.enumerated() {
+                var tv = avc_texture_view()
+                tv.width = Int32(shot.width)
+                tv.height = Int32(shot.height)
+                tv.fx = shot.K[0]; tv.fy = shot.K[1]; tv.cx = shot.K[2]; tv.cy = shot.K[3]
+                tv.R = UnsafePointer(result.rotations + 9 * i)
+                tv.t = UnsafePointer(result.translations + 3 * i)
+                tv.pixels = UnsafePointer(pixelBuffers[i])
+                tv.channels = 4
+                tv.landmarks = UnsafePointer(landmarkBuffers[i])
+                if let skin = skinBuffers[i] {
+                    tv.skin_mask = UnsafePointer(skin)
+                    tv.mw = Int32(shot.skinWidth)
+                    tv.mh = Int32(shot.skinHeight)
+                }
+                textureViews.append(tv)
+            }
+            var textureOptions = avc_default_texture_options()
+            var texture = avc_texture()
+            guard avc_bake_texture(template, result.points, &textureViews, Int32(textureViews.count), &textureOptions, &texture,
+                                   &error, error.count) == 0 else {
+                throw Failure.message("Doku pişirilemedi: \(String(cString: error))")
+            }
+            defer { avc_texture_free(&texture) }
+            outcome.textureCoverage = Double(texture.coverage)
+            lap("Doku pişirme")
+            let size = Int(texture.size)
+            let data = Data(bytes: texture.rgb, count: size * size * 3)
+            if let provider = CGDataProvider(data: data as CFData),
+               let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: size * 3,
+                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) {
+                let url = folder.appendingPathComponent(useDepth ? "device_texture.png" : "device_texture_photo.png")
+                if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(destination, image, nil)
+                    CGImageDestinationFinalize(destination)
+                }
+            }
+            lap("Dokuyu kaydetme")
+
+            // 8. The avatar as the renderer draws it: positions, normals, texture and its job lines.
+            progress?(.avatar)
+            let avatarFolder = folder.appendingPathComponent(useDepth ? "avatar" : "avatar_photo")
+            try FileManager.default.createDirectory(at: avatarFolder, withIntermediateDirectories: true)
+            var iris = [Float](repeating: 0, count: 3)
+            avc_iris_color(&textureViews, Int32(textureViews.count), &iris)
+            var tone = [texture.skin_tone.0, texture.skin_tone.1, texture.skin_tone.2]
+            guard let resources = Bundle.main.resourcePath,
+                  avc_write_avatar(template, result.points, texture.rgb, texture.size, &tone, &iris, resources, avatarFolder.path,
+                                   &error, error.count) == 0 else {
+                throw Failure.message("Avatar yazılamadı: \(String(cString: error))")
+            }
+            outcome.avatarFolder = avatarFolder
+            lap("Avatar dosyalarını yazma")
+
+            // 9. Draw it once off screen, as a check that can be compared with the Mac's picture.
+            if renderCheck {
+                let sheet = try AvatarScene.testSheet(avatarFolder: avatarFolder)
+                lap("Çizim (3 kare, 640 px)")
+                AvatarScene.savePNG(rgba: sheet.pixels, width: sheet.width, height: sheet.height,
+                                    to: folder.appendingPathComponent(useDepth ? "device_render.png" : "device_render_photo.png"))
+                lap("Çizimi kaydetme")
+            }
+        }
+
+        var sum = 0.0
+        for m in 0..<Int(result.mode_count) { sum += result.coefficients[m] * result.coefficients[m] }
+        outcome.coefficientRMS = (sum / Double(max(result.mode_count, 1))).squareRoot()
+        outcome.vertexCount = Int(result.vertex_count)
+        outcome.shots = shots.count
+        outcome.withDepth = useDepth && shots.contains { $0.depth != nil }
+        outcome.withNormals = usedNormals
+        return outcome
+    }
+
+    // MARK: - Surface normals
+
+    /// Runs the normal model on a square around the face and keeps its answer for facial skin.
+    private static func estimateNormals(_ shot: inout Shot, model: MLModel) throws {
+        let n = normalSide, w = shot.width, h = shot.height
+        var lo = (x: Float.greatestFiniteMagnitude, y: Float.greatestFiniteMagnitude), hi = (x: -Float.greatestFiniteMagnitude, y: -Float.greatestFiniteMagnitude)
+        for i in stride(from: 0, to: shot.landmarks.count, by: 2) {
+            lo = (min(lo.x, shot.landmarks[i]), min(lo.y, shot.landmarks[i + 1]))
+            hi = (max(hi.x, shot.landmarks[i]), max(hi.y, shot.landmarks[i + 1]))
+        }
+        let extent = Double(max(hi.x - lo.x, hi.y - lo.y)) * normalMargin
+        let x0 = (Double(lo.x + hi.x) / 2 - extent / 2).rounded(), y0 = (Double(lo.y + hi.y) / 2 - extent / 2).rounded()
+        let side = extent.rounded()
+        let step = side / Double(n)                 // photo pixels per model pixel
+
+        // The crop, resampled to the model's size: plain bilinear, edge pixels repeated outside the photo.
+        let input = try MLMultiArray(shape: [1, 3, NSNumber(value: n), NSNumber(value: n)], dataType: .float32)
+        let dst = input.dataPointer.bindMemory(to: Float.self, capacity: 3 * n * n)
+        var inside = [Float](repeating: 0, count: n * n)
+        shot.rgba.withUnsafeBufferPointer { px in
+            for j in 0..<n {
+                let sy = (Double(j) + 0.5) * step - 0.5 + y0
+                let cy = min(max(sy, 0), Double(h - 1))
+                let yA = Int(cy), yB = min(yA + 1, h - 1)
+                let fy = Float(cy - Double(yA))
+                for i in 0..<n {
+                    let sx = (Double(i) + 0.5) * step - 0.5 + x0
+                    let cx = min(max(sx, 0), Double(w - 1))
+                    let xA = Int(cx), xB = min(xA + 1, w - 1)
+                    let fx = Float(cx - Double(xA))
+                    if sx >= -0.5 && sx <= Double(w) - 0.5 && sy >= -0.5 && sy <= Double(h) - 0.5 { inside[j * n + i] = 1 }
+                    let p00 = (yA * w + xA) * 4, p01 = (yA * w + xB) * 4, p10 = (yB * w + xA) * 4, p11 = (yB * w + xB) * 4
+                    for c in 0..<3 {                // the model wants blue, green, red, each 0..1
+                        let top = Float(px[p00 + 2 - c]) * (1 - fx) + Float(px[p01 + 2 - c]) * fx
+                        let bottom = Float(px[p10 + 2 - c]) * (1 - fx) + Float(px[p11 + 2 - c]) * fx
+                        dst[c * n * n + j * n + i] = (top * (1 - fy) + bottom * fy) / 255
+                    }
+                }
+            }
+        }
+        let output = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": input]))
+        guard let raw = output.featureValue(for: "normals")?.multiArrayValue else {
+            throw Failure.message("Normal modeli çıktı vermedi.")
+        }
+        let values = MLShapedArray<Float>(converting: raw).scalars       // (1,3,n,n), whatever precision the model ran in
+        guard values.count == 3 * n * n else { throw Failure.message("Normal modeli beklenmeyen boyutta çıktı verdi.") }
+
+        // Facial skin only.
+        let skin: (data: [Float], width: Int, height: Int)? = shot.skin.isEmpty ? nil : (shot.skin, shot.skinWidth, shot.skinHeight)
+        var normals = [Float](repeating: 0, count: n * n * 3)
+        var mask = [Float](repeating: 0, count: n * n)
+        for j in 0..<n {
+            for i in 0..<n {
+                let k = j * n + i
+                let x = values[k], y = values[n * n + k], z = values[2 * n * n + k]
+                let length = (x * x + y * y + z * z).squareRoot()
+                // The model's axes to the camera's: x right, y down, z away from the camera.
+                normals[3 * k] = x / max(length, 1e-8)
+                normals[3 * k + 1] = -y / max(length, 1e-8)
+                normals[3 * k + 2] = -z / max(length, 1e-8)
+                var trust: Float = (length > 0.5 ? 1 : 0) * inside[k]
+                if trust > 0, let skin {
+                    let u = ((Double(i) + 0.5) * step + x0) / Double(w) * Double(skin.width) - 0.5
+                    let v = ((Double(j) + 0.5) * step + y0) / Double(h) * Double(skin.height) - 0.5
+                    let cu = min(max(u, 0), Double(skin.width - 1)), cv = min(max(v, 0), Double(skin.height - 1))
+                    let uA = Int(cu), vA = Int(cv), uB = min(uA + 1, skin.width - 1), vB = min(vA + 1, skin.height - 1)
+                    let fu = Float(cu - Double(uA)), fv = Float(cv - Double(vA))
+                    let top = skin.data[vA * skin.width + uA] * (1 - fu) + skin.data[vA * skin.width + uB] * fu
+                    let bottom = skin.data[vB * skin.width + uA] * (1 - fu) + skin.data[vB * skin.width + uB] * fu
+                    trust *= top * (1 - fv) + bottom * fv
+                }
+                mask[k] = trust
+            }
+        }
+        shot.normals = normals
+        shot.normalMask = mask
+        shot.normalOrigin = (x0, y0)
+        shot.normalScale = Double(n) / side
+    }
+
+    // MARK: - Loading one shot
+
+    private static func load(info: ShotInfo, name: String, folder: URL) throws -> Shot {
+        let url = folder.appendingPathComponent(info.image)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let stored = CGImageSourceCreateImageAtIndex(source, 0, nil) else {      // pixel data as stored, no EXIF turn
+            throw Failure.message("\(info.image) okunamadı.")
+        }
+        var w = stored.width, h = stored.height
+        let reference = info.referenceWidth > 0 ? Double(info.referenceWidth) : Double(w)
+        var K = info.intrinsics.map(Double.init).map { $0 * Double(w) / reference }
+
+        var depth: [Float]?
+        var dw = info.depthWidth, dh = info.depthHeight
+        var depthK: [Double] = []
+        if let file = info.depth, dw > 0, dh > 0,
+           let data = try? Data(contentsOf: folder.appendingPathComponent(file)), data.count >= dw * dh * 4 {
+            var values = [Float](repeating: 0, count: dw * dh)
+            _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0, count: dw * dh * 4) }
+            // Unmeasured pixels come as NaN, zero or a huge sentinel value: all become 0.
+            for i in values.indices where !(values[i].isFinite && values[i] > 0 && values[i] <= maxDepthMetres) { values[i] = 0 }
+            depth = values
+            depthK = info.intrinsics.map(Double.init).map { $0 * Double(dw) / reference }
+        }
+
+        // The camera tags how the stored pixels must be turned to stand upright.
+        let turns = turnsForExif[info.exifOrientation] ?? 0
+        for _ in 0..<turns {
+            K = [K[1], K[0], K[3], Double(w) - K[2]]
+            swap(&w, &h)
+            if let current = depth {
+                // One quarter turn counter-clockwise: new[i][j] = old[j][oldWidth - 1 - i].
+                var turned = [Float](repeating: 0, count: current.count)
+                for i in 0..<dw {
+                    for j in 0..<dh { turned[i * dh + j] = current[j * dw + (dw - 1 - i)] }
+                }
+                depth = turned
+                depthK = [depthK[1], depthK[0], depthK[3], Double(dw) - depthK[2]]
+                swap(&dw, &dh)
+            }
+        }
+        let scale = min(1.0, Double(maxSide) / Double(max(w, h)))
+        let outW = Int((Double(w) * scale).rounded()), outH = Int((Double(h) * scale).rounded())
+        // Draw in the photo's own colour space (iPhone photos are Display P3), so the pixel values
+        // stay exactly as stored. The Mac pipeline reads them the same way; neither converts to sRGB.
+        let space = stored.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            throw Failure.message("Görüntü belleği ayrılamadı.")
+        }
+        context.interpolationQuality = .high
+        let W = CGFloat(outW), H = CGFloat(outH)
+        switch turns {
+        case 1:
+            context.translateBy(x: W, y: 0); context.rotate(by: .pi / 2)
+            context.draw(stored, in: CGRect(x: 0, y: 0, width: H, height: W))
+        case 2:
+            context.translateBy(x: W, y: H); context.rotate(by: .pi)
+            context.draw(stored, in: CGRect(x: 0, y: 0, width: W, height: H))
+        case 3:
+            context.translateBy(x: 0, y: H); context.rotate(by: -.pi / 2)
+            context.draw(stored, in: CGRect(x: 0, y: 0, width: H, height: W))
+        default:
+            context.draw(stored, in: CGRect(x: 0, y: 0, width: W, height: H))
+        }
+        guard let upright = context.makeImage(), let base = context.data else { throw Failure.message("Görüntü çevrilemedi.") }
+        var rgba = [UInt8](repeating: 0, count: outW * outH * 4)
+        let rowBytes = context.bytesPerRow
+        for y in 0..<outH {                                          // the context may pad its rows
+            rgba.withUnsafeMutableBytes { $0.baseAddress!.advanced(by: y * outW * 4).copyMemory(from: base.advanced(by: y * rowBytes), byteCount: outW * 4) }
+        }
+        let kx = Double(outW) / Double(w), ky = Double(outH) / Double(h)
+        K = [K[0] * kx, K[1] * ky, K[2] * kx, K[3] * ky]
+        return Shot(name: name, width: outW, height: outH, image: upright, K: K,
+                    depth: depth, depthWidth: dw, depthHeight: dh, depthK: depthK, rgba: rgba)
+    }
+}

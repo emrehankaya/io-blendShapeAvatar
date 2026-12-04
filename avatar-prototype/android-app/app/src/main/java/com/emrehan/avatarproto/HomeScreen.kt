@@ -1,0 +1,263 @@
+package com.emrehan.avatarproto
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Outline
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import com.emrehan.avatarproto.ui.Icon
+import com.emrehan.avatarproto.ui.ShapeMask
+import com.emrehan.avatarproto.ui.Ui
+import java.io.File
+import kotlin.concurrent.thread
+
+/** Where the screens can send the person next (MainActivity does the going). */
+interface Navigator {
+    fun home()
+    fun capture()
+    fun process(session: File)
+    fun speak(avatar: File)
+    fun tools()
+}
+
+/**
+ * The first screen (the iPhone app's HomeScreen.swift): the chosen avatar, alive, with the two
+ * things one does with it (make it speak, take a new capture), every avatar made on this phone
+ * in a row underneath (a touch brings one to the top), and captures whose avatar was never made.
+ */
+class HomeScreen(
+    context: Context,
+    private val library: AvatarLibrary,
+    private val res: String,
+    private val shapeNames: Array<String>,
+    private val go: Navigator,
+) : ScrollView(context) {
+    private var avatarView: AvatarView? = null
+    private var preparing = false
+    private val gutter = Ui.dp(context, 20)
+
+    init {
+        setBackgroundColor(Ui.background(context))
+        isFillViewport = true
+        rebuild()
+        // Avatars made before the row of avatars existed get their small pictures first; the live
+        // avatar waits meanwhile (one drawing engine at a time).
+        val missing = library.missingThumbnails()
+        if (missing.isNotEmpty()) {
+            preparing = true
+            rebuild()
+            thread {
+                for (avatar in missing) AvatarLibrary.writeThumbnail(avatar, res)
+                post {
+                    preparing = false
+                    library.reload()
+                    rebuild()
+                }
+            }
+        }
+    }
+
+    /** Stops drawing and frees the engine; call when the screen is left. */
+    fun close() {
+        avatarView?.shutdown()
+        avatarView = null
+    }
+
+    private fun rebuild() {
+        close()
+        removeAllViews()
+        val current = library.current
+        addView(if (current?.avatar != null) content(current, current.avatar) else emptyState())
+    }
+
+    private fun column() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(gutter, Ui.dp(context, 12), gutter, Ui.dp(context, 24))
+    }
+
+    private fun header() = FrameLayout(context).apply {
+        addView(Ui.label(context, "Avatarım", 34f, bold = true), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.BOTTOM))
+        addView(Ui.iconButton(context, Icon.Kind.TOOLS, Ui.subtle(context), Ui.text(context), 44, "Geliştirici araçları").apply { setOnClickListener { go.tools() } },
+            FrameLayout.LayoutParams(Ui.dp(context, 44), Ui.dp(context, 44), Gravity.END or Gravity.TOP))
+        minimumHeight = Ui.dp(context, 96)
+    }
+
+    private fun content(current: AvatarLibrary.Entry, avatar: File): View = column().apply {
+        addView(header())
+
+        // The avatar, alive, in a square with rounded corners (a mask on top rounds it: a drawing surface cannot be clipped).
+        val hero = object : FrameLayout(context) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) = super.onMeasure(widthSpec, widthSpec)
+        }
+        hero.setBackgroundColor(Color.BLACK)
+        if (preparing) {
+            hero.addView(ProgressBar(context), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        } else {
+            val view = AvatarView(context, avatar.absolutePath, res, "ev", null, shapeNames, force = true)
+            avatarView = view
+            hero.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            hero.addView(Ui.chip(context, "Canlı", Color.argb(120, 0, 0, 0), Color.WHITE),
+                FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.TOP).apply { setMargins(Ui.dp(context, 12), Ui.dp(context, 12), 0, 0) })
+        }
+        hero.addView(ShapeMask(context, Ui.background(context), Ui.dp(context, 20).toFloat()), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        hero.setOnClickListener { go.speak(avatar) }
+        addView(hero, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 12) })
+
+        // Which avatar this is, and what else can be done with it.
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.label(context, Ui.day(current.date), 17f, bold = true))
+                addView(Ui.label(context, current.summary, 15f, Ui.secondary(context)).apply { setPadding(0, Ui.dp(context, 3), 0, 0) })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(Ui.iconButton(context, Icon.Kind.MORE, Ui.subtle(context), Ui.secondary(context), 40, "Avatar seçenekleri").apply {
+                setOnClickListener { anchor ->
+                    PopupMenu(context, anchor).apply {
+                        menu.add("Bu avatarı sil")
+                        setOnMenuItemClickListener { confirmDelete(current); true }
+                    }.show()
+                }
+            }, LinearLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 16) })
+
+        addView(LinearLayout(context).apply {
+            addView(Ui.primaryButton(context, "Konuştur", Icon.Kind.PLAY).apply { setOnClickListener { go.speak(avatar) } },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(context, 6) })
+            addView(Ui.secondaryButton(context, "Yeni çekim", Icon.Kind.CAMERA).apply { setOnClickListener { go.capture() } },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(context, 6) })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 16) })
+
+        if (library.avatars.size > 1) {
+            addView(sectionTitle("Avatarlarım"))
+            // Every avatar made on this phone; a touch brings it to the top. Hold for more.
+            val row = LinearLayout(context)
+            for (entry in library.avatars) row.addView(tile(entry, entry.id == current.id), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = Ui.dp(context, 12) })
+            addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                setPadding(gutter, 0, gutter, 0)
+                addView(row)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(-gutter, Ui.dp(context, 10), -gutter, 0) })
+        }
+
+        if (library.unfinished.isNotEmpty()) {
+            addView(sectionTitle("Avatarı oluşturulmamış çekimler"))
+            for (entry in library.unfinished) addView(unfinishedRow(entry), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 8) })
+        }
+    }
+
+    private fun sectionTitle(text: String) = Ui.label(context, text, 15f, Ui.secondary(context)).apply { setPadding(0, Ui.dp(context, 24), 0, 0) }
+
+    private fun picture(file: File?, widthDp: Int, heightDp: Int, radiusDp: Int) = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        setBackgroundColor(Ui.subtle(context))
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, Ui.dp(context, radiusDp).toFloat())
+        }
+        layoutParams = LinearLayout.LayoutParams(Ui.dp(context, widthDp), Ui.dp(context, heightDp))
+        if (file != null) thread {
+            // Small and upright: photos carry a tag saying which way is up.
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, options)
+            options.inSampleSize = maxOf(1, minOf(options.outWidth, options.outHeight) / 300)
+            options.inJustDecodeBounds = false
+            var bitmap = BitmapFactory.decodeFile(file.path, options) ?: return@thread
+            val turn = when (runCatching { android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+                6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+            }
+            if (turn != 0f) bitmap = android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
+            post { setImageBitmap(bitmap) }
+        }
+    }
+
+    /** One avatar in the row: its picture, ringed when it is the one shown above. */
+    private fun tile(entry: AvatarLibrary.Entry, selected: Boolean) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        addView(FrameLayout(context).apply {
+            addView(picture(entry.picture, 76, 95, 14))
+            foreground = Ui.rounded(Color.TRANSPARENT, Ui.dp(context, 14).toFloat(),
+                if (selected) Ui.text(context) else Ui.subtle(context), Ui.dp(context, if (selected) 3f else 1f))
+        })
+        addView(Ui.label(context, Ui.day(entry.date), 11f, if (selected) Ui.text(context) else Ui.secondary(context)).apply { setPadding(0, Ui.dp(context, 6), 0, 0) })
+        contentDescription = "${Ui.day(entry.date)} tarihli avatar" + if (selected) ", gösteriliyor" else ""
+        setOnClickListener {
+            library.selectedId = entry.id
+            rebuild()
+        }
+        setOnLongClickListener { confirmDelete(entry); true }
+    }
+
+    /** A capture without an avatar: a touch makes it. */
+    private fun unfinishedRow(entry: AvatarLibrary.Entry) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.pressable(Ui.subtle(context), Ui.dp(context, 12).toFloat(), Ui.dark(context))
+        setPadding(Ui.dp(context, 12), Ui.dp(context, 8), Ui.dp(context, 4), Ui.dp(context, 8))
+        addView(picture(entry.photos.firstOrNull(), 40, 52, 8))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(context, 12), 0, 0, 0)
+            addView(Ui.label(context, Ui.day(entry.date), 16f))
+            addView(Ui.label(context, "Avatarı oluşturmak için dokunun", 13f, Ui.secondary(context)).apply { setPadding(0, Ui.dp(context, 3), 0, 0) })
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(Ui.iconButton(context, Icon.Kind.MORE, Color.TRANSPARENT, Ui.secondary(context), 40, "Çekim seçenekleri").apply {
+            setOnClickListener { anchor ->
+                PopupMenu(context, anchor).apply {
+                    menu.add(0, 1, 0, "Avatarı oluştur")
+                    menu.add(0, 2, 1, "Çekimi sil")
+                    setOnMenuItemClickListener { item -> if (item.itemId == 1) go.process(entry.folder) else confirmDelete(entry); true }
+                }.show()
+            }
+        }, LinearLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
+        setOnClickListener { go.process(entry.folder) }
+    }
+
+    private fun confirmDelete(entry: AvatarLibrary.Entry) {
+        AlertDialog.Builder(context)
+            .setTitle(if (entry.avatar != null) "Bu avatar silinsin mi?" else "Bu çekim silinsin mi?")
+            .setMessage("${Ui.day(entry.date)} tarihli çekimin fotoğrafları" + (if (entry.avatar != null) " ve avatarı" else "") + " bu telefondan silinir. Geri alınamaz.")
+            .setPositiveButton("Sil") { _, _ ->
+                close()                 // nothing may be drawing from the folder that is about to go
+                library.delete(entry)
+                rebuild()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    /** No avatar yet: an invitation. */
+    private fun emptyState(): View = column().apply {
+        addView(header())
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 12), Ui.dp(context, 48))
+            addView(Ui.label(context, "İlk avatarınızı oluşturun", 22f, bold = true).apply { gravity = Gravity.CENTER })
+            addView(Ui.label(context, "Üç görünüm alınır: önden ve iki yandan. Avatarınız bu telefonda hazırlanır.", 16f, Ui.secondary(context)).apply {
+                gravity = Gravity.CENTER
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, Ui.dp(context, 10), 0, Ui.dp(context, 24))
+            })
+            addView(Ui.primaryButton(context, "Çekime başla", Icon.Kind.CAMERA).apply { setOnClickListener { go.capture() } }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            library.unfinished.firstOrNull()?.let { waiting ->
+                // Photos are on the phone but their avatar was never made (or failed).
+                addView(Ui.secondaryButton(context, "Son çekimden oluştur (${Ui.day(waiting.date)})").apply { setOnClickListener { go.process(waiting.folder) } },
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    }
+}

@@ -1,0 +1,15 @@
+# How the lip-sync model's output drives the avatar. Everything that belongs to this particular
+# model and would change with another one is here (and in speech_model.pack, which holds the
+# network and the names of its outputs); the code has none of it.
+#
+# One setting per line; "#" starts a comment.
+
+fps 30                  # video frames per second the weights are made for
+jaw_opening_mm 10       # a jawOpen output of 0.1 opens the lips this many millimetres on any avatar
+clamp 1                 # keep weights within 0..1
+smooth_ms 36            # low-pass time constant; 0 = off
+
+# map <model output> <avatar shape> [gain]
+#   Outputs that are not listed drive the avatar shape with the same name, if the avatar has one.
+#   An output may be listed more than once to drive several shapes; "-" as the shape drops it.
+map _neutral -

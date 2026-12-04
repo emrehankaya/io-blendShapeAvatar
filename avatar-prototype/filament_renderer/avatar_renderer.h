@@ -1,0 +1,103 @@
+// Draws an avatar stored as plain arrays with Filament. Shared by the Mac test program
+// (main.cpp), the iOS app and, later, Android: the same class, a different surface.
+//
+// A "job" is the small text description written by avatarproto/filament_scene.py (and by
+// the phone app): where the avatar's arrays are, the materials, the lighting preset, the
+// camera, and optionally a list of frames. See Job::parse for the lines it understands.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace avatar {
+
+struct Part {
+    std::string name, material, texture;    // texture: raw RGBA8 file, or "-" for a flat colour
+    size_t offset = 0, count = 0;
+    float color[3] = {1, 1, 1};
+    float roughness = 0.5f;
+    int texW = 0, texH = 0;
+};
+
+struct Light {
+    float dir[3] = {0, -1, 0};
+    float color[3] = {1, 1, 1};
+    float intensity = 0;
+    bool shadows = false;
+};
+
+struct Frame {
+    float yaw = 0;                           // camera angle around the head, degrees
+    std::vector<float> weights;              // blendshape weights, in the avatar's order
+};
+
+struct Job {
+    std::string dir, materials, ibl, skybox, toneName = "pbrNeutral";
+    std::string staticDir;      // where uvs, indices, deltas and ao live when they are shared by all avatars
+    std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
+    int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
+    float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;
+    float aperture = 16, shutter = 1.0f / 125, iso = 100, bloom = 0, vignette = 0, shadowSoftness = 1;
+    float skinRoughness = 0.5f, thickness = 0.5f, sssPower = 12, aoStrength = 1, contrast = 1, saturation = 1;
+    float target[3] = {0, 0, 0}, sssColor[3] = {0.8f, 0.2f, 0.1f}, background[3] = {0.2f, 0.2f, 0.2f};
+    std::vector<Part> parts;
+    std::vector<Light> lights;
+    std::vector<Frame> frames;
+
+    // Reads the job text; returns false and sets `error` when mesh or parts are missing.
+    bool parse(const std::string& text, std::string& error);
+};
+
+// The job for an avatar folder written by the core (avc_write_avatar), lit by one of the scene
+// presets in `resources` (<scene>.scene and its images; also the shared drawing data and the
+// compiled materials). Paths inside the avatar's own lines are pointed at where the files are now.
+// Returns an empty string and sets `error` on failure.
+// `extra`: job lines added at the end; they override the scene's (e.g. "msaa 1\nshadowtype pcf" for a
+// lighter quality tier on slower phones).
+std::string composeJob(const std::string& avatarFolder, const std::string& resources, const std::string& scene,
+                       int width, int height, std::string& error, const std::string& extra = "");
+
+// Blendshape names in the order of the avatar's morph targets (resources/blendshapes.txt).
+std::vector<std::string> blendshapeNames(const std::string& resources);
+
+// Three test frames side by side (neutral; talking smile from the left; blink from the right) as
+// RGBA8, top row first, 3*side wide and side high. The same picture on every platform.
+bool renderTestSheet(const std::string& avatarFolder, const std::string& resources, const std::string& scene, int side,
+                     std::vector<uint8_t>& rgba, std::string& error);
+
+// How fast the animated avatar is drawn off screen: `frames` frames with changing blendshapes and
+// camera, each waited for until the GPU has finished it (so the real, overlapping rate is at
+// least this). Returns the seconds taken, or a negative number with `error` set.
+double drawingSpeed(const std::string& avatarFolder, const std::string& resources, const std::string& scene,
+                    int width, int height, int frames, std::string& error, const std::string& extra = "");
+
+class Renderer {
+public:
+    // nativeLayer: the surface to draw on (a CAMetalLayer* on Apple systems, an ANativeWindow* on
+    // Android), or nullptr to draw off screen at
+    // width x height (read the picture back with drawAndRead).
+    Renderer(void* nativeLayer, int width, int height);
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    // Builds the scene: lights, mesh, blendshapes, materials. Size and frames of the job are ignored.
+    bool load(const Job& job, std::string& error);
+    void resize(int width, int height);
+    void setWeights(const float* weights, size_t count);
+    void setYaw(float degrees);
+
+    // One frame to the surface. Filament may advise skipping a frame when the GPU is behind; with
+    // force = false the frame is then skipped (returns false), with force = true it is drawn anyway
+    // and the display's own pace holds the caller back.
+    bool draw(bool force = false);
+    void drawAndWait();                            // one frame, never skipped, returns when the GPU is done (for timing)
+    bool drawAndRead(std::vector<uint8_t>& rgba);  // off screen: one frame as RGBA8, top row first
+
+private:
+    struct Impl;
+    Impl* impl;
+};
+
+} // namespace avatar

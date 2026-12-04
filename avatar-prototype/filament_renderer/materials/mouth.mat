@@ -1,0 +1,20 @@
+// Teeth, gums and tongue: darkened while the mouth is nearly shut, never fully lit.
+material {
+    name : mouth,
+    shadingModel : lit,
+    requires : [ color ],
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float, name : roughness },
+        { type : float, name : shade }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor.rgb = materialParams.baseColor * materialParams.shade;
+        material.roughness = materialParams.roughness;
+        material.reflectance = 0.5;
+        material.ambientOcclusion = materialParams.shade;        // baked AO is for a shut mouth; ignore it here
+    }
+}

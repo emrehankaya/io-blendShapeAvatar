@@ -1,0 +1,60 @@
+import Foundation
+
+/// The avatar's face at a given moment, from the shared layered controller (core/include/avatar_core_control.h):
+/// a speech take played against the audio's clock, the person's own face followed live when a tracker
+/// feeds it, and blinks on top. The Android app builds the same stack.
+/// Use from one thread (the one that draws).
+final class FaceController {
+    private let handle: OpaquePointer
+    private var speechLayer: Int32 = 0
+    let shapeCount: Int
+
+    init(shapeNames: [String]) {
+        let strings = shapeNames.map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        let pointers = strings.map { UnsafePointer<CChar>($0) }
+        shapeCount = shapeNames.count
+        var layer: Int32 = 0
+        handle = avc_controller_create_face(pointers, Int32(pointers.count), &layer)
+        speechLayer = layer
+    }
+
+    deinit {
+        livePointers.forEach { free(UnsafeMutablePointer(mutating: $0)) }
+        avc_controller_free(handle)
+    }
+
+    /// The take the speech layer plays; nil or an empty take silences the layer.
+    func setSpeech(_ take: SpeechDriver.Take?) {
+        let flat = take?.frames.flatMap { $0 } ?? []
+        let count = take.map { $0.frames.count } ?? 0
+        avc_controller_set_clip(handle, speechLayer, flat, Int32(count), take?.fps ?? 30)
+    }
+
+    private var liveNames: [String] = []
+    private var livePointers: [UnsafePointer<CChar>?] = []
+
+    /// The person's face as a tracker sees it now (names in the tracker's own spelling); mirror swaps
+    /// left and right, for an avatar that faces the person like a reflection.
+    func setLive(names: [String], values: [Float], mirror: Bool) {
+        guard !names.isEmpty, names.count == values.count else { return }
+        if names != liveNames {             // the names do not change from one measurement to the next
+            livePointers.forEach { free(UnsafeMutablePointer(mutating: $0)) }
+            liveNames = names
+            livePointers = names.map { UnsafePointer(strdup($0)) }
+        }
+        avc_controller_set_live(handle, Int32(AVC_FACE_LIVE), livePointers, values, Int32(values.count), mirror ? 1 : 0)
+    }
+
+    /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
+    var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
+
+    /// Weights for this moment. now: seconds on the view's own clock (drives the blinks);
+    /// heard: seconds into the speech clip, nil while nothing is playing.
+    func weights(now: Double, heard: Double?) -> [Float] {
+        var out = [Float](repeating: 0, count: shapeCount)
+        avc_controller_set_clip_time(handle, speechLayer, heard ?? -1)
+        avc_controller_evaluate(handle, now, &out)
+        return out
+    }
+}

@@ -1,0 +1,237 @@
+"""Writes what the C++ fitting core (core/) needs, and reference results to test it against.
+
+    export_core.py template                 -> assets/core/template_ict.pack and assets/core/render_ict/
+                                               (once per template)
+    export_core.py scenes                   -> assets/core/scenes/ (lighting presets for the phone)
+    export_core.py fixture <capture> <out>  -> <out>/input.pack + <out>/expected.pack
+    export_core.py texture <capture> <out>  -> <out>/texture_input.pack + texture_expected.pack
+    export_core.py compact <capture> <file> -> one small input pack (normal maps cropped to the
+                                               face at 384 px, as the phone will produce them)
+
+The template pack holds the mesh, the identity basis, where the MediaPipe landmarks sit on
+it and which skin a camera can measure. A fixture holds one capture exactly as the phone
+would hand it to the core (landmarks, intrinsics, normal maps, depth maps) and what the
+Python reference makes of it.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from avatarproto.binding import load_or_build_binding  # noqa: E402
+from avatarproto.pack import write_pack  # noqa: E402
+from avatarproto.templates import binding_cache, depth_trust, get_template, measurable  # noqa: E402
+
+
+def export_template(name: str = "ict") -> Path:
+    tpl = get_template(name)
+    binding = load_or_build_binding(tpl, binding_cache(name))
+    out = ROOT / "assets" / "core" / f"template_{name}.pack"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_pack(out, {
+        "points": tpl.points, "tris": tpl.tris, "basis": tpl.identity_modes,
+        "skin": tpl.subset_vertices(tpl.skin),
+        "binding_tri": binding.tri, "binding_bary": binding.bary, "binding_valid": binding.valid,
+        "measurable": measurable(name), "depth_trust": depth_trust(name),
+        # For texture baking: the UV layout, which triangles are skin, and which are drawn at all
+        # (the latter decide what hides what when a photo is projected onto the head).
+        "uv": tpl.uv, "tri_corners": tpl.tri_corners,
+        "skin_tris": np.nonzero(tpl.tri_subset == tpl.subset_id(tpl.skin))[0],
+        "draw_tris": np.nonzero(~np.isin(tpl.tri_subset, [tpl.subset_id(h) for h in tpl.hidden]))[0],
+        "skin_tone": np.array(tpl.flat_colors.get(tpl.skin, (0.8, 0.62, 0.52)), dtype=np.float32) * 255.0,
+        # For writing a drawable avatar: the template vertex of every drawn vertex, and the
+        # eyeball vertices the camera's look-at point is derived from.
+        "render_src_v": export_render(name),
+        "eye_vertices_0": tpl.subset_vertices(tpl.eyes[0][0]), "eye_vertices_1": tpl.subset_vertices(tpl.eyes[1][0]),
+    })
+    return out
+
+
+def export_render(name: str = "ict") -> np.ndarray:
+    """Writes assets/core/render_<name>/: everything about drawing the avatar that is the same for
+    every person (texture coordinates, triangles, blendshape deltas, ambient occlusion, parts).
+    Returns the template vertex of every drawn vertex."""
+    import shutil
+    import tempfile
+    from avatarproto.export_scn import export_scn
+    from avatarproto.filament_scene import _material_for
+    tpl = get_template(name)
+    out = ROOT / "assets" / "core" / f"render_{name}"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        data = export_scn(tpl, tpl.points, tpl.blend_offsets, tmp, textures={tpl.skin: np.zeros((4, 4, 3), np.uint8)}, build=False)
+        import json
+        meta = json.loads((data / "avatar.json").read_text())
+        for f in ("uvs.f32", "indices.u32", "deltas.f32", "ao.u8"):
+            shutil.copy(data / f, out / f)
+        src_v = np.fromfile(data / "src_v.i32", dtype="<i4")
+    names = meta["blendshapes"]
+    lines = []
+    for part in meta["parts"]:
+        # What colours the part: the baked skin texture, the person's skin tone, their eye colour, or a fixed colour.
+        kind = "texture" if part["texture"] else "iris" if part["name"].endswith(":iris") else "tone" if part["name"] in tpl.skin_extra else "fixed"
+        lines.append("{} {} {} {} {} {} {} {} {}".format(part["name"].replace(" ", "_"), _material_for(part["name"]), part["indexOffset"],
+                                                         part["indexCount"], *part["color"], part["roughness"], kind))
+    (out / "parts.txt").write_text("\n".join(lines) + "\n")
+    (out / "mesh.txt").write_text(f"{meta['vertexCount']} {len(names)} {names.index('jawOpen') if 'jawOpen' in names else -1}\n")
+    (out / "blendshapes.txt").write_text("\n".join(names) + "\n")
+    # How far jawOpen opens the lips (mm per unit) and how much mouthClose it takes to shut them
+    # again. The blendshape deltas are the template's, so these hold for every avatar made from it.
+    from avatarproto.lips import rig_settings
+    rig = rig_settings(tpl, tpl.points, tpl.blend_offsets)
+    (out / "rig.txt").write_text(f"{rig['jaw_open_mm_per_unit']} {rig['mouth_close_seal_ratio']}\n")
+    return src_v
+
+
+def export_scenes() -> None:
+    """Writes assets/core/scenes/: one text file per scene preset plus its lighting and backdrop images.
+    `{res}` in the text stands for wherever the app keeps these files."""
+    import shutil
+    import subprocess
+    from avatarproto import filament_scene as fs
+    out = ROOT / "assets" / "core" / "scenes"
+    out.mkdir(parents=True, exist_ok=True)
+    for key, p in fs.PRESETS.items():
+        ibl, _ = fs.environment(p["hdri"], p.get("rotation", 0), p.get("blur", 0.08))
+        shutil.copy(ibl, out / f"{key}_ibl.ktx")
+        small = ibl.parent.parent / "backdrop512"          # a phone-sized backdrop: 6 MB instead of 25
+        if not (small / "backdrop512_skybox.ktx").exists():
+            done = subprocess.run([str(fs.SDK / "bin" / "cmgen"), "-q", "-x", str(small), "--format=ktx", "--size=512",
+                                   f"--extract-blur={p.get('blur', 0.08)}", str(ibl.parent.parent / "env.hdr")], capture_output=True, text=True)
+            if done.returncode != 0:
+                raise RuntimeError("cmgen failed: " + (done.stdout + done.stderr)[-400:])
+        shutil.copy(small / "backdrop512_skybox.ktx", out / f"{key}_sky.ktx")
+        lines = [f"ibl {{res}}/{key}_ibl.ktx {p['ibl']} 0", f"skybox {{res}}/{key}_sky.ktx {p['sky']}",
+                 "exposure {} {} {}".format(*p["exposure"]),
+                 f"look {p['tone']} {p.get('contrast', 1.0)} {p.get('saturation', 1.0)} {p.get('bloom', 0.0)} {p.get('vignette', 0.0)} {p.get('shadow_softness', 1.5)}",
+                 "skin {} {} {} {} {} {} {}".format(fs.SKIN["roughness"], fs.SKIN["thickness"], *fs.SKIN["subsurface_color"],
+                                                     fs.SKIN["subsurface_power"], fs.SKIN["ao"]),
+                 f"lens {fs.CAMERA['focal_mm']} {fs.CAMERA['distance']} {fs.CAMERA['pitch_deg']}"]
+        for light in p["lights"]:
+            lines.append("light {} {} {} {} {} {} {} {}".format(*light["dir"], *light["color"], light["lux"], int(light["shadows"])))
+        (out / f"{key}.scene").write_text("\n".join(lines) + "\n")
+    print("wrote", out)
+
+
+def export_compact(capture: Path, out: Path, side: int = 384) -> None:
+    """The same capture as the phone hands it over: normals only for a square around the face."""
+    import cv2
+    from avatarproto.capture import load_capture
+    from avatarproto.landmarks import skin_mask
+    from avatarproto.normals import estimate_normals
+    shots = load_capture(capture)
+    arrays = {"view_count": np.array([len(shots)])}
+    for i, s in enumerate(shots):
+        n, valid = estimate_normals(s.image, s.obs)
+        mask = (valid * skin_mask(s.image)).astype(np.float32)
+        lo, hi = s.obs.points.min(0), s.obs.points.max(0)
+        half = 0.6 * float((hi - lo).max())
+        cx, cy = (lo + hi) / 2
+        x0, y0 = int(max(cx - half, 0)), int(max(cy - half, 0))
+        x1, y1 = int(min(cx + half, s.image.shape[1])), int(min(cy + half, s.image.shape[0]))
+        scale = side / max(x1 - x0, y1 - y0)
+        size = (round((x1 - x0) * scale), round((y1 - y0) * scale))
+        arrays[f"v{i}_size"] = np.array([s.image.shape[1], s.image.shape[0]])
+        arrays[f"v{i}_K"] = np.array([s.K[0, 0], s.K[1, 1], s.K[0, 2], s.K[1, 2]])
+        arrays[f"v{i}_landmarks"] = s.obs.points
+        arrays[f"v{i}_normals"] = cv2.resize(n[y0:y1, x0:x1].astype(np.float32), size, interpolation=cv2.INTER_AREA)
+        arrays[f"v{i}_normal_mask"] = cv2.resize(mask[y0:y1, x0:x1], size, interpolation=cv2.INTER_AREA)
+        arrays[f"v{i}_normal_rect"] = np.array([x0, y0, size[0] / (x1 - x0)], dtype=np.float32)
+        arrays[f"v{i}_depth"] = np.nan_to_num(s.depth, nan=0.0)
+        arrays[f"v{i}_depth_K"] = np.array([s.depth_K[0, 0], s.depth_K[1, 1], s.depth_K[0, 2], s.depth_K[1, 2]])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_pack(out, arrays)
+    print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB, {len(shots)} views)")
+
+
+def export_texture(capture: Path, out: Path) -> None:
+    """What texture baking gets (fitted head, photos, cameras, skin masks) and what Python bakes from it."""
+    from avatarproto.capture import load_capture
+    from avatarproto.fit import View, fit_identity, refine_surface_with_depth
+    from avatarproto.landmarks import skin_mask
+    from avatarproto.normals import estimate_normals
+    from avatarproto.texture import bake_texture, without_eyeballs
+    tpl = get_template("ict")
+    binding = load_or_build_binding(tpl, binding_cache("ict"))
+    out.mkdir(parents=True, exist_ok=True)
+    shots = load_capture(capture)
+    views, masks = [], []
+    for s in shots:
+        n, valid = estimate_normals(s.image, s.obs)
+        m = skin_mask(s.image)
+        masks.append(m)
+        views.append(View(s.image, s.obs, s.fov_y_deg, intr=s.K, normals=n, normal_mask=valid * m, depth=s.depth, depth_K=s.depth_K))
+    res = refine_surface_with_depth(tpl, binding, fit_identity(tpl, binding, views, normal_weight=2.0, depth_weight=1.0))
+    arrays = {"view_count": np.array([len(views)]), "points": res.points}
+    for i, (v, m) in enumerate(zip(views, masks)):
+        arrays[f"v{i}_image"] = v.image
+        arrays[f"v{i}_K"] = np.array([v.K[0, 0], v.K[1, 1], v.K[0, 2], v.K[1, 2]])
+        arrays[f"v{i}_R"] = v.R
+        arrays[f"v{i}_t"] = v.t
+        arrays[f"v{i}_landmarks"] = v.obs.points
+        arrays[f"v{i}_skin_mask"] = m
+    write_pack(out / "texture_input.pack", arrays)
+    texture, cover, coverage = bake_texture(tpl, res.points, [without_eyeballs(v) for v in views], skin_masks=masks,
+                                            face_points=binding.positions(tpl, res.points)[binding.valid])
+    write_pack(out / "texture_expected.pack", {"texture": texture, "cover": cover, "coverage": np.array([coverage], dtype=np.float32)})
+    print(f"wrote {out}/texture_input.pack and texture_expected.pack (coverage {coverage:.3f})")
+
+
+def export_fixture(capture: Path, out: Path) -> None:
+    from avatarproto.capture import load_capture
+    from avatarproto.fit import View, fit_identity, refine_surface_with_depth
+    from avatarproto.landmarks import skin_mask
+    from avatarproto.normals import estimate_normals
+    tpl = get_template("ict")
+    binding = load_or_build_binding(tpl, binding_cache("ict"))
+    out.mkdir(parents=True, exist_ok=True)
+    shots = load_capture(capture)
+    arrays, views = {"view_count": np.array([len(shots)])}, []
+    for i, s in enumerate(shots):
+        n, valid = estimate_normals(s.image, s.obs)
+        mask = valid * skin_mask(s.image)
+        views.append(View(s.image, s.obs, s.fov_y_deg, intr=s.K, normals=n, normal_mask=mask, depth=s.depth, depth_K=s.depth_K))
+        arrays[f"v{i}_size"] = np.array([s.image.shape[1], s.image.shape[0]])
+        arrays[f"v{i}_K"] = np.array([s.K[0, 0], s.K[1, 1], s.K[0, 2], s.K[1, 2]])
+        arrays[f"v{i}_landmarks"] = s.obs.points
+        arrays[f"v{i}_normals"] = n
+        arrays[f"v{i}_normal_mask"] = mask
+        arrays[f"v{i}_depth"] = np.nan_to_num(s.depth, nan=0.0)       # 0 = not measured
+        arrays[f"v{i}_depth_K"] = np.array([s.depth_K[0, 0], s.depth_K[1, 1], s.depth_K[0, 2], s.depth_K[1, 2]])
+    write_pack(out / "input.pack", arrays)
+
+    expected = {}
+    for tag, kw in (("photo", dict(normal_weight=2.0)), ("depth", dict(normal_weight=2.0, depth_weight=1.0))):
+        vs = [View(v.image, v.obs, v.fov_y_deg, intr=v.intr, normals=v.normals, normal_mask=v.normal_mask,
+                   depth=v.depth if tag == "depth" else None, depth_K=v.depth_K if tag == "depth" else None) for v in views]
+        fit = fit_identity(tpl, binding, vs, **kw)
+        expected[f"{tag}_coefficients"] = fit.identity
+        expected[f"{tag}_points"] = fit.points
+        expected[f"{tag}_R"] = np.stack([v.R for v in vs])
+        expected[f"{tag}_t"] = np.stack([v.t for v in vs])
+        if tag == "depth":
+            ref = refine_surface_with_depth(tpl, binding, fit)
+            expected["refined_points"] = ref.points
+            expected["refined_R"] = np.stack([v.R for v in vs])       # the surface step also adjusts the cameras
+            expected["refined_t"] = np.stack([v.t for v in vs])
+    write_pack(out / "expected.pack", expected)
+    print(f"wrote {out}/input.pack and expected.pack ({len(shots)} views)")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "template":
+        print("wrote", export_template())
+    elif len(sys.argv) == 4 and sys.argv[1] == "fixture":
+        export_fixture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "scenes":
+        export_scenes()
+    elif len(sys.argv) == 4 and sys.argv[1] == "texture":
+        export_texture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
+    elif len(sys.argv) == 4 and sys.argv[1] == "compact":
+        export_compact(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
+    else:
+        print(__doc__)

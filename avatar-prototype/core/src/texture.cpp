@@ -1,0 +1,628 @@
+// Port of avatarproto/texture.py (bake_texture, remove_shading, without_eyeballs).
+// tools/compare_core.py --texture checks it against the Python result.
+#include "avatar_core_texture.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "internal.h"
+
+namespace {
+
+using std::vector;
+const int LM = AVC_LANDMARKS;
+
+// Runs fn(begin, end) over [0, n) on all cores.
+template <class F>
+void parallel_for(int n, F fn) {
+    int workers = std::max(1u, std::min(std::thread::hardware_concurrency(), 8u));
+    if (n < 64 || workers == 1) {
+        fn(0, n);
+        return;
+    }
+    vector<std::thread> pool;
+    int chunk = (n + workers - 1) / workers;
+    for (int b = 0; b < n; b += chunk) pool.emplace_back(fn, b, std::min(n, b + chunk));
+    for (auto& t : pool) t.join();
+}
+
+// cv2.GaussianBlur(img, (0, 0), sigma) for float images: kernel of 8 sigma + 1 taps, mirrored borders.
+void gaussian_blur(vector<float>& img, int w, int h, int channels, double sigma) {
+    int n = int(std::lround(sigma * 8 + 1)) | 1, r = n / 2;
+    vector<float> k(n);
+    double sum = 0;
+    for (int i = 0; i < n; ++i) sum += k[i] = float(std::exp(-double((i - r) * (i - r)) / (2 * sigma * sigma)));
+    for (float& v : k) v = float(v / sum);
+    auto mirror = [](int i, int size) {            // BORDER_REFLECT_101
+        while (i < 0 || i >= size) i = i < 0 ? -i : 2 * (size - 1) - i;
+        return i;
+    };
+    vector<float> tmp(img.size());
+    parallel_for(h, [&](int y0, int y1) {
+        vector<int> idx(w + 2 * r);
+        for (int x = -r; x < w + r; ++x) idx[x + r] = mirror(x, w) * channels;
+        for (int y = y0; y < y1; ++y) {
+            const float* row = &img[size_t(y) * w * channels];
+            float* out = &tmp[size_t(y) * w * channels];
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < channels; ++c) {
+                    float s = 0;
+                    for (int i = 0; i < n; ++i) s += k[i] * row[idx[x + i] + c];
+                    out[x * channels + c] = s;
+                }
+        }
+    });
+    parallel_for(h, [&](int y0, int y1) {
+        vector<float> acc(size_t(w) * channels);
+        for (int y = y0; y < y1; ++y) {
+            std::fill(acc.begin(), acc.end(), 0.0f);
+            for (int i = 0; i < n; ++i) {
+                const float* row = &tmp[size_t(mirror(y + i - r, h)) * w * channels];
+                float ki = k[i];
+                for (size_t j = 0; j < acc.size(); ++j) acc[j] += ki * row[j];
+            }
+            std::memcpy(&img[size_t(y) * w * channels], acc.data(), acc.size() * sizeof(float));
+        }
+    });
+}
+
+// Spreads valid pixels into invalid ones (normalised blur); valid pixels keep their value.
+void fill_invalid(vector<float>& img, const vector<uint8_t>& valid, int size, double sigma) {
+    size_t px = size_t(size) * size;
+    vector<float> num(px * 3), den(px);
+    for (size_t i = 0; i < px; ++i) {
+        den[i] = valid[i] ? 1.0f : 0.0f;
+        for (int c = 0; c < 3; ++c) num[3 * i + c] = valid[i] ? img[3 * i + c] : 0.0f;
+    }
+    gaussian_blur(num, size, size, 3, sigma);
+    gaussian_blur(den, size, size, 1, sigma);
+    for (size_t i = 0; i < px; ++i)
+        if (!valid[i])
+            for (int c = 0; c < 3; ++c) img[3 * i + c] = num[3 * i + c] / std::max(den[i], 1e-6f);
+}
+
+double median_of(vector<double>& v) {
+    if (v.empty()) return 0;
+    size_t m = v.size() / 2;
+    std::nth_element(v.begin(), v.begin() + m, v.end());
+    double hi = v[m];
+    if (v.size() % 2) return hi;
+    return 0.5 * (hi + *std::max_element(v.begin(), v.begin() + m));
+}
+
+// Same sampling as texture._sample: pixel centres at +0.5, coordinates clamped to the image.
+inline void sample_rgb(const uint8_t* img, int w, int h, double u, double v, float* out) {
+    double x = std::min(std::max(u - 0.5, 0.0), w - 1.001), y = std::min(std::max(v - 0.5, 0.0), h - 1.001);
+    int x0 = int(x), y0 = int(y);
+    float fx = float(x - x0), fy = float(y - y0);
+    const uint8_t *p00 = img + (size_t(y0) * w + x0) * 3, *p10 = p00 + size_t(w) * 3;
+    for (int c = 0; c < 3; ++c) {
+        float top = p00[c] * (1 - fx) + p00[3 + c] * fx, bottom = p10[c] * (1 - fx) + p10[3 + c] * fx;
+        out[c] = top * (1 - fy) + bottom * fy;
+    }
+}
+
+inline float sample_mask(const float* img, int w, int h, double u, double v) {
+    double x = std::min(std::max(u - 0.5, 0.0), w - 1.001), y = std::min(std::max(v - 0.5, 0.0), h - 1.001);
+    int x0 = int(x), y0 = int(y);
+    float fx = float(x - x0), fy = float(y - y0);
+    const float *p0 = img + size_t(y0) * w + x0, *p1 = p0 + w;
+    return (p0[0] * (1 - fx) + p0[1] * fx) * (1 - fy) + (p1[0] * (1 - fx) + p1[1] * fx) * fy;
+}
+
+// ---------------------------------------------------------------- eye openings
+
+// MediaPipe landmark rings around each eye opening.
+const int EYE_RINGS[2][16] = {{263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466},
+                              {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246}};
+
+// The two eye openings, grown a little (more vertically: lids move that way).
+vector<uint8_t> eye_opening_mask(const float* lm, int w, int h) {
+    vector<uint8_t> mask(size_t(w) * h, 0);
+    for (const auto& ring : EYE_RINGS) {
+        double cx = 0, cy = 0;
+        for (int i : ring) { cx += lm[2 * i] / 16.0; cy += lm[2 * i + 1] / 16.0; }
+        vector<std::pair<long, long>> pts;
+        for (int i : ring) pts.emplace_back(long(cx + (lm[2 * i] - cx) * 1.15), long(cy + (lm[2 * i + 1] - cy) * 1.6));
+        std::sort(pts.begin(), pts.end());
+        pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+        if (pts.size() < 3) continue;
+        auto cross = [](const std::pair<long, long>& o, const std::pair<long, long>& a, const std::pair<long, long>& b) {
+            return (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first);
+        };
+        vector<std::pair<long, long>> hull(2 * pts.size());       // Andrew's monotone chain
+        size_t k = 0;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            while (k >= 2 && cross(hull[k - 2], hull[k - 1], pts[i]) <= 0) --k;
+            hull[k++] = pts[i];
+        }
+        for (size_t i = pts.size() - 1, t = k + 1; i > 0; --i) {
+            while (k >= t && cross(hull[k - 2], hull[k - 1], pts[i - 1]) <= 0) --k;
+            hull[k++] = pts[i - 1];
+        }
+        hull.resize(k - 1);
+        long x0 = hull[0].first, x1 = x0, y0 = hull[0].second, y1 = y0;
+        for (auto& p : hull) {
+            x0 = std::min(x0, p.first); x1 = std::max(x1, p.first);
+            y0 = std::min(y0, p.second); y1 = std::max(y1, p.second);
+        }
+        x0 = std::max(x0, 0L); y0 = std::max(y0, 0L);
+        x1 = std::min(x1, long(w - 1)); y1 = std::min(y1, long(h - 1));
+        for (long y = y0; y <= y1; ++y)
+            for (long x = x0; x <= x1; ++x) {
+                bool pos = true, neg = true;               // inside = on the same side of every edge
+                for (size_t i = 0; i < hull.size(); ++i) {
+                    const auto &a = hull[i], &b = hull[(i + 1) % hull.size()];
+                    long c = (b.first - a.first) * (y - a.second) - (b.second - a.second) * (x - a.first);
+                    pos &= c >= 0;
+                    neg &= c <= 0;
+                }
+                if (pos || neg) mask[size_t(y) * w + x] = 1;
+            }
+    }
+    return mask;
+}
+
+// Paints the hole pixels of an RGB image from the pixels around it: grows inward one ring at a
+// time, then smooths the filled area (texture.fill_from_surroundings).
+void fill_from_surroundings(vector<uint8_t>& image, int w, int h, const vector<uint8_t>& hole, int smooth_passes = 12) {
+    int ymin = h, ymax = -1, xmin = w, xmax = -1;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (hole[size_t(y) * w + x]) {
+                ymin = std::min(ymin, y); ymax = std::max(ymax, y);
+                xmin = std::min(xmin, x); xmax = std::max(xmax, x);
+            }
+    if (ymax < 0) return;
+    int y0 = std::max(ymin - 2, 0), y1 = std::min(ymax + 3, h), x0 = std::max(xmin - 2, 0), x1 = std::min(xmax + 3, w);
+    int cw = x1 - x0, ch = y1 - y0;
+    vector<float> img(size_t(cw) * ch * 3), next;
+    vector<uint8_t> todo(size_t(cw) * ch), known(size_t(cw) * ch);
+    for (int y = 0; y < ch; ++y)
+        for (int x = 0; x < cw; ++x) {
+            size_t i = size_t(y) * cw + x, src = size_t(y + y0) * w + (x + x0);
+            for (int c = 0; c < 3; ++c) img[3 * i + c] = image[3 * src + c];
+            todo[i] = hole[src];
+            known[i] = !hole[src];
+        }
+    for (bool progress = true; progress;) {
+        progress = false;
+        vector<uint8_t> ring(known.size(), 0);
+        next = img;
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                size_t i = size_t(y) * cw + x;
+                if (known[i]) continue;
+                float total[3] = {0, 0, 0}, count = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int yy = y + dy, xx = x + dx;
+                        if ((dy == 0 && dx == 0) || yy < 0 || yy >= ch || xx < 0 || xx >= cw) continue;
+                        size_t j = size_t(yy) * cw + xx;
+                        if (!known[j]) continue;
+                        count += 1;
+                        for (int c = 0; c < 3; ++c) total[c] += img[3 * j + c];
+                    }
+                if (count > 0) {
+                    for (int c = 0; c < 3; ++c) next[3 * i + c] = total[c] / count;
+                    ring[i] = 1;
+                    progress = true;
+                }
+            }
+        img.swap(next);
+        for (size_t i = 0; i < known.size(); ++i) known[i] |= ring[i];
+    }
+    for (int pass = 0; pass < smooth_passes; ++pass) {
+        next = img;
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                size_t i = size_t(y) * cw + x;
+                if (!todo[i]) continue;
+                float total[3] = {0, 0, 0}, count = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int yy = y + dy, xx = x + dx;
+                        if (yy < 0 || yy >= ch || xx < 0 || xx >= cw) continue;
+                        size_t j = size_t(yy) * cw + xx;
+                        count += 1;
+                        for (int c = 0; c < 3; ++c) total[c] += img[3 * j + c];
+                    }
+                for (int c = 0; c < 3; ++c) next[3 * i + c] = total[c] / count;
+            }
+        img.swap(next);
+    }
+    for (int y = 0; y < ch; ++y)
+        for (int x = 0; x < cw; ++x) {
+            size_t i = size_t(y) * cw + x;
+            if (!todo[i]) continue;
+            for (int c = 0; c < 3; ++c)
+                image[3 * (size_t(y + y0) * w + (x + x0)) + c] = uint8_t(std::min(std::max(std::nearbyint(img[3 * i + c]), 0.0f), 255.0f));
+        }
+}
+
+// ---------------------------------------------------------------- lighting removal
+
+inline void sh_basis(const float* n, double* Y) {
+    double x = n[0], y = n[1], z = n[2];
+    Y[0] = 1; Y[1] = x; Y[2] = y; Y[3] = z; Y[4] = x * y; Y[5] = y * z; Y[6] = 3 * z * z - 1; Y[7] = x * z; Y[8] = x * x - y * y;
+}
+
+bool solve9(double A[81], double b[9]) {            // Gaussian elimination with partial pivoting
+    for (int i = 0; i < 9; ++i) {
+        int p = i;
+        for (int r = i + 1; r < 9; ++r)
+            if (std::fabs(A[r * 9 + i]) > std::fabs(A[p * 9 + i])) p = r;
+        if (std::fabs(A[p * 9 + i]) < 1e-14) return false;
+        if (p != i) {
+            for (int c = 0; c < 9; ++c) std::swap(A[i * 9 + c], A[p * 9 + c]);
+            std::swap(b[i], b[p]);
+        }
+        for (int r = i + 1; r < 9; ++r) {
+            double f = A[r * 9 + i] / A[i * 9 + i];
+            for (int c = i; c < 9; ++c) A[r * 9 + c] -= f * A[i * 9 + c];
+            b[r] -= f * b[i];
+        }
+    }
+    for (int i = 8; i >= 0; --i) {
+        for (int c = i + 1; c < 9; ++c) b[i] -= A[i * 9 + c] * b[c];
+        b[i] /= A[i * 9 + i];
+    }
+    return true;
+}
+
+// Takes the smooth lighting out of one photo's skin samples: brightness is fitted as a
+// second-order spherical-harmonic function of the surface normal and divided out.
+void remove_shading(vector<float>& color, const vector<float>& normals, const vector<float>& weight, double strength = 0.75) {
+    size_t n = weight.size();
+    vector<size_t> sel;
+    for (size_t i = 0; i < n; ++i)
+        if (weight[i] > 0.15f) sel.push_back(i);
+    if (sel.size() < 2000) return;
+    vector<double> lum(sel.size()), w(sel.size()), resid(sel.size());
+    for (size_t k = 0; k < sel.size(); ++k) {
+        size_t i = sel[k];
+        lum[k] = (double(color[3 * i]) + color[3 * i + 1] + color[3 * i + 2]) / 3.0;
+        w[k] = weight[i];
+    }
+    double coeff[9] = {0};
+    for (int it = 0; it < 4; ++it) {
+        double A[81] = {0}, b[9] = {0}, Y[9];
+        for (size_t k = 0; k < sel.size(); ++k) {
+            sh_basis(&normals[3 * sel[k]], Y);
+            for (int r = 0; r < 9; ++r) {
+                b[r] += w[k] * Y[r] * lum[k];
+                for (int c = 0; c < 9; ++c) A[r * 9 + c] += w[k] * Y[r] * Y[c];
+            }
+        }
+        if (!solve9(A, b)) return;
+        std::memcpy(coeff, b, sizeof(coeff));
+        for (size_t k = 0; k < sel.size(); ++k) {
+            sh_basis(&normals[3 * sel[k]], Y);
+            double fit = 0;
+            for (int r = 0; r < 9; ++r) fit += Y[r] * coeff[r];
+            resid[k] = lum[k] - fit;
+        }
+        vector<double> mag(sel.size());
+        for (size_t k = 0; k < sel.size(); ++k) mag[k] = std::fabs(resid[k]);
+        double scale = 1.4826 * median_of(mag) + 1e-6;
+        for (size_t k = 0; k < sel.size(); ++k) w[k] = weight[sel[k]] / (1.0 + (resid[k] / (2.0 * scale)) * (resid[k] / (2.0 * scale)));
+    }
+    vector<double> shade(n), typical(sel.size());
+    for (size_t i = 0; i < n; ++i) {
+        double Y[9], s = 0;
+        sh_basis(&normals[3 * i], Y);
+        for (int r = 0; r < 9; ++r) s += Y[r] * coeff[r];
+        shade[i] = s;
+    }
+    for (size_t k = 0; k < sel.size(); ++k) typical[k] = shade[sel[k]];
+    double middle = median_of(typical);
+    for (size_t i = 0; i < n; ++i) {
+        // Partial and bounded: surfaces that are dark because they are tucked away (under the
+        // nose, under the lip) are not just badly lit, and brightening them fully makes them glow.
+        double s = std::min(std::max(1.0 + strength * (shade[i] / middle - 1.0), 0.72), 1.45);
+        for (int c = 0; c < 3; ++c) color[3 * i + c] = float(color[3 * i + c] / s);
+    }
+}
+
+void set_error(char* error, size_t size, const std::string& message) {
+    if (error && size > 0) {
+        std::strncpy(error, message.c_str(), size - 1);
+        error[size - 1] = '\0';
+    }
+}
+
+} // namespace
+
+avc_texture_options avc_default_texture_options(void) {
+    avc_texture_options o;
+    o.size = 2048;
+    o.delight = 1;
+    return o;
+}
+
+int avc_bake_texture(const avc_template* tpl, const float* points, const avc_texture_view* views, int view_count,
+                     const avc_texture_options* options, avc_texture* out, char* error, size_t error_size) {
+    if (!tpl || !points || !views || !out || view_count < 1) {
+        set_error(error, error_size, "nothing to bake a texture from");
+        return 1;
+    }
+    if (tpl->uv.empty() || tpl->skin_tris.empty() || tpl->draw_tris.empty()) {
+        set_error(error, error_size, "the template pack has no texture layout (re-export it)");
+        return 1;
+    }
+    try {
+        auto started = std::chrono::steady_clock::now();
+        avc_texture_options opt = options ? *options : avc_default_texture_options();
+        const int S = opt.size, N = tpl->N;
+        const double face_radius = 0.024, sharpness = 3.0, near = 0.05;
+        const size_t px = size_t(S) * S;
+
+        // Vertex normals of the fitted head.
+        vector<double> P(points, points + size_t(N) * 3), vn(size_t(N) * 3, 0.0);
+        for (size_t t = 0; t < tpl->tris.size(); t += 3) {
+            const double *a = &P[3 * tpl->tris[t]], *b = &P[3 * tpl->tris[t + 1]], *c = &P[3 * tpl->tris[t + 2]];
+            double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            double fn[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+            for (int k = 0; k < 3; ++k)
+                for (int d = 0; d < 3; ++d) vn[3 * tpl->tris[t + k] + d] += fn[d];
+        }
+        for (int i = 0; i < N; ++i) {
+            double* n = &vn[3 * i];
+            double len = std::max(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-12);
+            n[0] /= len; n[1] /= len; n[2] /= len;
+        }
+
+        // 1. Which point of the head each texel of the skin shows.
+        vector<int> texel_of(px, -1);      // texture pixel -> index into the lists below
+        vector<int> texel_px;
+        vector<float> pos, nrm;
+        for (int t : tpl->skin_tris) {
+            double x[3], y[3];
+            for (int k = 0; k < 3; ++k) {
+                const float* uv = &tpl->uv[2 * tpl->tri_corners[3 * t + k]];
+                x[k] = uv[0] * S;
+                y[k] = (1.0 - uv[1]) * S;
+            }
+            double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+            if (std::fabs(area) < 1e-12) continue;
+            int c0 = std::max(int(std::floor(std::min({x[0], x[1], x[2]}) - 0.5)), 0), c1 = std::min(int(std::ceil(std::max({x[0], x[1], x[2]}) - 0.5)), S - 1);
+            int r0 = std::max(int(std::floor(std::min({y[0], y[1], y[2]}) - 0.5)), 0), r1 = std::min(int(std::ceil(std::max({y[0], y[1], y[2]}) - 0.5)), S - 1);
+            const int* tri = &tpl->tris[3 * t];
+            for (int r = r0; r <= r1; ++r)
+                for (int c = c0; c <= c1; ++c) {
+                    double qx = c + 0.5, qy = r + 0.5;
+                    double b0 = ((x[1] - qx) * (y[2] - qy) - (x[2] - qx) * (y[1] - qy)) / area;
+                    double b1 = ((x[2] - qx) * (y[0] - qy) - (x[0] - qx) * (y[2] - qy)) / area;
+                    double b2 = 1.0 - b0 - b1;
+                    if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+                    double p[3], n[3];
+                    for (int d = 0; d < 3; ++d) {
+                        p[d] = b0 * P[3 * tri[0] + d] + b1 * P[3 * tri[1] + d] + b2 * P[3 * tri[2] + d];
+                        n[d] = b0 * vn[3 * tri[0] + d] + b1 * vn[3 * tri[1] + d] + b2 * vn[3 * tri[2] + d];
+                    }
+                    double len = std::max(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-12);
+                    int& id = texel_of[size_t(r) * S + c];
+                    if (id < 0) {
+                        id = int(texel_px.size());
+                        texel_px.push_back(r * S + c);
+                        pos.resize(pos.size() + 3);
+                        nrm.resize(nrm.size() + 3);
+                    }
+                    for (int d = 0; d < 3; ++d) {
+                        pos[3 * size_t(id) + d] = float(p[d]);
+                        nrm[3 * size_t(id) + d] = float(n[d] / len);
+                    }
+                }
+        }
+        const size_t M = texel_px.size();
+        if (M == 0) throw std::runtime_error("the skin has no texels");
+
+        // 2. Only the face itself is taken from the photos: within face_radius of a fitted
+        //    landmark, fading out over the last centimetre.
+        vector<double> lm;
+        tpl->landmark_positions(P.data(), lm);
+        const double cell = face_radius + 0.012;
+        auto key = [&](double x, double y, double z) {
+            long long ix = (long long)std::floor(x / cell), iy = (long long)std::floor(y / cell), iz = (long long)std::floor(z / cell);
+            return (ix * 73856093LL) ^ (iy * 19349663LL) ^ (iz * 83492791LL);
+        };
+        std::unordered_map<long long, vector<int>> grid;
+        for (int l = 0; l < LM; ++l)
+            if (tpl->valid[l]) grid[key(lm[3 * l], lm[3 * l + 1], lm[3 * l + 2])].push_back(l);
+        vector<float> region(M, 0.0f);
+        vector<int> active;                 // texels a photo may contribute to
+        for (size_t i = 0; i < M; ++i) {
+            const float* p = &pos[3 * i];
+            double best = std::numeric_limits<double>::max();
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        auto it = grid.find(key(p[0] + dx * cell, p[1] + dy * cell, p[2] + dz * cell));
+                        if (it == grid.end()) continue;
+                        for (int l : it->second) {
+                            double ex = p[0] - lm[3 * l], ey = p[1] - lm[3 * l + 1], ez = p[2] - lm[3 * l + 2];
+                            best = std::min(best, ex * ex + ey * ey + ez * ez);
+                        }
+                    }
+            region[i] = float(std::min(std::max((face_radius - std::sqrt(best)) / 0.01, 0.0), 1.0));
+            if (region[i] > 0) active.push_back(int(i));
+        }
+        const size_t A = active.size();
+        vector<float> anrm(A * 3);
+        for (size_t a = 0; a < A; ++a)
+            for (int d = 0; d < 3; ++d) anrm[3 * a + d] = nrm[3 * size_t(active[a]) + d];
+
+        // 3. What every photo shows at those texels, and how much to trust it.
+        vector<vector<float>> colors(view_count), weights(view_count);
+        vector<double> frontal(size_t(view_count), 0.0);
+        for (int k = 0; k < view_count; ++k) {
+            const avc_texture_view& v = views[k];
+            const int w = v.width, h = v.height;
+            vector<uint8_t> image(size_t(w) * h * 3);
+            for (size_t i = 0; i < size_t(w) * h; ++i)
+                for (int c = 0; c < 3; ++c) image[3 * i + c] = v.pixels[i * v.channels + c];
+            // The avatar has its own eyeballs: paint the photo's eye openings over with skin.
+            if (v.landmarks) fill_from_surroundings(image, w, h, eye_opening_mask(v.landmarks, w, h));
+
+            // What hides what from this camera: nearest surface along every pixel ray.
+            vector<float> zbuf(size_t(w) * h, std::numeric_limits<float>::max());
+            vector<double> cam(size_t(N) * 3);
+            for (int i = 0; i < N; ++i) {
+                const double* p = &P[3 * i];
+                for (int r = 0; r < 3; ++r) cam[3 * i + r] = v.R[3 * r] * p[0] + v.R[3 * r + 1] * p[1] + v.R[3 * r + 2] * p[2] + v.t[r];
+            }
+            for (int t : tpl->draw_tris) {
+                const int* tri = &tpl->tris[3 * t];
+                double x[3], y[3], iz[3];
+                bool ok = true;
+                for (int j = 0; j < 3; ++j) {
+                    const double* c = &cam[3 * tri[j]];
+                    if (c[2] <= near) { ok = false; break; }
+                    x[j] = v.fx * c[0] / c[2] + v.cx;
+                    y[j] = v.fy * c[1] / c[2] + v.cy;
+                    iz[j] = 1.0 / c[2];
+                }
+                if (!ok) continue;
+                double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                if (std::fabs(area) < 1e-12) continue;
+                int c0 = std::max(int(std::floor(std::min({x[0], x[1], x[2]}) - 0.5)), 0), c1 = std::min(int(std::ceil(std::max({x[0], x[1], x[2]}) - 0.5)), w - 1);
+                int r0 = std::max(int(std::floor(std::min({y[0], y[1], y[2]}) - 0.5)), 0), r1 = std::min(int(std::ceil(std::max({y[0], y[1], y[2]}) - 0.5)), h - 1);
+                for (int r = r0; r <= r1; ++r)
+                    for (int c = c0; c <= c1; ++c) {
+                        double qx = c + 0.5, qy = r + 0.5;
+                        double b0 = ((x[1] - qx) * (y[2] - qy) - (x[2] - qx) * (y[1] - qy)) / area;
+                        double b1 = ((x[2] - qx) * (y[0] - qy) - (x[0] - qx) * (y[2] - qy)) / area;
+                        double b2 = 1.0 - b0 - b1;
+                        if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+                        float z = float(1.0 / (b0 * iz[0] + b1 * iz[1] + b2 * iz[2]));
+                        float& best = zbuf[size_t(r) * w + c];
+                        if (z < best) best = z;
+                    }
+            }
+            double eye[3];
+            for (int d = 0; d < 3; ++d) eye[d] = -(v.R[d] * v.t[0] + v.R[3 + d] * v.t[1] + v.R[6 + d] * v.t[2]);
+
+            // How squarely this camera faces the face as a whole (for choosing the colour reference below).
+            for (size_t a = 0; a < A; ++a) {
+                const float *p = &pos[3 * size_t(active[a])], *n = &anrm[3 * a];
+                double d[3] = {eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
+                frontal[size_t(k)] += region[size_t(active[a])] * (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            }
+
+            vector<float>& col = colors[k];
+            vector<float>& wgt = weights[k];
+            col.assign(A * 3, 0.0f);
+            wgt.assign(A, 0.0f);
+            parallel_for(int(A), [&](int a0, int a1) {
+                for (int a = a0; a < a1; ++a) {
+                    const float *p = &pos[3 * size_t(active[a])], *n = &anrm[3 * size_t(a)];
+                    double c[3];
+                    for (int r = 0; r < 3; ++r) c[r] = v.R[3 * r] * p[0] + v.R[3 * r + 1] * p[1] + v.R[3 * r + 2] * p[2] + v.t[r];
+                    double pu = v.fx * c[0] / c[2] + v.cx, pv = v.fy * c[1] / c[2] + v.cy;
+                    sample_rgb(image.data(), w, h, pu, pv, &col[3 * size_t(a)]);
+                    bool inside = pu > 1 && pu < w - 2 && pv > 1 && pv < h - 2;
+                    if (!inside || c[2] <= near) continue;
+                    double sx = std::min(std::max(pu - 0.5, 0.0), w - 1.001), sy = std::min(std::max(pv - 0.5, 0.0), h - 1.001);
+                    float seen = zbuf[size_t(std::nearbyint(sy)) * w + size_t(std::nearbyint(sx))];
+                    if (!(c[2] < seen + 0.004)) continue;
+                    double d[3] = {eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
+                    double len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    double facing = std::min(std::max((n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / len, 0.0), 1.0);
+                    double weight = std::pow(facing, sharpness) * region[size_t(active[a])];
+                    if (v.skin_mask) weight *= sample_mask(v.skin_mask, v.mw, v.mh, pu * v.mw / w, pv * v.mh / h);
+                    wgt[size_t(a)] = float(weight);
+                }
+            });
+            if (opt.delight) remove_shading(col, anrm, wgt);
+        }
+
+        // 4. Match every photo's exposure and colour to the front photo's where they overlap. The front
+        // photo sees both sides of the face under the same light; a side photo taken as the reference
+        // would pass the colour of whatever lit that one side on to the whole face.
+        int ref = 0;
+        for (int k = 1; k < view_count; ++k)
+            if (frontal[size_t(k)] > frontal[size_t(ref)]) ref = k;
+        for (int k = 0; k < view_count; ++k) {
+            if (k == ref) continue;
+            double mine[3] = {0, 0, 0}, theirs[3] = {0, 0, 0};
+            size_t both = 0;
+            for (size_t a = 0; a < A; ++a)
+                if (weights[k][a] > 0.15f && weights[ref][a] > 0.15f) {
+                    ++both;
+                    for (int c = 0; c < 3; ++c) { mine[c] += colors[k][3 * a + c]; theirs[c] += colors[ref][3 * a + c]; }
+                }
+            if (both <= 500) continue;
+            for (int c = 0; c < 3; ++c) {
+                double gain = std::min(std::max((theirs[c] / both) / std::max(mine[c] / both, 1.0), 0.6), 1.6);
+                for (size_t a = 0; a < A; ++a) colors[k][3 * a + c] = float(colors[k][3 * a + c] * gain);
+            }
+        }
+
+        // 5. Blend the photos, then the result with the person's skin tone where no photo reaches.
+        vector<float> photo(px * 3, 0.0f), cover(px, 0.0f);
+        vector<uint8_t> is_texel(px, 0);
+        for (size_t i = 0; i < M; ++i) is_texel[size_t(texel_px[i])] = 1;
+        for (size_t a = 0; a < A; ++a) {
+            double wsum = 0, c3[3] = {0, 0, 0};
+            for (int k = 0; k < view_count; ++k) {
+                wsum += weights[k][a];
+                for (int c = 0; c < 3; ++c) c3[c] += double(colors[k][3 * a + c]) * weights[k][a];
+            }
+            size_t at = size_t(texel_px[size_t(active[a])]);
+            for (int c = 0; c < 3; ++c) photo[3 * at + c] = float(c3[c] / std::max(wsum, 1e-6));
+            cover[at] = float(std::min(std::max(wsum / 0.25, 0.0), 1.0));
+        }
+        // Median, not mean: a beard or brows must not darken the tone used outside the face.
+        double tone[3] = {tpl->skin_tone[0], tpl->skin_tone[1], tpl->skin_tone[2]};
+        vector<double> channel;
+        size_t good = 0;
+        for (size_t i = 0; i < px; ++i) good += cover[i] > 0.8f;
+        if (good > 1000)
+            for (int c = 0; c < 3; ++c) {
+                channel.clear();
+                for (size_t i = 0; i < px; ++i)
+                    if (cover[i] > 0.8f) channel.push_back(photo[3 * i + c]);
+                tone[c] = median_of(channel);
+            }
+        vector<uint8_t> has(px);
+        for (size_t i = 0; i < px; ++i) has[i] = cover[i] > 0.05f;
+        fill_invalid(photo, has, S, 6.0);
+        vector<float> alpha(px);
+        for (size_t i = 0; i < px; ++i) alpha[i] = std::min(std::max((cover[i] - 0.1f) / 0.6f, 0.0f), 1.0f);
+        gaussian_blur(alpha, S, S, 1, 28.0);                     // wide, soft edge
+        for (size_t i = 0; i < px; ++i) {
+            float a = std::min(alpha[i], std::min(std::max(cover[i] / 0.05f, 0.0f), 1.0f));
+            for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * float(tone[c]);
+        }
+        fill_invalid(photo, is_texel, S, 3.0);                   // bleed over UV seams
+
+        std::memset(out, 0, sizeof(*out));
+        out->size = S;
+        out->rgb = static_cast<unsigned char*>(std::malloc(px * 3));
+        for (size_t i = 0; i < px * 3; ++i) out->rgb[i] = (unsigned char)std::min(std::max(photo[i], 0.0f), 255.0f);
+        size_t taken = 0;
+        for (size_t i = 0; i < M; ++i) taken += cover[size_t(texel_px[i])] > 0.5f;
+        out->coverage = float(double(taken) / double(M));
+        for (int c = 0; c < 3; ++c) out->skin_tone[c] = float(tone[c]);
+        out->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        return 0;
+    } catch (const std::exception& e) {
+        set_error(error, error_size, e.what());
+        return 2;
+    }
+}
+
+void avc_texture_free(avc_texture* texture) {
+    if (!texture) return;
+    std::free(texture->rgb);
+    std::memset(texture, 0, sizeof(*texture));
+}

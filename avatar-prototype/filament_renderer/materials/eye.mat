@@ -1,0 +1,22 @@
+// Eyeball: flat-coloured parts under a wet, sharp clear-coat layer that gives a moving catchlight.
+material {
+    name : eye,
+    shadingModel : lit,
+    requires : [ color ],
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float, name : roughness },
+        { type : float, name : aoStrength }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor.rgb = materialParams.baseColor;
+        material.roughness = materialParams.roughness;
+        material.reflectance = 0.5;
+        material.clearCoat = 1.0;
+        material.clearCoatRoughness = 0.03;
+        material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
+    }
+}

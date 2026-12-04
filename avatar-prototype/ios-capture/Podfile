@@ -1,0 +1,8 @@
+platform :ios, '17.0'
+
+target 'TrueDepthCapture' do
+  use_frameworks!
+  pod 'MediaPipeTasksVision'    # face landmarks and the skin mask (Apache-2.0)
+  # The DAViD normal model still needs a runtime here. 'onnxruntime-objc' could not be fetched
+  # (its download server was unreachable on 3 Dec 2026); see the README.
+end
