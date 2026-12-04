@@ -716,10 +716,10 @@ yazdırır; çizilen üç kareyi PNG olarak `tmp/video_check/` altına bırakır
 
 **Denenmeyenler ve sınırlar:**
 
-- Dosya telefonda **izlenip dinlenmedi**; yukarıdaki doğrulama sayısal. Paylaşım sayfası ve
-  Fotoğraflar'a kaydetme denenmedi (izin metni eklendi).
-- Arayüz (sayfa, ilerleme, vazgeçme, bitiş) yalnızca simülatörde görüldü; telefonda yalnızca
-  arayüzsüz üretim çalıştırıldı.
+- "Video" sayfası iPhone 13'te elle denendi ve düzgün çalıştığı söylendi (4 Aralık); videonun
+  görüntüsü ve sesle uyumu gözle onaylandı. Paylaşım sayfası ve Fotoğraflar'a kaydetme için
+  ayrıca bir onay yok (izin metni eklendi).
+- Vazgeçme yalnızca simülatörde denendi.
 - Uygulama arka plana alınırsa üretim durdurulur ve nedeni yazılır (arka planda çizim
   yapılamaz); bu yol yazıldı, denenmedi.
 - Yalnızca 8 saniyelik kliple ölçüldü; dakikalarca süren kliplerde ısınma ve süre ölçülmedi.

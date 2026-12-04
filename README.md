@@ -32,7 +32,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
 | Canlı ayna | çalışıyor, telefonda denendi (ARKit) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
-| Konuşmayı video dosyası yapma | çalışıyor (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya sayısal olarak doğrulandı, **arayüzü yalnızca simülatörde** görüldü | yok | `speak.py` |
+| Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
 | Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
 
 Galaxy A56 ölçümleri 3 Aralık'ta, o günkü arayüzle alındı; 4 Aralık'ta yazılan Android
