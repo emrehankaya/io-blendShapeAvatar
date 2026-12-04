@@ -32,6 +32,13 @@ struct TrueDepthCaptureApp: App {
             }
             exit(0)
         }
+        // `... -- -export <session folder name | latest> [clip] [dikey|kare|yatay] [scene]` writes the video of
+        // that session's avatar speaking a bundled clip to Documents/Videolar without the UI and prints the
+        // timings. Three of the drawn frames are saved as PNG in tmp/video_check, for checking the file on the Mac.
+        if let i = CommandLine.arguments.firstIndex(of: "-export"), i + 1 < CommandLine.arguments.count {
+            Self.printExport(Array(CommandLine.arguments[(i + 1)...]))
+            exit(0)
+        }
         // `... -- -process <session folder name>` runs the whole on-device pipeline on a session in
         // the app's Documents folder and prints each stage's time.
         if let i = CommandLine.arguments.firstIndex(of: "-process"), i + 1 < CommandLine.arguments.count {
@@ -80,6 +87,51 @@ struct TrueDepthCaptureApp: App {
             }
         }
         done.wait()
+    }
+
+    private static func printExport(_ arguments: [String]) {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var session = arguments[0]
+        if session == "latest" {
+            let found = ((try? FileManager.default.contentsOfDirectory(atPath: documents.path)) ?? [])
+                .filter { FileManager.default.fileExists(atPath: documents.appendingPathComponent($0).appendingPathComponent("avatar/avatar.job").path) }
+                .sorted()
+            guard let last = found.last else { return print("EXPORT error: no avatar on this device") }
+            session = last
+        }
+        let avatar = documents.appendingPathComponent(session).appendingPathComponent("avatar")
+        let clips = SpeechDriver.bundledClips()
+        guard let clip = arguments.count > 1 ? clips.first(where: { $0.name == arguments[1] }) : clips.first else {
+            return print("EXPORT error: no such bundled clip; have \(clips.map(\.name))")
+        }
+        let shape = arguments.count > 2 ? VideoExport.Shape.allCases.first { $0.slug == arguments[2] } ?? .portrait : .portrait
+        let scene = arguments.count > 3 ? arguments[3] : "ev"
+        // The take is made by async code; this thread waits for it, then draws and writes here.
+        var prepared: Result<SpeechDriver.Take, Error>?
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            do { prepared = .success(try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures)) } catch { prepared = .failure(error) }
+            done.signal()
+        }
+        done.wait()
+        // Check pictures used to be written next to the videos; that folder is for videos only.
+        for old in (try? FileManager.default.contentsOfDirectory(at: VideoExport.folder, includingPropertiesForKeys: nil)) ?? []
+        where old.pathExtension == "png" || old.lastPathComponent.contains(".mp4.sb-") {
+            try? FileManager.default.removeItem(at: old)
+        }
+        do {
+            let take = try prepared!.get()
+            let url = VideoExport.fileURL(avatarFolder: avatar, clipName: clip.name, scene: scene, shape: shape)
+            let middle = take.frames.count / 2
+            let result = try VideoExport.run(avatarFolder: avatar, scene: scene, take: take, wav: clip.wav, shape: shape, to: url,
+                                             dumpFrames: [0, middle, max(take.frames.count - 2, 0)])
+            print(String(format: "EXPORT %@ %@ %@ %dx%d: %d frames (%.2f s of video) in %.2f s = %.1fx real time; drawing %.2f s (%.1f ms a frame), encoding %.2f s; %.2f MB",
+                         session, clip.name, scene, result.width, result.height, result.frames, result.seconds, result.took, result.seconds / result.took,
+                         result.secondsDrawing, result.secondsDrawing * 1000 / Double(result.frames), result.secondsEncoding, Double(result.bytes) / 1_048_576))
+            print("EXPORT file \(url.path)")
+        } catch {
+            print("EXPORT error: \(error.localizedDescription)")
+        }
     }
 
     private static func printPipeline(session: String) {

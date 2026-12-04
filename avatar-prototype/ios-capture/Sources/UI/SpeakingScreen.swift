@@ -78,14 +78,27 @@ struct SpeakingScreen: View {
     @State private var importing = false
     @StateObject private var speech = SpeechModel()
     @StateObject private var face = LiveFace()
+    @StateObject private var export = ExportModel()
+    // "-video" on the command line opens the video sheet ("-videorun": and starts making one), for checking from a computer.
+    @State private var exportShown = CommandLine.arguments.contains("-video") || CommandLine.arguments.contains("-videorun")
     // "-live" on the command line opens the screen in mirror mode (for checking it from a computer).
     @State private var mode: Mode = CommandLine.arguments.contains("-live") ? .mirror : .voice
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil)
-                    .ignoresSafeArea(edges: .top)
+                if export.isWorking {
+                    // The video is being drawn off screen: the avatar on screen makes way for it (one
+                    // drawing engine at a time), its still picture stands in.
+                    Color.black
+                        .overlay { PhotoThumbnail(url: avatarFolder.appendingPathComponent("thumb.png")) }
+                        .overlay(Color.black.opacity(0.45))
+                        .clipped()                  // the picture fills the space without widening the screen
+                        .ignoresSafeArea(edges: .top)
+                } else {
+                    AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil)
+                        .ignoresSafeArea(edges: .top)
+                }
                 topBar
                 if mode == .mirror && face.problem == nil {
                     // What the tracker sees, small, under the back button.
@@ -119,9 +132,17 @@ struct SpeakingScreen: View {
                 speech.choose(.init(name: picked.deletingPathExtension().lastPathComponent, wav: local, closures: nil))
             }
         }
+        .sheet(isPresented: $exportShown, onDismiss: { export.reset() }) {
+            if let clip = speech.clip {
+                ExportSheet(model: export, avatarFolder: avatarFolder, scene: scene, clip: clip)
+            }
+        }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             if mode == .mirror { switchTo(.mirror) }
+            if CommandLine.arguments.contains("-videorun"), let clip = speech.clip, export.phase == .idle {
+                export.start(avatarFolder: avatarFolder, scene: scene, clip: clip)
+            }
         }
         .onDisappear {
             speech.stop()
@@ -150,6 +171,14 @@ struct SpeakingScreen: View {
                     .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
             }
             .accessibilityLabel("Geri")
+            Button { onRetake() } label: {
+                Image(systemName: "camera")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+            }
+            .accessibilityLabel("Yeni çekim")
             Spacer()
             ForEach(AvatarScene.scenes, id: \.key) { item in
                 Button { scene = item.key } label: { OverlayChip(text: item.label, filled: scene == item.key) }
@@ -196,15 +225,8 @@ struct SpeakingScreen: View {
                 }
                 Spacer(minLength: 0)
             }
-            Button { onRetake() } label: {
-                Label("Yeni çekim", systemImage: "camera")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 14).frame(height: 44)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
-            }
-            .foregroundStyle(.primary)
         }
+        .padding(.bottom, 8)
     }
 
     private var voiceControls: some View {
@@ -261,14 +283,18 @@ struct SpeakingScreen: View {
                 .disabled(speech.clip == nil)
                 .accessibilityLabel(speech.playback?.isPlaying == true ? "Duraklat" : "Konuştur")
 
-                Button { onRetake() } label: {
-                    Label("Yeni çekim", systemImage: "camera")
+                Button {
+                    speech.stop()
+                    exportShown = true
+                } label: {
+                    Label("Video", systemImage: "film")
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 14).frame(height: 44)
                         .background(Color.primary.opacity(0.06), in: Capsule())
                 }
+                .disabled(speech.clip == nil || speech.busy)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .foregroundStyle(.primary)

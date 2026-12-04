@@ -163,7 +163,9 @@ normal modeli Core ML) ve Kişi 2'nin çekiminde telefonda çalıştırıldı:
   iPhone uygulaması da bu ortak koda geçirildi (iPhone 13'te 8 saniyelik klip 0,1 sn, sonuç
   Mac'tekiyle birebir aynı) ve yüzü süren katmanlı kontrol (konuşma + göz kırpma, modelin
   çıktılarını avatara ayar dosyasıyla eşleme) iki uygulamada ortak koda taşındı; iş planının
-  5.0 hedefinden akışla ses ve telefonda video çıktısı kaldı.
+  5.0 hedefinden akışla ses kaldı. Telefonda video çıktısı aynı gün iPhone'a eklendi (iPhone 13'te
+  8,3 saniyelik klip 1080×1920, sesli, 5,3–5,6 saniyede; dosya kare, zaman damgası ve ses
+  yönünden sayısal olarak doğrulandı, telefonda izlenmedi); Android'de yok.
 - **Derinlik çoğunlukla benzetim.** 66 kişilik testlerde derinlik haritası taramadan
   üretildi (1/3 çözünürlük, 0,7 mm gürültü). Gerçek TrueDepth ile ölçüm tek kişi, tek
   oturum; orada B'nin kazancı var ama daha küçük (1,96 → 1,45 mm) ve ölçüm sensör

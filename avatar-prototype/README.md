@@ -203,7 +203,7 @@ kök `ContentView.swift`):
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
 | Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Altı adım (fotoğraflar, yüz, yüzey ayrıntısı, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
-| Konuşan avatar | `SpeakingScreen.swift` | Avatar tam ekran; üstte sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, "Yeni çekim" |
+| Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
 `AvatarPipeline.run` her adımın başında haber verir (`progress`), ilerleme ekranı bunu izler;
 kalan süre iPhone 13'teki tipik sürelerden tahmin edilir. Çizim başarısız olursa avatarın
@@ -657,13 +657,76 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
 
 - **Akışla (parça parça gelen) ses:** şu an klibin tamamı baştan işleniyor. Ağ her video
   karesi için o andan sonraki 0,2 saniyelik sese baktığından akışta en az bu kadar gecikme olur.
-- **Ses → model → avatar → video çıktısı** telefonda yok (Mac'te `speak.py` var).
+- **Android'de video çıktısı** yok (iPhone'da var; aşağıdaki bölüm).
 - **Başka bir mel ön işlemi isteyen model:** mel ayarları (80 bant, 16 karelik pencere) kodda
   sabit; ayar dosyası yalnızca çıktı tarafını kapsıyor.
 - "Elle değerler" katmanı ve katman gücü yazıldı ama hiçbir ekran kullanmıyor ve yalnızca
   derlenerek denendi (klip, canlı yüz ve göz kırpma katmanları kullanılıyor).
 - Eski Swift + Core ML yolu, mel kodu ve FFT paketleriyle birlikte iPhone uygulamasında
   duruyor (yalnızca karşılaştırma için).
+
+### Telefonda video çıktısı (iPhone, 4 Aralık 2026)
+
+Konuşan avatar, sesiyle birlikte telefonda bir video dosyasına yazılır (`ios-capture/Sources/VideoExport.swift`):
+
+1. Klibin ağırlıkları her zamanki gibi ortak koddan gelir (`SpeechDriver.prepare`).
+2. Her kare, ekranı çizen aynı çiziciyle **ekran dışında** çizilir. Yüz, ekrandakiyle aynı
+   katmanlı kontrolden gelir (konuşma + göz kırpma); kamera ekrandaki gibi yavaşça salınır.
+3. Hiçbir şey saate bağlı değildir: `i` numaralı kare, çizim ne kadar sürerse sürsün sesin
+   `i / 30` saniyesi için çizilir ve dosyaya o zaman damgasıyla yazılır. Dudak–ses eşleşmesi
+   bu yüzden telefonun hızından bağımsızdır.
+4. Kareler H.264, klibin sesi AAC (44,1 kHz) olarak tek bir `.mp4` dosyasına yazılır
+   (`AVAssetWriter`). Renk etiketi BT.709.
+
+| Biçim | Boyut | iPhone 13'te 8,3 sn'lik klip | Dosya |
+|---|---|---|---|
+| Dikey 9:16 | 1080 × 1920 | 5,3–5,6 sn (gerçek zamanın 1,5–1,6 katı hızında) | 5,8 MB |
+| Kare 1:1 | 1080 × 1080 | 4,5 sn | 3,5 MB |
+| Yatay 16:9 | 1920 × 1080 | 5,0 sn | 5,1 MB |
+
+Sürenin çoğu çizim ve karenin geri okunmasıdır (dikeyde kare başına 18 ms); kodlama 0,5–1,0 sn.
+30 kare/sn, yaklaşık 8 Mbit/sn (dikey).
+
+**Ekran.** Konuşan avatar ekranındaki "Video" düğmesi bir sayfa açar: seçili klip ve sahne,
+üç biçim kartı, "Videoyu oluştur". Çalışırken yüzdeli halka, kare sayacı, kalan süre ve
+"Vazgeç" (yarım dosya silinir). Bitince video sayfada oynar; süre, boyut, dosya büyüklüğü ve
+hazırlanma süresi görünür; "Paylaş ya da kaydet" iOS'un paylaşım sayfasını açar. Dosyalar
+`Documents/Videolar/` altında durur (Dosyalar uygulamasında görünür); aynı avatar, klip, sahne
+ve biçim yeniden yapılırsa eskisinin yerine yazılır. Video çizilirken ekrandaki canlı avatar
+yerini durağan resmine bırakır (aynı anda tek çizim motoru).
+
+**Arayüzsüz sınama:**
+
+```bash
+xcrun devicectl device process launch --console --terminate-existing --device <UDID> \
+  com.emrehan.TrueDepthCapture -- -export latest 01_Chirp3-HD-Leda dikey ev
+```
+
+`latest` yerine oturum klasörünün adı, `dikey` yerine `kare` / `yatay` yazılabilir. Süreleri
+yazdırır; çizilen üç kareyi PNG olarak `tmp/video_check/` altına bırakır.
+
+**Doğrulama (iPhone 13'te üretilen dosya, Mac'te `ffprobe` / `ffmpeg` ile):**
+
+- 248 kare, zaman damgaları baştan sona tam 1/30 sn aralıklı; video 8,27 sn, ses 8,23 sn.
+- Dosyadan çıkarılan 0., 121. ve 241. kareler, telefonun o kareler için çizdiği resimle
+  ortalama 0,8–1,2/255 farklı (sıkıştırma kaybı; renk kayması yok: işaretli ortalama fark
+  +0,2). Aynı kareler başka bir anın çizimiyle karşılaştırılınca fark 12–56/255: dosyadaki
+  kare doğru anın karesi.
+- Dosyadaki ses özgün kliple örnek kaydırması olmadan örtüşüyor (ilinti 0,9998).
+
+**Denenmeyenler ve sınırlar:**
+
+- Dosya telefonda **izlenip dinlenmedi**; yukarıdaki doğrulama sayısal. Paylaşım sayfası ve
+  Fotoğraflar'a kaydetme denenmedi (izin metni eklendi).
+- Arayüz (sayfa, ilerleme, vazgeçme, bitiş) yalnızca simülatörde görüldü; telefonda yalnızca
+  arayüzsüz üretim çalıştırıldı.
+- Uygulama arka plana alınırsa üretim durdurulur ve nedeni yazılır (arka planda çizim
+  yapılamaz); bu yol yazıldı, denenmedi.
+- Yalnızca 8 saniyelik kliple ölçüldü; dakikalarca süren kliplerde ısınma ve süre ölçülmedi.
+- Klip, ağırlıkların bittiği yerden biraz uzunsa (bu klipte 243'e karşı 248 kare) son
+  karelerde yüz dinlenme hâlindedir.
+- Canlı ayna kipi videoya yazılmaz; yalnızca ses klipleri.
+- Android'de yok.
 
 ## Android uygulaması (`android-app/`, 3 Aralık 2026)
 

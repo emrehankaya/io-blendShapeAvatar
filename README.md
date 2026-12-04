@@ -21,6 +21,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 6. **Sürme.**
    - **Ses:** bir konuşma klibi → mel spektrogramı → dudak modeli → blendshape ağırlıkları.
    - **Canlı ayna:** ön kamera kişinin yüzünü izler, avatar aynadaki gibi aynısını yapar.
+7. **Video.** Konuşan avatar, sesiyle birlikte telefonda bir `.mp4` dosyasına yazılır (iPhone).
 
 ## Durum (4 Aralık 2026)
 
@@ -31,6 +32,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
 | Canlı ayna | çalışıyor, telefonda denendi (ARKit) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
+| Konuşmayı video dosyası yapma | çalışıyor (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya sayısal olarak doğrulandı, **arayüzü yalnızca simülatörde** görüldü | yok | `speak.py` |
 | Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
 
 Galaxy A56 ölçümleri 3 Aralık'ta, o günkü arayüzle alındı; 4 Aralık'ta yazılan Android
@@ -105,7 +107,7 @@ ayrıntılı belgede yazılı:
 - Android'de yüz, derinlik sensörü olmadığı için iPhone'dakinden daha az ayrıntılı
   (0,97 mm'ye karşı 0,35 mm) ve avatar üretimi daha yavaş.
 - Canlı aynada baş yalnızca sağa–sola döner; şablonda dil şekli yok.
-- Parça parça gelen (akış) ses ve telefonda video çıktısı henüz yok.
+- Parça parça gelen (akış) ses henüz yok; video çıktısı yalnızca iPhone'da var.
 
 ## Kullanılan açık kaynak bileşenler
 
