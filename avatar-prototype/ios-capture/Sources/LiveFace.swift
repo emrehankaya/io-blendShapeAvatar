@@ -20,6 +20,25 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private(set) var values: [Float] = []
     private(set) var yaw: Float = 0                     // degrees; positive when the person turns to their own left
     private(set) var stamp = 0                          // goes up with every measurement
+
+    // The face at rest. A tracker seldom gives 0 for a resting face (for one person: jaw 0.08, brows down 0.3),
+    // and the avatar would rest with a parted mouth and a frown. So the first second and a half of every session,
+    // and any the person asks for, is taken as their resting face; the avatar counts every value from there.
+    /// True while the resting face is being measured (the person should look at the phone with a relaxed face).
+    @Published private(set) var measuringRest = false
+    /// The values at rest, in the order of `names`; empty until they have been measured.
+    private(set) var rest: [Float] = []
+    private(set) var restStamp = 0                      // goes up when `rest` changes
+    private var restWanted = true
+    private var restBegan = 0.0
+    private var restSamples: [[Float]] = []
+
+    /// Measures the resting face anew over the next second and a half.
+    func measureRest() {
+        restWanted = true
+        restSamples = []
+        if tracking { measuringRest = true }
+    }
     private var lastLog = 0.0
 
     // Recording: what the tracker measures, what the avatar is given and, a few times a second, the
@@ -76,7 +95,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let seconds = Double(take.raw[(take.measurements - 1) * (take.names.count + 2)])
             let meta: [String: Any] = [
-                "tracker": "ARKit", "names": take.names, "avatar_names": AvatarScene.blendshapeNames, "seconds": seconds,
+                "tracker": "ARKit", "names": take.names, "rest": rest.map(Double.init), "avatar_names": AvatarScene.blendshapeNames, "seconds": seconds,
                 "raw": ["file": "raw.f32", "rows": take.measurements, "columns": take.names.count + 2, "layout": "seconds, yaw, then one value per name"],
                 "avatar": ["file": "avatar.f32", "rows": take.avatarWidth > 0 ? take.avatar.count / (take.avatarWidth + 1) : 0,
                            "columns": take.avatarWidth + 1, "layout": "seconds, then one weight per avatar name (mirrored)"],
@@ -102,6 +121,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         problem = nil
+        measureRest()
         session.delegate = self
         let configuration = ARFaceTrackingConfiguration()
         configuration.isLightEstimationEnabled = false
@@ -112,6 +132,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         stopRecording()
         session.pause()
         tracking = false
+        measuringRest = false
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
@@ -143,6 +164,26 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         }
         stamp &+= 1
         if !tracking { tracking = true }
+        if restWanted {
+            // Let the tracker settle for 0.6 s (its first values drift), then take the middle value of each shape over 0.9 s.
+            if restSamples.isEmpty && !measuringRest { measuringRest = true }
+            if restSamples.isEmpty { restBegan = CACurrentMediaTime(); restSamples.append(values) }
+            let waited = CACurrentMediaTime() - restBegan
+            if waited > 0.6 { restSamples.append(values) }
+            if waited > 1.5, restSamples.count > 5 {
+                let kept = Array(restSamples.dropFirst())
+                rest = (0..<values.count).map { k in
+                    let column = kept.map { $0[k] }.sorted()
+                    return column[column.count / 2]
+                }
+                restStamp &+= 1
+                restWanted = false
+                restSamples = []
+                measuringRest = false
+                let shown = ["jawOpen", "mouthClose", "browDown_L", "browDown_R", "browInnerUp", "eyeSquint_L", "mouthLowerDown_L", "mouthUpperUp_L"]
+                print("LIVE rest measured: " + shown.compactMap { name in names.firstIndex(of: name).map { String(format: "%@ %.2f", name, rest[$0]) } }.joined(separator: ", "))
+            }
+        }
         if let take {
             if take.names.isEmpty { take.names = names }
             take.raw.append(Float(CACurrentMediaTime() - take.began))

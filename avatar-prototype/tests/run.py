@@ -244,6 +244,8 @@ def controller(report: Report):
     report.at_least("timed blinks while the tracker is silent", live["blinks_before"], 0.9)
     appended = re.search(r"controller with appended frames: largest difference from the whole clip ([0-9.e+-]+)", done.stdout)
     report.equal("frames appended a few at a time, difference from the whole clip:", float(appended.group(1)) if appended else -1.0, 0.0)
+    rest = re.search(r"live layer with a measured rest: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
+    report.at_most("live layer counting from a measured rest: difference from the expected weights", float(rest.group(1)) if rest else 1.0, 1e-4)
 
 
 @check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")

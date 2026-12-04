@@ -52,6 +52,16 @@ final class FaceController {
         avc_controller_set_live(handle, Int32(AVC_FACE_LIVE), livePointers, values, Int32(values.count), mirror ? 1 : 0)
     }
 
+    /// The tracker's values while the person's face is at rest (same names and mirror as setLive): from then on
+    /// the live face counts from there, so that a resting face gives a resting avatar. Empty arrays forget it.
+    func setLiveRest(names: [String], values: [Float], mirror: Bool) {
+        guard names.count == values.count else { return }
+        let strings = names.map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        let pointers = strings.map { UnsafePointer<CChar>($0) }
+        avc_controller_set_live_rest(handle, Int32(AVC_FACE_LIVE), pointers, values, Int32(values.count), mirror ? 1 : 0)
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

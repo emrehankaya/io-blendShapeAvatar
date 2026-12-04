@@ -28,6 +28,7 @@ struct Layer {
     mutable float activity = 0;
     mutable bool fresh = false;         // fed since the last evaluate
     mutable double fed_at = -1e9, seen_at = -1e9;
+    std::vector<float> rest;            // Live: the tracker's value for each shape while the person's face rests
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
 };
 
@@ -159,7 +160,21 @@ int avc_controller_add_live(avc_controller* controller, int blend, double smooth
     l.smooth = std::max(smooth_seconds, 0.0);
     l.values.assign(size_t(controller->count()), 0.0f);
     l.shown.assign(size_t(controller->count()), 0.0f);
+    l.rest.assign(size_t(controller->count()), 0.0f);
     return i;
+}
+
+void avc_controller_set_live_rest(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    std::fill(l->rest.begin(), l->rest.end(), 0.0f);
+    if (!names || !values) return;
+    for (int k = 0; k < count; ++k) {
+        if (!names[k]) continue;
+        auto it = controller->index.find(avatar_name(names[k], mirror != 0));
+        // A face that was not at rest when it was measured must not take most of a shape's range away.
+        if (it != controller->index.end()) l->rest[size_t(it->second)] = std::min(std::max(values[k], 0.0f), 0.6f);
+    }
 }
 
 void avc_controller_set_live(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror) {
@@ -169,7 +184,10 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
     for (int k = 0; k < count; ++k) {
         if (!names[k]) continue;
         auto it = controller->index.find(avatar_name(names[k], mirror != 0));
-        if (it != controller->index.end()) l->values[size_t(it->second)] = values[k];
+        if (it == controller->index.end()) continue;
+        // From the value at rest (0) to the tracker's full value (1).
+        float rest = l->rest[size_t(it->second)];
+        l->values[size_t(it->second)] = rest > 0 ? std::max((values[k] - rest) / (1 - rest), 0.0f) : values[k];
     }
     l->fresh = true;
 }

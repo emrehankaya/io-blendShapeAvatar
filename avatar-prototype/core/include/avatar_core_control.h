@@ -71,6 +71,12 @@ int avc_controller_add_live(avc_controller* controller, int blend, double smooth
 // for are ignored, shapes the tracker does not give rest at 0. mirror != 0 swaps left and right, for an
 // avatar that faces the person like a mirror.
 void avc_controller_set_live(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror);
+// The tracker's values while the person's face is at rest. A tracker seldom reports 0 for a resting face
+// (a jaw a little open, brows a little down, differently for every person and camera angle), and the
+// avatar would rest with that expression. With the rest known, every value given to set_live afterwards
+// counts from its rest: (value - rest) / (1 - rest), not below 0, so that rest is 0 and full is still 1.
+// Same names and mirror as set_live. A rest above 0.6 is taken as 0.6. count 0 forgets the rest.
+void avc_controller_set_live_rest(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror);
 // 0..1: how much the live layer counts right now (0 when it is not being fed).
 float avc_controller_live_activity(const avc_controller* controller, int layer);
 

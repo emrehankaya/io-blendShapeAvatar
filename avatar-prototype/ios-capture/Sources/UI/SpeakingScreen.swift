@@ -341,17 +341,28 @@ struct SpeakingScreen: View {
     private var mirrorControls: some View {
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: face.problem != nil ? "exclamationmark.triangle" : (face.tracking ? "face.smiling" : "face.dashed"))
+                Image(systemName: face.problem != nil ? "exclamationmark.triangle" : (face.measuringRest ? "dot.viewfinder" : (face.tracking ? "face.smiling" : "face.dashed")))
                     .font(.title2)
                     .foregroundStyle(face.problem != nil ? Color.orange : (face.tracking ? Theme.good : Color.secondary))
                     .frame(width: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(face.problem ?? (face.tracking ? "Yüzünüz izleniyor" : "Yüzünüzü kameraya gösterin")).font(.headline)
+                    Text(face.problem ?? (face.measuringRest ? "Rahat bir yüzle bakın…" : (face.tracking ? "Yüzünüz izleniyor" : "Yüzünüzü kameraya gösterin"))).font(.headline)
                     Text(mirrorNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
+                Button { face.measureRest() } label: {
+                    Label("Nötrle", systemImage: "dot.viewfinder")
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                .foregroundStyle(.primary)
+                .disabled(face.problem != nil || !face.tracking || face.measuringRest)
+                .accessibilityLabel("Nötr yüzü yeniden ölç")
             }
         }
         .padding(.bottom, 8)
@@ -359,11 +370,12 @@ struct SpeakingScreen: View {
 
     private var mirrorNote: String {
         if face.problem != nil { return "Canlı ayna bu telefonda kullanılamıyor." }
+        if face.measuringRest { return "Dinlenen yüzünüz ölçülüyor (1–2 sn); avatar bunu sıfır sayacak." }
         if face.recording { return "Hareketiniz kaydediliyor; bitirmek için üstteki kırmızı düğmeye dokunun." }
         if let last = face.lastRecording {
             return "Son kayıt: \(Format.seconds(last.seconds)), \(last.frames) ölçüm. Dosyalar › Derinlik Çekimi › Kayitlar altında."
         }
-        return "Avatar, yüz ifadenizi ve başınızın dönüşünü aynadaki gibi izler."
+        return "Avatar, yüz ifadenizi aynadaki gibi izler. Yüzünüz rahatken avatar rahat durmuyorsa \"Nötrle\"ye basın."
     }
 
     private var voiceControls: some View {

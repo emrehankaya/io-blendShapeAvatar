@@ -104,6 +104,35 @@ int main(int argc, char** argv) {
                 live_weights.insert(live_weights.end(), row.begin(), row.end());
             }
             avc_controller_free(c);
+            // The same tracker with the person's face at rest measured first: a jaw that rests at 0.2 and the
+            // person's left eye at 0.1. Held at rest the avatar must rest; half-way between rest and full it must be
+            // half-way; full must stay full; and the rest belongs to the mirrored side like the values do.
+            {
+                c = avc_controller_create_face(pointers.data(), int(pointers.size()), &speech);
+                const char* rest_names[] = {"jawOpen", "eyeBlink_L"};
+                const float rest_values[] = {0.2f, 0.1f};
+                avc_controller_set_live_rest(c, AVC_FACE_LIVE, rest_names, rest_values, 2, 1);
+                int jaw = avc_controller_shape_index(c, "jawOpen"), right = avc_controller_shape_index(c, "eyeBlinkRight"), left = avc_controller_shape_index(c, "eyeBlinkLeft");
+                const float cases[][4] = {{0.2f, 0.1f, 0.0f, 0.0f}, {0.6f, 0.55f, 0.5f, 0.5f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.05f, 0.0f, 0.0f, 0.0f}};
+                double now = 0, worst = 0;
+                for (const auto& one : cases) {
+                    for (int i = 0; i < 90; ++i) {              // a second and a half of the same measurement, for the smoothing to settle
+                        now += 1 / 60.0;
+                        float fed[] = {one[0], one[1]};
+                        avc_controller_set_live(c, AVC_FACE_LIVE, rest_names, fed, 2, 1);
+                        avc_controller_evaluate(c, now, row.data());
+                    }
+                    worst = std::max(worst, double(std::fabs(row[size_t(jaw)] - one[2])));
+                    worst = std::max(worst, double(std::fabs(row[size_t(right)] - one[3])));
+                    worst = std::max(worst, double(row[size_t(left)]));     // nothing was said about the person's right eye
+                }
+                avc_controller_free(c);
+                std::printf("live layer with a measured rest: largest difference from the expected weights %.3g\n", worst);
+                if (jaw < 0 || right < 0 || left < 0 || worst > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the live layer does not count from the measured rest (%.3g)\n", worst);
+                    ++failures;
+                }
+            }
             out["live_times"] = avc::make_f32({uint32_t(live_times.size())}, live_times.data());
             out["live_activity"] = avc::make_f32({uint32_t(live_times.size())}, live_activity.data());
             out["live_weights"] = avc::make_f32({uint32_t(live_times.size()), uint32_t(names.size())}, live_weights.data());

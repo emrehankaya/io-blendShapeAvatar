@@ -708,13 +708,35 @@ Avatarın yeniden üretilmesi gerekmez; iki uygulama da aynı çiziciyi kulland�
 Avatarın yüzü neden tam izlemediğini sayılarla incelemek içindir. Başlatırken denemek için
 `-open speak -live -liverecord <saniye>`.
 
-**Canlı kipte bilinen sorunlar (4 Aralık, çözülmedi):**
+**Nötr yüz ölçümü (kalibrasyon).** Bir ekran kaydında, kişi rahat bir yüzle bakarken avatarın
+dudaklarının aralık ve kaşlarının çatık durduğu, ağız az açıldığında da avatarın bütün üst dişleri
+gösterdiği görüldü. Neden: ARKit dinlenen yüz için sıfır vermiyor (bu kişide önden bakarken
+`browDown` 0,15, `jawOpen` 0,02–0,05; yandan bakarken çok daha fazlası) ve bu değerler avatara
+olduğu gibi gidiyordu.
 
-- Kaşlar yalnızca birlikte kalkıp birlikte iniyor.
-- Ağız az açılınca avatar çok açıyor.
-- Ağız kapalıyken ARKit `jawOpen` için sıfır vermiyor: telefonun yüzü yandan (33–57°) gördüğü 4
-  saniyelik bir kayıtta 0,04–0,16 arası (ortalama 0,08, avatarda yaklaşık 2,5 mm). Önden, nötr
-  yüzle ölçüm henüz yok; nötr yüzü sıfır sayan bir ayar (kalibrasyon) gerekebilir.
+- Ortak kontrol katmanı artık dinlenme değerlerini alır (`avc_controller_set_live_rest`); sonraki
+  her değer dinlenmeden sayılır: `(değer − dinlenme) / (1 − dinlenme)`, sıfırın altına inmez.
+  Dinlenme 0, tam değer yine 1 olur. 0,6'dan büyük dinlenme 0,6 sayılır (ölçüm sırasında yüz
+  rahat değilse şeklin bütün aralığı yitmesin).
+- iPhone'da canlı kip her açılışta ilk 1,5 saniyeyi dinlenen yüz olarak ölçer (0,6 sn bekler, 0,9
+  sn boyunca her şeklin orta değerini alır); panelde "Rahat bir yüzle bakın…" yazar. Paneldeki
+  **"Nötrle"** düğmesi ölçümü istenince yineler.
+- Ağzın içi (dişler) artık yalnızca çeneye göre değil, o pozda iç dudakların kaç milimetre aralık
+  olduğuna göre aydınlanır; gülümsemeyle açılan dişler koyu gri kalmaz.
+
+Sınama: kontrol katmanının dinlenmeden saydığı `speech_cli` içinde denetlenir (dinlenmede 0, yarı
+yolda 0,5, tamda 1, ayna tarafı doğru) ve `tests/run.py` bunu sınır 0,0001 ile tutar. Telefonda
+ölçümün çalıştığı konsoldan görüldü. **Avatarın artık rahat durup durmadığı ve ağzın az açılınca
+ne kadar açıldığı telefonda henüz denenmedi.**
+
+**Canlı kipte açık kalanlar (4 Aralık):**
+
+- Kaşların yalnızca birlikte kalkıp birlikte indiği bildirildi. Dinlenme ölçümü çatık duruşu
+  gidermeli; tek kaşın ayrı hareket edip etmediği, ARKit'in `browOuterUp_L/R` için ayrı değer verip
+  vermediğine bağlı ve henüz ölçülmedi (bunun için "Hareketi kaydet" kaydı gerekiyor).
+- Ağzın açılma miktarı kişininkiyle milimetre olarak karşılaştırılmadı; şablonun şekilleri ARKit'in
+  kendi yüzündekinden daha çok açıyor olabilir.
+- Android'de dinlenme ölçümü yok (MediaPipe ile izleme; kontrol katmanındaki işlev ortak).
 
 ### Parça parça gelen ses: akış (4 Aralık 2026)
 

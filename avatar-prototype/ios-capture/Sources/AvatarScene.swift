@@ -177,6 +177,7 @@ final class AvatarMetalView: UIView {
         didSet { if (live == nil) != (oldValue == nil) { setNeedsLayout() } }
     }
     private var liveStamp = -1
+    private var restStamp = -1
     /// Called for every screen refresh with whether a frame was drawn and the refresh's time (for measuring).
     var onFrame: ((Bool, CFTimeInterval) -> Void)?
 
@@ -262,6 +263,10 @@ final class AvatarMetalView: UIView {
     @objc private func step() {
         guard let renderer else { return }
         let t = CACurrentMediaTime() - started
+        if let live, live.restStamp != restStamp {       // the person's resting face was measured (anew)
+            restStamp = live.restStamp
+            controller.setLiveRest(names: live.names, values: live.rest, mirror: true)
+        }
         if let live, live.tracking, live.stamp != liveStamp {
             liveStamp = live.stamp
             controller.setLive(names: live.names, values: live.values, mirror: true)

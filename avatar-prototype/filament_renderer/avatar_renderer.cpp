@@ -130,6 +130,7 @@ struct Renderer::Impl {
     std::vector<float> lastWeights;
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
     float lipGapMM = 0, lipDose = 0;
+    std::vector<float> lipPerShape;         // mm each blendshape opens the inner lips per unit (empty when not measured)
 
     // How far the inner lips are apart at rest, and how much mouthClose shuts them (see lipSeal in the header).
     // The two vertices are found as avatarproto/lips.py finds them: on the midline at the front of the
@@ -138,6 +139,7 @@ struct Renderer::Impl {
     void measureLips(const std::string& shared) {
         closeIndex = -1;
         lipGapMM = lipDose = 0;
+        lipPerShape.clear();
         std::vector<std::string> names = blendshapeNames(shared);
         for (size_t k = 0; k < names.size() && k < shapeCount; k++)
             if (names[k] == "mouthClose") closeIndex = (int) k;
@@ -180,6 +182,11 @@ struct Renderer::Impl {
         lipGapMM = (rest[3 * upper + 1] - rest[3 * lower + 1]) * 1000.0f;                 // y is up
         float perUnit = (shut[3 * upper + 1] - shut[3 * lower + 1]) * 1000.0f;            // mm one unit of mouthClose opens the lips (negative)
         if (lipGapMM > 0.1f && perUnit < -1e-3f) lipDose = (lipGapMM + 0.2f) / -perUnit;
+        lipPerShape.resize(shapeCount);
+        for (size_t k = 0; k < shapeCount; k++) {
+            const float* d = (const float*) deltas.data() + k * n * 3;
+            lipPerShape[k] = (d[3 * upper + 1] - d[3 * lower + 1]) * 1000.0f;
+        }
     }
 
     // For every blendshape, one vertex that stands for where it acts: of the vertices it moves at least
@@ -462,9 +469,16 @@ void Renderer::setWeights(const float* weights, size_t count) {
     auto& rm = s.engine->getRenderableManager();
     rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
     s.lastWeights = w;
-    // The mouth interior is dark while the jaw is nearly shut and brightens as it opens.
+    // The mouth interior is dark while the lips are nearly shut and brightens as they part: by how far the
+    // inner lips are apart in this pose where that is known (so that teeth bared by a smile are lit like teeth
+    // bared by the jaw), otherwise by the jaw alone. The two agree for a jaw that opens the lips 33 mm per unit.
     float jaw = s.job.jawIndex >= 0 && (size_t) s.job.jawIndex < w.size() ? w[(size_t) s.job.jawIndex] : 0.0f;
     float shade = std::fmin(0.85f, 0.22f + 1.1f * std::fmax(jaw, 0.0f));
+    if (!s.lipPerShape.empty()) {
+        float apart = s.lipGapMM;
+        for (size_t k = 0; k < w.size(); k++) apart += w[k] * s.lipPerShape[k];
+        shade = std::fmin(0.85f, 0.22f + 0.0335f * std::fmax(apart, 0.0f));
+    }
     for (auto* mi : s.mouthInstances) mi->setParameter("shade", shade);
 }
 
