@@ -530,6 +530,92 @@ void final_cameras(const avc_template& tpl, vector<ViewState>& views, const vect
 // ---------------------------------------------------------------- free surface step
 
 // Moves the fitted skin along its normals towards the measured depth, smoothly.
+// Takes the sideways turn out of each fitted eyeball (fit.straighten_eyes): the identity basis turns the
+// eyeballs along with the face, mostly each towards the nose, and the head looks cross-eyed. Each eyeball's
+// change from the template is split into a turn and a stretch; the stretch and the place are kept, and of
+// the turn only the part that looks up or down. The template looks along -y, with +z up.
+void straighten_eyes(const avc_template& tpl, vector<double>& points) {
+    for (const vector<int>& verts : tpl.eye_vertices) {
+        if (verts.size() < 4) continue;
+        double rc[3] = {0, 0, 0}, fc[3] = {0, 0, 0};
+        for (int v : verts)
+            for (int d = 0; d < 3; ++d) {
+                rc[d] += tpl.P[3 * size_t(v) + d] / double(verts.size());
+                fc[d] += points[3 * size_t(v) + d] / double(verts.size());
+            }
+        // change = (sum b a^T) (sum a a^T)^-1, with a the template's and b the fitted offsets from the centres.
+        double aa[3][3] = {{0}}, ba[3][3] = {{0}};
+        for (int v : verts) {
+            double a[3], b[3];
+            for (int d = 0; d < 3; ++d) {
+                a[d] = tpl.P[3 * size_t(v) + d] - rc[d];
+                b[d] = points[3 * size_t(v) + d] - fc[d];
+            }
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    aa[i][j] += a[i] * a[j];
+                    ba[i][j] += b[i] * a[j];
+                }
+        }
+        double det = aa[0][0] * (aa[1][1] * aa[2][2] - aa[1][2] * aa[2][1]) - aa[0][1] * (aa[1][0] * aa[2][2] - aa[1][2] * aa[2][0]) +
+                     aa[0][2] * (aa[1][0] * aa[2][1] - aa[1][1] * aa[2][0]);
+        if (std::fabs(det) < 1e-30) continue;
+        double inv[3][3];
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) {
+                int i1 = (i + 1) % 3, i2 = (i + 2) % 3, j1 = (j + 1) % 3, j2 = (j + 2) % 3;
+                inv[j][i] = (aa[i1][j1] * aa[i2][j2] - aa[i1][j2] * aa[i2][j1]) / det;
+            }
+        double change[3][3] = {{0}};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k) change[i][j] += ba[i][k] * inv[k][j];
+        // stretch = sqrt(change^T change), from the eigenvectors of that symmetric matrix (Jacobi rotations).
+        double m[3][3] = {{0}}, e[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k) m[i][j] += change[k][i] * change[k][j];
+        for (int sweep = 0; sweep < 30; ++sweep)
+            for (int p = 0; p < 2; ++p)
+                for (int q = p + 1; q < 3; ++q) {
+                    if (std::fabs(m[p][q]) < 1e-300) continue;
+                    double theta = 0.5 * std::atan2(2 * m[p][q], m[q][q] - m[p][p]), c = std::cos(theta), s = std::sin(theta);
+                    for (int k = 0; k < 3; ++k) {       // columns p and q of m and of e
+                        double mp = m[k][p], mq = m[k][q], ep = e[k][p], eq = e[k][q];
+                        m[k][p] = c * mp - s * mq; m[k][q] = s * mp + c * mq;
+                        e[k][p] = c * ep - s * eq; e[k][q] = s * ep + c * eq;
+                    }
+                    for (int k = 0; k < 3; ++k) {       // rows p and q of m
+                        double mp = m[p][k], mq = m[q][k];
+                        m[p][k] = c * mp - s * mq; m[q][k] = s * mp + c * mq;
+                    }
+                }
+        double stretch[3][3] = {{0}}, unstretch[3][3] = {{0}};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k) {
+                    double root = std::sqrt(std::max(m[k][k], 1e-30));
+                    stretch[i][j] += e[i][k] * root * e[j][k];
+                    unstretch[i][j] += e[i][k] / root * e[j][k];
+                }
+        // turn = change stretch^-1; where it sends "straight ahead" says how far the eye looks up or down.
+        double gaze[3] = {0, 0, 0};
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 3; ++k) gaze[i] += change[i][k] * -unstretch[k][1];
+        double pitch = std::atan2(gaze[2], std::hypot(gaze[0], gaze[1])), c = std::cos(pitch), s = std::sin(pitch);
+        const double kept[3][3] = {{1, 0, 0}, {0, c, s}, {0, -s, c}};      // about x: -y towards +z
+        double place[3][3] = {{0}};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k) place[i][j] += kept[i][k] * stretch[k][j];
+        for (int v : verts) {
+            double a[3];
+            for (int d = 0; d < 3; ++d) a[d] = tpl.P[3 * size_t(v) + d] - rc[d];
+            for (int d = 0; d < 3; ++d) points[3 * size_t(v) + d] = fc[d] + place[d][0] * a[0] + place[d][1] * a[1] + place[d][2] * a[2];
+        }
+    }
+}
+
 void refine_surface(const avc_template& tpl, vector<ViewState>& views, double smoothness, vector<double>& points) {
     const double radius = 0.03, max_shift_mm = 6.0;
     const int rounds = 2;
@@ -769,6 +855,7 @@ int avc_fit(const avc_template* tpl, const avc_view* views, int view_count, cons
         vector<double> a, points;
         auto t0 = std::chrono::steady_clock::now();
         fit_identity(*tpl, states, opt, a, points);
+        straighten_eyes(*tpl, points);
         final_cameras(*tpl, states, points);
         double fit_seconds = seconds_since(t0);
         vector<double> basis_points = points;

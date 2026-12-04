@@ -316,6 +316,41 @@ def _refine_pose(v: View, X: np.ndarray, samples_pts: np.ndarray, samples_nrm: n
         v.R, v.t = dR @ v.R, dR @ v.t + step[3:]
 
 
+def straighten_eyes(tpl: Template, points: np.ndarray) -> tuple[np.ndarray, list[dict]]:
+    """Takes the sideways turn out of each fitted eyeball. Returns the points and what was done per eye.
+
+    The identity basis moves the eyeballs' vertices along with the face, and what it does to an
+    eyeball is exactly a turn and an (almost even) change of size: the people the basis was built from
+    did not all look the same way. A fitted head therefore gets eyes turned a few degrees, each
+    towards the nose more often than not, and it looks cross-eyed. Nothing in the photographs asks
+    for that turn: the fit never looks at the eyeballs.
+
+    So each eyeball's change is split into its turn and its stretch; the stretch and the place are
+    kept, and of the turn only the part that looks up or down, which the two eyes share and which
+    belongs with how far the fitted lids are open. Sideways both eyes look straight ahead.
+    The template looks along -y, with +z up.
+    """
+    out = points.copy()
+    log = []
+    for group in tpl.eyes:
+        verts = np.concatenate([tpl.subset_vertices(name) for name in group])
+        rest, fitted = tpl.points[verts], points[verts]
+        rest_c, fitted_c = rest.mean(0), fitted.mean(0)
+        a, b = rest - rest_c, fitted - fitted_c
+        change = (b.T @ a) @ np.linalg.inv(a.T @ a)                # fitted ~ change @ rest
+        u, s, vt = np.linalg.svd(change)
+        turn, stretch = u @ vt, vt.T @ np.diag(s) @ vt            # change = turn @ stretch
+        gaze = turn @ np.array([0.0, -1.0, 0.0])
+        sideways = float(np.degrees(np.arctan2(gaze[0], -gaze[1])))
+        pitch = float(np.arctan2(gaze[2], np.hypot(gaze[0], gaze[1])))
+        c, sn = np.cos(pitch), np.sin(pitch)
+        kept = np.array([[1.0, 0.0, 0.0], [0.0, c, sn], [0.0, -sn, c]])     # about x: -y towards +z
+        out[verts] = fitted_c + a @ (kept @ stretch).T
+        log.append({"part": group[0], "sideways_turn_removed_deg": round(sideways, 2), "up_turn_kept_deg": round(float(np.degrees(pitch)), 2),
+                    "stretch": [round(float(x), 4) for x in sorted(s)]})
+    return out, log
+
+
 def fit_identity(tpl: Template, binding: Binding, views: list[View], iterations: int = 8,
                  prior_weight: float = 10.0, modes: int | None = None,
                  normal_weight: float = 0.0, normal_samples: int = 1500,
@@ -439,8 +474,8 @@ def fit_identity(tpl: Template, binding: Binding, views: list[View], iterations:
                                         "offset_removed_mm": round(bias, 1)})
         a = a + np.linalg.solve(lhs, rhs)
 
-    points = tpl.points + np.einsum("m,mnd->nd", a, basis)
-    log = {"identity_modes": K, "coefficient_rms": round(float(np.sqrt((a ** 2).mean())), 3),
+    points, eye_log = straighten_eyes(tpl, tpl.points + np.einsum("m,mnd->nd", a, basis))
+    log = {"eyes": eye_log, "identity_modes": K, "coefficient_rms": round(float(np.sqrt((a ** 2).mean())), 3),
            "coefficient_max": round(float(np.abs(a).max()), 2),
            "views": solve_final_cameras(tpl, binding, views, points)}
     if use_normals:

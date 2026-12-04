@@ -467,15 +467,20 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
 
 - **Ortam kapanması (AO) kişiye özel değil.** Mac her avatar için 128 yönden pişirir;
   telefon ortalama şablonun AO'sunu kullanır.
-- **Göz küreleri oturtmayla birlikte eğiliyor (4 Aralık'ta ölçüldü, çözülmedi).** Şablonda iki gözün
-  ekseni paraleldir ve düz bakar. iPhone 13 ile çekilmiş 15 çekimin avatarlarında eksenler ortalama
-  4,4° birbirine dönük (en az 0,7°, en çok 6,7°; 14'ünde içe, birinde dışa) ve ortalama 5° aşağı
-  bakıyor: kimlik katsayıları yüzle birlikte göz kürelerinin köşelerini de taşıyor, küre bükülüyor.
-  Şaşı görünümün nedeni bu. Göz kürelerinin yeri fotoğraftaki iristen ya da göz kapaklarından
-  ölçülmüyor. Denenen çözüm (yalnızca Mac'te, tek avatarda): şablonun göz küresini bükmeden, her göz
-  kapağı noktası göz merkezine şablondaki kadar uzak kalacak biçimde yerleştirmek. Gözler düz ve
-  simetrik bakıyor; alt kapakta ince bir boşluk ve irisin üst kapağın altında fazla kalması
-  çözülmedi (`out/eyes/rigid2_before_after.jpg`).
+- **Göz kürelerinin yatay dönmesi kaldırılıyor (4 Aralık).** Şablonda iki gözün ekseni paraleldir.
+  iPhone 13 ile çekilmiş 15 çekimin avatarlarında eksenler arasında yatayda ortalama 4,1° (en çok
+  6,4°) vardı; 14'ünde gözler içe, birinde dışa dönüktü ve avatar şaşı görünüyordu. Neden: kimlik
+  katsayıları yüzle birlikte göz kürelerinin köşelerini de taşıyor ve küreye yaptığı şey tam olarak bir
+  dönme (2–8,7°) ile neredeyse eşit oranlı bir ölçek (0,97–1,02); fotoğraflar bu dönmeyi istemiyor,
+  oturtma göz kürelerine hiç bakmıyor. Düzeltme (`straighten_eyes`, Python ve C++, kimlik oturtmasının
+  sonunda): her kürenin değişimi dönme ve esnemeye ayrılır; yer ve esneme korunur, dönmenin yalnızca
+  yukarı-aşağı bölümü bırakılır. 15 çekimde yatay açı 0°'ye indi; göz kapağı noktalarının küre
+  yüzeyine uzaklığı ortalama 0,14 mm (en çok 0,5 mm) değişti, boşluk açılmadı. C++ ile Python'un
+  göz küreleri 0,006 mm içinde aynı; `tests/run.py` her örnekte kürenin yatay dönmesini 0,05° ile
+  sınırlıyor. **Yukarı-aşağı dönme bilerek bırakıldı** (ortalama 5° aşağı): iki gözde aynıdır ve
+  oturtulan kapakların açıklığıyla uyumludur; tamamı kaldırılınca iris yukarı kayıp alt kapakla
+  arasında boşluk açılıyor (denendi). Göz kürelerinin yeri hâlâ fotoğraftaki iristen ölçülmüyor.
+  Eski avatarlar yeniden üretilmedikçe eski gözleriyle kalır.
 - **Göz bantları sabit.** Gözbebeği / iris / göz akı üçgenleri şablonda bir kez belirlenir
   (Mac her avatarda açıya göre yeniden ayırıyordu).
 - **Nötr dudak kapatma** telefonda avatar yazılırken yapılmıyor (`close_neutral_lips` yalnızca Mac'te);
@@ -1411,6 +1416,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[repo]` Kontrol: klip + göz kırpma, canlı katman, ayna yönü, eklenen kareler | beklenen ağırlıktan 0,00002; eklenenle bütün arasında fark 0 | 0,000002; 0 |
 | `[repo]` Ayar dosyası: eşleme başvuruya uygun; dört tür hatalı dosya reddedilir | 0,00001; dördü de hata verir | 0,0000004; dördü de |
 | `[files]` Oturtma: C++ ile Python (`out/core_fixture`) | köşe başına 0,1 mm | 0,05 mm |
+| `[files]` Gözler: C++ kafasında her göz küresinin yatay dönmesi | 0,05° | 0,0000006° |
 | `[files]` Dudaklar: çizicinin dinlenme aralığı ölçümü ve eklediği `mouthClose`, Python'la | 0,01 mm; 0,0005 | 0,000004 mm; 0,00000004 |
 | `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
 | `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |

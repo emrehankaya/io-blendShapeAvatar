@@ -277,6 +277,8 @@ def fit(report: Report):
     need(ROOT / "core/build/fit_cli")
     need(ROOT / "assets/core/template_ict.pack")
     fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/expected.pack") if (p.parent / "input.pack").exists())
+    from avatarproto.templates import get_template
+    template = get_template("ict")
     if not fixtures:
         raise Skip("no fixture in out/core_fixture (make one with tools/export_core.py fixture <capture> <folder>)")
     import contextlib
@@ -285,6 +287,16 @@ def fit(report: Report):
         with contextlib.redirect_stdout(io.StringIO()):
             worst = compare_core.compare(fixture)
         report.at_most(f"{fixture.name}: vertices differ by at most", worst, 0.1, " mm")
+        # The C++ head's eyes look straight ahead sideways (the identity basis would turn them towards the nose).
+        head = read_pack(fixture / "core_depth.pack")["points"].astype(np.float64)
+        turns = []
+        for group in template.eyes:
+            verts = np.concatenate([template.subset_vertices(name) for name in group])
+            a, b = template.points[verts] - template.points[verts].mean(0), head[verts] - head[verts].mean(0)
+            u, _, vt = np.linalg.svd((b.T @ a) @ np.linalg.inv(a.T @ a))
+            gaze = (u @ vt) @ np.array([0.0, -1.0, 0.0])
+            turns.append(abs(float(np.degrees(np.arctan2(gaze[0], -gaze[1])))))
+        report.at_most(f"{fixture.name}: an eyeball's sideways turn is at most", max(turns), 0.05, " deg")
 
 
 @check("files", "texture: the C++ baking against the Python reference on the fixtures in out/core_fixture")
