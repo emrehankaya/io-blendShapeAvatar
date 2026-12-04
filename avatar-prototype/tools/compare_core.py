@@ -22,8 +22,8 @@ def angle(A, B):
     return float(np.degrees(np.arccos(np.clip((np.trace(A.T @ B) - 1) / 2, -1, 1))))
 
 
-def main():
-    fixture = Path(sys.argv[1])
+def compare(fixture: Path) -> float:
+    """Largest distance, in mm, between a vertex from the C++ core and the same vertex from Python."""
     fixture = fixture if fixture.is_absolute() else ROOT / fixture
     cli, tpl = ROOT / "core/build/fit_cli", ROOT / "assets/core/template_ict.pack"
     exp = read_pack(fixture / "expected.pack")
@@ -32,7 +32,7 @@ def main():
         out = fixture / f"core_{mode}.pack"
         run = subprocess.run([str(cli), str(tpl), str(fixture / "input.pack"), str(out), mode, "3"], capture_output=True, text=True)
         if run.returncode != 0:
-            sys.exit(f"fit_cli failed: {run.stderr}")
+            raise RuntimeError(f"fit_cli failed: {run.stderr}")
         got = read_pack(out)
         d = np.linalg.norm(got["points_basis"] - exp[f"{mode}_points"], axis=1) * 1000
         dc = np.abs(got["coefficients"] - exp[f"{mode}_coefficients"])
@@ -50,7 +50,16 @@ def main():
             print(f"  free surface   vertices differ by mean {d.mean():.4f} mm, max {d.max():.4f} mm "
                   f"(the step itself moves them by up to {moved.max():.2f} mm)")
             worst = max(worst, d.max())
+    return float(worst)
+
+
+def main():
+    try:
+        worst = compare(Path(sys.argv[1]))
+    except RuntimeError as problem:
+        sys.exit(str(problem))
     print("OK: within 0.1 mm of the reference" if worst < 0.1 else f"DIFFERS: up to {worst:.3f} mm from the reference")
+    sys.exit(0 if worst < 0.1 else 1)
 
 
 if __name__ == "__main__":

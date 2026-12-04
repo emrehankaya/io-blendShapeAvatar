@@ -1,0 +1,519 @@
+"""Every check of the shared code in one command. Exits with 0 when nothing failed.
+
+    .venv/bin/python tests/run.py                      # what this Mac can check
+    .venv/bin/python tests/run.py --iphone <UDID>      # also what a connected, unlocked iPhone can
+    .venv/bin/python tests/run.py --only stream        # only the checks whose name contains "stream" (and the build)
+    .venv/bin/python tests/run.py --list
+
+Three kinds of checks:
+  [repo]    need nothing but this repository: the C++ code is built and compared with a second
+            implementation in NumPy (tests/reference.py) on a made-up model and made-up clips.
+  [files]   need files that are not in the repository (the template, the real lip-sync model, the
+            bundled clips, fixtures in out/). Where one is missing the check is skipped and says why.
+  [iphone]  run the app on a phone and check what it produces, here.
+
+Each line gives what was measured and the limit it was held to. Files the checks make go to out/tests/.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import reference  # noqa: E402
+from avatarproto.pack import read_pack, write_pack  # noqa: E402
+
+WORK = ROOT / "out/tests"
+SPEECH_CLI = ROOT / "core/build/speech_cli"
+RESOURCES = ROOT / "ios-capture/Resources"
+BUNDLE = "com.emrehan.TrueDepthCapture"
+
+
+class Skip(Exception):
+    pass
+
+
+class Failure(Exception):
+    pass
+
+
+CHECKS: list[tuple[str, str, object]] = []
+
+
+def check(kind: str, name: str):
+    def register(function):
+        CHECKS.append((kind, name, function))
+        return function
+    return register
+
+
+class Report:
+    """What one check measured: each line a number and the limit it was held to."""
+
+    def __init__(self):
+        self.lines: list[tuple[bool, str]] = []
+
+    def at_most(self, what: str, value: float, limit: float, unit: str = ""):
+        self.lines.append((bool(value <= limit), f"{what} {value:.3g}{unit} (limit {limit:g}{unit})"))
+
+    def at_least(self, what: str, value: float, limit: float, unit: str = ""):
+        self.lines.append((bool(value >= limit), f"{what} {value:.3g}{unit} (at least {limit:g}{unit})"))
+
+    def equal(self, what: str, value, wanted):
+        self.lines.append((value == wanted, f"{what} {value}" + ("" if value == wanted else f" (wanted {wanted})")))
+
+    def true(self, what: str, ok: bool):
+        self.lines.append((bool(ok), what))
+
+    def note(self, what: str):
+        self.lines.append((True, what))
+
+
+def need(path: Path) -> Path:
+    if not path.exists():
+        raise Skip(f"{path.relative_to(ROOT) if path.is_relative_to(ROOT) else path} is missing")
+    return path
+
+
+def run(command: list, **options) -> subprocess.CompletedProcess:
+    return subprocess.run([str(c) for c in command], capture_output=True, text=True, **options)
+
+
+# --------------------------------------------------------------------------------------- [repo]
+
+@check("repo", "build: the shared C++ code compiles without warnings")
+def build(report: Report):
+    done = run(["sh", ROOT / "core/build.sh"])
+    if done.returncode != 0:
+        raise Failure(f"core/build.sh failed:\n{done.stderr[-2000:]}")
+    warnings = [line for line in (done.stdout + done.stderr).splitlines() if "warning:" in line]
+    report.equal("compiler warnings:", len(warnings), 0)
+    for line in warnings[:5]:
+        report.note("  " + line.strip())
+
+
+def made_up(rate: int, kind: str = "pcm16", channels: int = 1, closures=((0.52, 0.56), (1.48, 1.55), (2.9, 2.96)), config: str = reference.CONFIG,
+            seconds: float = 3.0):
+    """Writes the made-up model, a made-up clip and what goes with them; returns their paths and the clip as a reader gets it."""
+    folder = WORK / "speech"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = reference.make_model()
+    write_pack(folder / "model.pack", reference.model_pack(model))
+    (folder / "names.txt").write_text("\n".join(reference.AVATAR_NAMES) + "\n")
+    (folder / "rig.txt").write_text(f"{reference.RIG[0]} {reference.RIG[1]}\n")
+    stem = f"clip_{rate}_{kind}_{channels}_{seconds:g}s"
+    (folder / f"{stem}.config.txt").write_text(config)
+    samples = reference.write_wav(folder / f"{stem}.wav", reference.make_clip(rate, seconds), rate, kind, channels)
+    reference.write_closures(folder / f"{stem}.closures.json", list(closures))
+    return folder, stem, model, samples
+
+
+def speech_cli(folder: Path, stem: str, closures: bool = True, config: Path | None = None) -> tuple[subprocess.CompletedProcess, Path]:
+    need(SPEECH_CLI)
+    out = folder / f"{stem}.out.pack"
+    out.unlink(missing_ok=True)
+    done = run([SPEECH_CLI, folder / "model.pack", folder / f"{stem}.wav", folder / "names.txt", out,
+                folder / f"{stem}.closures.json" if closures else "-", folder / "rig.txt", config or folder / f"{stem}.config.txt"])
+    return done, out
+
+
+def against_reference(report: Report, rate: int, closures):
+    folder, stem, model, samples = made_up(rate, closures=closures)
+    done, out = speech_cli(folder, stem, closures=bool(closures))
+    if done.returncode != 0:
+        raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+    got = read_pack(out)
+    want = reference.speech(model, samples, rate, closures=list(closures))
+    report.equal("frames:", len(got["avatar_frames"]), len(want["avatar_frames"]))
+    report.equal("mel frames:", got["mel"].shape[1], want["mel"].shape[1])
+    if got["mel"].shape == want["mel"].shape:
+        report.at_most("mel spectrogram differs by at most", float(np.abs(got["mel"] - want["mel"]).max()), 5e-4)
+    if got["model_scores"].shape == want["model_scores"].shape:
+        report.at_most("the network's outputs by", float(np.abs(got["model_scores"] - want["model_scores"]).max()), 1e-5)
+        report.at_most("the avatar's weights by", float(np.abs(got["avatar_frames"] - want["avatar_frames"]).max()), 1e-5)
+        moving = float(np.ptp(want["avatar_frames"], axis=0).max())
+        report.at_least("the weights themselves move over a range of", moving, 0.2)
+        if closures:        # the closures must matter in this clip, or the check would not notice them going wrong
+            plain = reference.speech(model, samples, rate)
+            report.at_least("the closures change the weights by", float(np.abs(plain["avatar_frames"] - want["avatar_frames"]).max()), 0.05)
+
+
+@check("repo", "speech: C++ against the NumPy reference, 16 kHz clip with M/B/P closures")
+def speech_16k(report: Report):
+    against_reference(report, 16000, ((0.52, 0.56), (1.48, 1.55), (2.9, 2.96)))
+
+
+@check("repo", "speech: C++ against the NumPy reference, 16 kHz clip without closures")
+def speech_16k_plain(report: Report):
+    against_reference(report, 16000, ())
+
+
+@check("repo", "speech: C++ against the NumPy reference, 48 kHz clip (conversion to 16 kHz)")
+def speech_48k(report: Report):
+    against_reference(report, 48000, ((0.52, 0.56), (1.48, 1.55)))
+
+
+@check("repo", "speech: C++ against the NumPy reference, 22.05 kHz clip (conversion to 16 kHz)")
+def speech_22k(report: Report):
+    against_reference(report, 22050, ((0.52, 0.56), (1.48, 1.55)))
+
+
+@check("repo", "stream: a clip handed over in pieces gives exactly the frames of the whole clip")
+def stream_equals_whole(report: Report):
+    # Clips long enough (8.5 s) for the stream to drop sound and mel frames it no longer needs, and of
+    # eight lengths a mel frame apart: where the clip ends relative to the video frames decides which
+    # mel frames the last window needs, and a stream that dropped them too early shows only for some.
+    cases = [(16000, 8.5 + k * 0.0125) for k in range(8)] + [(22050, 8.5), (22050, 8.5375), (48000, 8.5), (48000, 8.5375)]
+    differing, late, verdicts, cut, frames = [], 0, [], 0, 0
+    for rate, seconds in cases:
+        folder, stem, _, _ = made_up(rate, seconds=seconds, closures=((0.52, 0.56), (4.1, 4.16), (8.3, 8.4)))
+        done, out = speech_cli(folder, stem)
+        ways = re.findall(r"stream (in [a-z ]+): (\d+) frames \(take: (\d+)\), largest difference from the take ([0-9.e+-]+)", done.stdout)
+        cut += len(ways)
+        late += sum(int(n) for n in re.findall(r"(\d+) of them left a frame waiting longer", done.stdout))
+        verdicts.append(done.returncode)
+        wrong = [f"{rate} Hz, {seconds:g} s, {way}: {made} frames against {whole}, difference {worst}" for way, made, whole, worst in ways
+                 if made != whole or float(worst) != 0]
+        if done.returncode == 0:
+            pack = read_pack(out)
+            frames += len(pack["avatar_frames"])
+            if not np.array_equal(pack["stream_frames"], pack["avatar_frames"]):
+                wrong.append(f"{rate} Hz, {seconds:g} s: the streamed frames in the pack are not the take's")
+        elif not wrong:
+            wrong.append(f"{rate} Hz, {seconds:g} s: speech_cli exited with {done.returncode}: {done.stderr.strip()[-120:]}")
+        differing += wrong
+    report.equal(f"clips ({len(cases)}) times ways of cutting them (3):", cut, 3 * len(cases))
+    report.equal(f"cases in which the stream's frames differ from the whole clip's ({frames} frames):", len(differing), 0)
+    for line in differing[:6]:
+        report.note("  " + line)
+    report.equal("pieces that left a frame waiting longer than the stated look-ahead:", late, 0)
+    report.equal("speech_cli's own verdicts (exit codes other than 0):", sum(1 for v in verdicts if v != 0), 0)
+
+
+@check("repo", "wav: every kind of WAV file is read as the samples that were written")
+def wav_kinds(report: Report):
+    for kind, channels in (("pcm8", 1), ("pcm16", 1), ("pcm24", 1), ("pcm32", 1), ("float32", 1), ("pcm16", 2), ("float32", 2)):
+        folder, stem, _, samples = made_up(16000, kind, channels)
+        done, out = speech_cli(folder, stem)
+        if done.returncode != 0:
+            report.true(f"{kind}, {channels} channel(s): speech_cli failed: {done.stderr.strip()[-200:]}", False)
+            continue
+        pack = read_pack(out)
+        same_length = len(pack["wav_samples"]) == len(samples)
+        report.equal(f"{kind}, {channels} channel(s): samples:", len(pack["wav_samples"]), len(samples))
+        if same_length:
+            report.equal(f"{kind}, {channels} channel(s): largest difference:", float(np.abs(pack["wav_samples"] - samples).max()), 0.0)
+        report.equal(f"{kind}, {channels} channel(s): rate:", float(pack["wav_rate"][0]), 16000.0)
+
+
+@check("repo", "controller: clip layer, blinks, live layer and appended frames")
+def controller(report: Report):
+    import compare_speech
+    folder, stem, _, _ = made_up(16000)
+    done, out = speech_cli(folder, stem)
+    if done.returncode != 0:
+        raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+    pack = read_pack(out)
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        worst = compare_speech.check_controller(pack, reference.AVATAR_NAMES)
+        live = compare_speech.check_live(pack, reference.AVATAR_NAMES)
+    # The pack keeps times and weights in single precision, hence not exactly zero.
+    report.at_most("clip + blinks: largest difference from the expected weights", worst, 2e-5)
+    report.at_most("live layer: counts before it is fed", live["activity_before"], 0.0)
+    report.at_least("live layer: counts while it is fed", live["activity_while_fed"], 0.99)
+    report.at_most("live layer: counts a second after it stops", live["activity_after"], 0.0)
+    report.at_most("live layer: the jaw trails the tracker by", live["jaw_lag"], 0.25)
+    report.at_least("mirror: the person's left wink on the avatar's right eye", live["wink_on_right_eye"], 0.95)
+    report.at_most("mirror: and on its left eye", live["wink_on_left_eye"], 0.05)
+    report.at_least("mirror: the person's right smile on the avatar's left", live["smile_on_left"], 0.35)
+    report.at_most("shapes the tracker did not give", live["other_shapes"], 1e-6)
+    report.at_least("timed blinks while the tracker is silent", live["blinks_before"], 0.9)
+    appended = re.search(r"controller with appended frames: largest difference from the whole clip ([0-9.e+-]+)", done.stdout)
+    report.equal("frames appended a few at a time, difference from the whole clip:", float(appended.group(1)) if appended else -1.0, 0.0)
+
+
+@check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")
+def config_rules(report: Report):
+    changed = "fps 25\njaw_opening_mm 6\nclamp 1\nsmooth_ms 0\nmap _neutral -\nmap cheekPuff noseSneerLeft 0.7\nmap mouthSmileLeft mouthSmileRight\nmap mouthSmileRight mouthSmileLeft 0.5\n"
+    folder, stem, model, samples = made_up(16000, config=changed, closures=())
+    done, out = speech_cli(folder, stem, closures=False)
+    if done.returncode != 0:
+        raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+    got = read_pack(out)
+    want = reference.speech(model, samples, 16000, config=changed)
+    report.equal("frames at 25 per second:", len(got["avatar_frames"]), len(want["avatar_frames"]))
+    if got["avatar_frames"].shape == want["avatar_frames"].shape:
+        report.at_most("weights differ from the reference by", float(np.abs(got["avatar_frames"] - want["avatar_frames"]).max()), 1e-5)
+    for label, text in (("a shape the avatar does not have", "map jawOpen noSuchShape\n"), ("an output the model does not have", "map noSuchOutput jawOpen\n"),
+                        ("a setting that does not exist", "loudness 3\n"), ("a line that cannot be read", "fps\n")):
+        bad = folder / "bad.config.txt"
+        bad.write_text(text)
+        done, _ = speech_cli(folder, stem, closures=False, config=bad)
+        report.true(f"{label}: refused" + ("" if done.returncode else " (it was accepted)") + (f" with \"{done.stderr.strip()[:70]}\"" if done.returncode else ""),
+                    done.returncode != 0 and "error" in done.stderr)
+
+
+# -------------------------------------------------------------------------------------- [files]
+
+@check("files", "fit: the C++ core against the Python reference on the fixtures in out/core_fixture")
+def fit(report: Report):
+    import compare_core
+    need(ROOT / "core/build/fit_cli")
+    need(ROOT / "assets/core/template_ict.pack")
+    fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/expected.pack") if (p.parent / "input.pack").exists())
+    if not fixtures:
+        raise Skip("no fixture in out/core_fixture (make one with tools/export_core.py fixture <capture> <folder>)")
+    import contextlib
+    import io
+    for fixture in fixtures:
+        with contextlib.redirect_stdout(io.StringIO()):
+            worst = compare_core.compare(fixture)
+        report.at_most(f"{fixture.name}: vertices differ by at most", worst, 0.1, " mm")
+
+
+@check("files", "texture: the C++ baking against the Python reference on the fixtures in out/core_fixture")
+def texture(report: Report):
+    import compare_texture
+    need(ROOT / "core/build/texture_cli")
+    need(ROOT / "assets/core/template_ict.pack")
+    fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/texture_expected.pack") if (p.parent / "texture_input.pack").exists())
+    if not fixtures:
+        raise Skip("no texture fixture in out/core_fixture (make one with tools/export_core.py texture <capture> <folder>)")
+    import contextlib
+    import io
+    for fixture in fixtures:
+        with contextlib.redirect_stdout(io.StringIO()):
+            mean = compare_texture.run(fixture)
+        report.at_most(f"{fixture.name}: photo part differs on average by", mean, 0.05, " of 255")
+
+
+def real_speech(clip: str) -> tuple[subprocess.CompletedProcess, Path]:
+    need(SPEECH_CLI)
+    model = need(ROOT / "assets/core/speech_model.pack")
+    wav = need(RESOURCES / f"{clip}.wav")
+    names, rig = need(RESOURCES / "blendshapes.txt"), need(RESOURCES / "rig.txt")
+    closures = RESOURCES / f"{clip}.closures.json"
+    out = WORK / "speech" / f"real_{clip}.pack"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = run([SPEECH_CLI, model, wav, names, out, closures if closures.exists() else "-", rig, ROOT / "config/speech_model.txt"])
+    return done, out
+
+
+@check("files", "real model: every bundled clip as a stream gives exactly the frames of the whole clip")
+def real_stream(report: Report):
+    need(RESOURCES)
+    clips = sorted(p.stem for p in RESOURCES.glob("*.wav"))
+    if not clips:
+        raise Skip("no clips in ios-capture/Resources")
+    bad = []
+    frames = 0
+    for clip in clips:
+        done, out = real_speech(clip)
+        if done.returncode != 0:
+            bad.append(f"{clip}: {(done.stderr.strip() or done.stdout.strip())[-160:]}")
+        else:
+            frames += len(read_pack(out)["avatar_frames"])
+    report.equal(f"clips whose stream differs, of {len(clips)} ({frames} frames):", len(bad), 0)
+    for line in bad[:4]:
+        report.note("  " + line)
+
+
+@check("files", "real model: C++ against what the iPhone's Core ML path gave for the same clip")
+def real_against_coreml(report: Report):
+    import compare_speech
+    recorded = need(ROOT / "out/device/speech_01.json")
+    done, out = real_speech("01_Chirp3-HD-Leda")
+    if done.returncode != 0:
+        raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+    pack, ref = read_pack(out), json.loads(recorded.read_text())
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        # The Core ML path drops the clip's last incomplete block of sound, so the last frames are left out.
+        mean, worst = compare_speech.report("model_scores", pack["model_scores"], np.array(ref["model_scores"], np.float32), 8)
+        control = compare_speech.check_controller(pack)
+    report.at_most("the network's outputs differ on average by", mean, 3e-4)
+    report.at_most("and at most by", worst, 0.01)
+    report.at_most("controller with the real take: largest difference from the expected weights", control, 2e-5)
+
+
+# ------------------------------------------------------------------------------------- [iphone]
+
+def on_phone(udid: str, arguments: list[str], wanted: str, seconds: int = 180) -> list[str]:
+    """Launches the app with the arguments, waits for it to exit, returns its lines that contain `wanted`."""
+    done = run(["xcrun", "devicectl", "device", "process", "launch", "--console", "--terminate-existing", "--device", udid, BUNDLE, "--", *arguments], timeout=seconds)
+    lines = [line.strip() for line in (done.stdout + done.stderr).splitlines() if wanted in line]
+    if not lines:
+        raise Failure(f"the app printed nothing for {' '.join(arguments)} (is the phone unlocked and the app installed?): {(done.stderr or done.stdout).strip()[-300:]}")
+    return lines
+
+
+def from_phone(udid: str, source: str, target: Path):
+    shutil.rmtree(target, ignore_errors=True)
+    done = run(["xcrun", "devicectl", "device", "copy", "from", "--device", udid, "--domain-type", "appDataContainer", "--domain-identifier", BUNDLE,
+                "--source", source, "--destination", target], timeout=180)
+    if done.returncode != 0 or not target.exists():
+        raise Failure(f"could not copy {source} from the phone: {(done.stderr or done.stdout).strip()[-300:]}")
+
+
+@check("iphone", "stream on the phone: pieces give exactly the frames of the whole clip")
+def phone_stream(report: Report, udid: str):
+    for clip in ("01_Chirp3-HD-Leda", "05_Neural2-G"):
+        lines = on_phone(udid, ["-stream", clip], "STREAM")
+        found = [re.search(r"(\d+) frames \(whole clip: (\d+)\), largest difference ([0-9.e+-]+).*?([0-9.]+) ms each on average", line) for line in lines]
+        found = [m for m in found if m]
+        report.at_least(f"{clip}: runs reported:", len(found), 2)
+        for m in found[-1:]:
+            report.equal(f"{clip}: frames (stream, whole):", (int(m.group(1)), int(m.group(2))), (int(m.group(2)), int(m.group(2))))
+            report.equal(f"{clip}: largest difference:", float(m.group(3)), 0.0)
+            report.at_most(f"{clip}: a tenth of a second of sound takes", float(m.group(4)), 20, " ms")
+
+
+@check("iphone", "speech on the phone: the same weights as this Mac for the same clip")
+def phone_speech(report: Report, udid: str):
+    clip = "01_Chirp3-HD-Leda"
+    on_phone(udid, ["-speech", clip], "SPEECH")
+    folder = WORK / "iphone_speech"
+    from_phone(udid, f"Documents/speech_{clip}.json", folder)
+    recorded = next(iter(folder.rglob("*.json")), None) if folder.is_dir() else folder
+    if recorded is None:
+        raise Failure("the phone's speech file did not arrive")
+    phone = json.loads(Path(recorded).read_text())
+    done, out = real_speech(clip)
+    if done.returncode != 0:
+        raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+    mac = read_pack(out)
+    frames = np.array(phone["avatar_frames"], np.float32)
+    report.equal("frames (phone, Mac):", (len(frames), len(mac["avatar_frames"])), (len(mac["avatar_frames"]), len(mac["avatar_frames"])))
+    if frames.shape == mac["avatar_frames"].shape:
+        report.at_most("largest difference in the avatar's weights", float(np.abs(frames - mac["avatar_frames"]).max()), 1e-6)
+
+
+@check("iphone", "video on the phone: the file holds the frames that were drawn, evenly timed, with the clip's sound")
+def phone_video(report: Report, udid: str):
+    for tool in ("ffmpeg", "ffprobe"):
+        if not shutil.which(tool):
+            raise Skip(f"{tool} is not installed on this Mac")
+    from PIL import Image
+    clip = "01_Chirp3-HD-Leda"
+    lines = on_phone(udid, ["-export", "latest", clip, "dikey"], "EXPORT", seconds=300)
+    if any("EXPORT error" in line for line in lines):
+        raise Failure(lines[0])
+    told = re.search(r"(\d+)x(\d+): (\d+) frames \(([0-9.]+) s of video\) in ([0-9.]+) s", " ".join(lines))
+    name = re.search(r"EXPORT file \S*/(\S+\.mp4)", " ".join(lines))
+    if not told or not name:
+        raise Failure(f"could not read the app's report: {lines}")
+    width, height, frames, length, took = int(told.group(1)), int(told.group(2)), int(told.group(3)), float(told.group(4)), float(told.group(5))
+    folder = WORK / "iphone_video"
+    from_phone(udid, "Documents/Videolar", folder / "videos")
+    from_phone(udid, "tmp/video_check", folder / "drawn")
+    video = next(iter((folder / "videos").rglob(name.group(1))), None)
+    if video is None:
+        raise Failure(f"{name.group(1)} did not arrive from the phone")
+    report.note(f"{width}x{height}, {frames} frames ({length:.2f} s) made in {took:.2f} s")
+
+    probe = json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", video]).stdout)
+    picture = next(s for s in probe["streams"] if s["codec_type"] == "video")
+    sound = next((s for s in probe["streams"] if s["codec_type"] == "audio"), None)
+    report.equal("picture:", (picture["codec_name"], picture["width"], picture["height"], int(picture["nb_frames"])), ("h264", width, height, frames))
+    report.true("sound: an AAC track is there", sound is not None and sound["codec_name"] == "aac")
+    stamps = sorted(float(t) for t in run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time", "-of", "csv=p=0", video]).stdout.split())
+    steps = np.diff(stamps)
+    report.at_most("frame times: largest departure from 1/30 s", float(np.abs(steps - 1 / 30).max()), 1e-4, " s")
+
+    drawn = sorted((folder / "drawn").rglob("frame_*.png"), key=lambda p: int(p.stem.split("_")[1]))
+    report.at_least("drawn frames kept for comparison:", len(drawn), 3)
+    pictures = {}
+    for path in drawn:
+        n = int(path.stem.split("_")[1])
+        out = folder / f"video_{n}.png"
+        run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf",
+             f"select=eq(n\\,{n}),scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int+bicubic", "-vframes", "1", out])
+        pictures[n] = (np.asarray(Image.open(path).convert("RGB"), np.float32), np.asarray(Image.open(out).convert("RGB"), np.float32))
+    for n, (was_drawn, in_file) in pictures.items():
+        report.at_most(f"frame {n}: differs from what was drawn on average by", float(np.abs(was_drawn - in_file).mean()), 3.0, " of 255")
+        report.at_most(f"frame {n}: colour shift", abs(float((in_file - was_drawn).mean())), 1.0, " of 255")
+    numbers = sorted(pictures)
+    if len(numbers) >= 2:           # a frame in the file must be its own moment's, not another's
+        middle = numbers[len(numbers) // 2]
+        own = float(np.abs(pictures[middle][0] - pictures[middle][1]).mean())
+        other = min(float(np.abs(pictures[n][0] - pictures[middle][1]).mean()) for n in numbers if n != middle)
+        report.at_least(f"frame {middle}: closer to its own drawing than to another moment's by a factor of", other / max(own, 1e-6), 3)
+
+    def mono(path: Path) -> np.ndarray:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "44100", "-f", "f32le", "-"], capture_output=True).stdout
+        return np.frombuffer(raw, np.float32)
+
+    in_file, original = mono(video), mono(need(RESOURCES / f"{clip}.wav"))
+    part = slice(44100, min(len(in_file), len(original)) - 44100)
+    shifts = range(-2000, 2001, 4)
+    best = max(shifts, key=lambda k: float(np.dot(in_file[part], original[part.start + k:part.stop + k])))
+    report.at_most("sound: shift against the clip", abs(best) / 44.1, 5, " ms")
+    report.at_least("sound: likeness to the clip", float(np.corrcoef(in_file[part], original[part.start + best:part.stop + best])[0, 1]), 0.99)
+
+
+# ---------------------------------------------------------------------------------------- main
+
+def main():
+    parser = argparse.ArgumentParser(description="Runs the checks of the shared code; exits with 0 when nothing failed.")
+    parser.add_argument("--iphone", metavar="UDID", help="also run the checks that need this iPhone (connected and unlocked, app installed)")
+    parser.add_argument("--only", metavar="TEXT", help="only the checks whose name contains this (the build always runs)")
+    parser.add_argument("--list", action="store_true", help="list the checks and exit")
+    parser.add_argument("--require-files", action="store_true", help="count a check skipped for a missing file as failed")
+    args = parser.parse_args()
+    if args.list:
+        for kind, name, _ in CHECKS:
+            print(f"[{kind}] {name}")
+        return
+    WORK.mkdir(parents=True, exist_ok=True)
+    counts = {"passed": 0, "failed": 0, "skipped": 0}
+    failed_names = []
+    began = time.time()
+    for kind, name, function in CHECKS:
+        # The build always runs: every other check uses the programs it makes, and must not use stale ones.
+        if args.only and args.only.lower() not in name.lower() and function is not build:
+            continue
+        if kind == "iphone" and not args.iphone:
+            continue
+        report = Report()
+        clock = time.time()
+        try:
+            function(report, args.iphone) if kind == "iphone" else function(report)
+            verdict = "PASS" if all(ok for ok, _ in report.lines) else "FAIL"
+        except Skip as reason:
+            verdict = "FAIL" if args.require_files else "SKIP"
+            report.lines.append((not args.require_files, str(reason)))
+        except Failure as problem:
+            verdict = "FAIL"
+            report.lines.append((False, str(problem)))
+        except Exception as problem:  # a check that breaks is a failed check, not a crashed run
+            verdict = "FAIL"
+            report.lines.append((False, f"{type(problem).__name__}: {problem}"))
+        counts[{"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[verdict]] += 1
+        if verdict == "FAIL":
+            failed_names.append(name)
+        print(f"{verdict}  [{kind}] {name}  ({time.time() - clock:.1f} s)")
+        for ok, line in report.lines:
+            print(f"      {'  ' if ok else '✗ '}{line}")
+    print(f"\n{counts['passed']} passed, {counts['failed']} failed, {counts['skipped']} skipped in {time.time() - began:.0f} s")
+    for name in failed_names:
+        print(f"  failed: {name}")
+    sys.exit(1 if counts["failed"] else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,12 @@
 // out.pack: model_scores [frames, model width], avatar_frames [frames, avatar width], mel [80, mel
 // frames], and what the layered controller (avatar_core_control.h) gives with this take as its
 // speech layer and blinks on top: control_times [n], control_clip_times [n], control_weights
-// [n, avatar width]. Compare with tools/compare_speech.py.
+// [n, avatar width]; the same clip handed over as a stream (stream_frames); the WAV as it was read
+// (wav_samples, wav_rate). Compare with tools/compare_speech.py; tests/run.py runs it on its own clips.
+//
+// The program checks itself as it goes: the streamed clip must give the take's frames exactly, no
+// frame may wait longer than the stream's stated look-ahead, and a controller fed a few frames at a
+// time must agree with one given the whole clip. If any of that fails it says so and exits with 3.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -42,6 +47,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    int failures = 0;
     avc_speech_take take = {};
     if (avc_speech_from_wav(model, argv[2], given(5) ? argv[5] : nullptr, argv[3], &options, &take, error, sizeof(error)) != 0) {
         std::fprintf(stderr, "error: %s\n", error);
@@ -166,6 +172,11 @@ int main(int argc, char** argv) {
                         ways[way], total, take.frame_count, worst, lookahead);
             if (!whole) std::printf("; %d pieces, %d of them left a frame waiting longer than the look-ahead (longest wait %.4f s), slowest piece %.2f ms", pieces, late, worst_wait, worst_push * 1000);
             std::printf("\n");
+            if (total != take.frame_count || worst > 0 || late > 0) {
+                std::fprintf(stderr, "SELF-CHECK FAILED: the stream %s does not give the take (frames %d vs %d, difference %.3g, late pieces %d)\n",
+                             ways[way], total, take.frame_count, worst, late);
+                ++failures;
+            }
             if (way == 0) streamed = got;
             avc_speech_stream_free(stream);
         }
@@ -189,6 +200,13 @@ int main(int argc, char** argv) {
             for (size_t k = 0; k < names.size(); ++k) worst = std::max(worst, double(std::fabs(one[k] - other[k])));
         }
         std::printf("controller with appended frames: largest difference from the whole clip %.3g\n", worst);
+        if (worst > 0) {
+            std::fprintf(stderr, "SELF-CHECK FAILED: a controller given frames a few at a time differs from one given the whole clip (%.3g)\n", worst);
+            ++failures;
+        }
+        float rate_value = float(rate);
+        out["wav_samples"] = avc::make_f32({uint32_t(count)}, samples);
+        out["wav_rate"] = avc::make_f32({1}, &rate_value);
         avc_controller_free(whole_clip);
         avc_controller_free(grown);
         avc_wav_free(samples);
@@ -199,5 +217,5 @@ int main(int argc, char** argv) {
                 take.closure_count, take.seconds_mel * 1000, take.seconds_model * 1000);
     avc_speech_take_free(&take);
     avc_speech_model_free(model);
-    return 0;
+    return failures ? 3 : 0;
 }

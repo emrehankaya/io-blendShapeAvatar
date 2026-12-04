@@ -64,6 +64,7 @@ kişiyle sınırlı. Ayrıntılar ve sınırlar: [ADR-001](docs/adr/0001-gercek-
 | `avatar-prototype/ios-capture/` | iPhone uygulaması (SwiftUI, ARKit, MediaPipe, Core ML) |
 | `avatar-prototype/android-app/` | Android uygulaması (Kotlin, Camera2, MediaPipe, ONNX Runtime) |
 | `avatar-prototype/tools/` | Değerlendirme, karşılaştırma ve dışa aktarma araçları |
+| `avatar-prototype/tests/` | Otomatik sınamalar: tek komut, ortak kodu bağımsız bir NumPy uygulamasıyla ve telefonla karşılaştırır |
 | `avatar-prototype/config/` | Dudak modelinin ayar dosyası (çıktı → avatar şekli eşlemesi) |
 | [`docs/adr/`](docs/adr/) | Karar kayıtları; ADR-001: gerçek kişiden avatar üretim yöntemi (yönetici onayı bekliyor) |
 | [`reports/`](reports/), `research_notes/` | Yöntem seçimine temel olan araştırma |
@@ -81,6 +82,9 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 
 # Ortak C++ kodu ve Mac'teki sınama programları
 ./core/build.sh
+
+# Otomatik sınamalar (derler, denetler; hepsi geçerse çıkış kodu 0)
+.venv/bin/python tests/run.py
 
 # iPhone uygulaması (Xcode, xcodegen, CocoaPods)
 cd ios-capture && xcodegen generate && LANG=en_US.UTF-8 pod install && open TrueDepthCapture.xcworkspace

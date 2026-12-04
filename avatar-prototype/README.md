@@ -1282,6 +1282,79 @@ olarak gönderilir; telefonda ek model çalışmaz.
 - **Doğrulanmayan:** Ölçüm, katmanın verilen anlarda dudakları kapattığını gösterir;
   bu anların sesteki gerçek M/B/P ile ne kadar örtüştüğü dinlenerek kontrol edilmedi.
 
+## Otomatik sınamalar (`tests/`, 4 Aralık 2026)
+
+Ortak kodun bütün denetimleri tek komutla çalışır; hiçbiri kalmazsa çıkış kodu 0'dır:
+
+```bash
+.venv/bin/python tests/run.py                    # bu Mac'in denetleyebildikleri (boş bir Mac'te yaklaşık yarım dakika)
+.venv/bin/python tests/run.py --iphone <UDID>    # ayrıca bağlı ve kilidi açık bir iPhone'un denetleyebildikleri
+.venv/bin/python tests/run.py --only stream      # adında "stream" geçenler (derleme her zaman çalışır)
+.venv/bin/python tests/run.py --list
+```
+
+Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür denetim var:
+
+| Tür | Ne gerekir | Neyi denetler |
+|---|---|---|
+| `[repo]` | Yalnızca bu depo (Python ortamı ve derleyici) | Ortak C++ kodu derlenir ve **ikinci, bağımsız bir uygulamayla** karşılaştırılır: `tests/reference.py` ses yolunun tamamını NumPy'da yeniden yazar (16 kHz'e çevirme, mel, ağ, eşleme, çene kazancı, sınırlama, yumuşatma, M/B/P). Girdi, uydurma bir ağ ve uydurma kliplerdir |
+| `[files]` | Depoda olmayan dosyalar (şablon, gerçek ses modeli, paketteki klipler, `out/` altındaki örnekler) | Oturtma ve doku pişirmenin Python başvurusuyla, gerçek ses modelinin iPhone'un Core ML yoluyla aynı sonucu vermesi. Dosya yoksa denetim atlanır ve nedenini yazar (`--require-files` atlamayı hata sayar) |
+| `[iphone]` | Bağlı, kilidi açık iPhone; uygulama kurulu | Uygulama telefonda arayüzsüz çalıştırılır, ürettiği burada denetlenir |
+
+**Denetimler:**
+
+| Denetim | Sınır | Bugünkü değer |
+|---|---|---|
+| `[repo]` Derleme uyarısız | 0 uyarı | 0 |
+| `[repo]` Ses: C++ ile NumPy başvurusu (16 kHz kapanışlı ve kapanışsız, 22,05 kHz, 48 kHz) | mel 0,0005; ağ çıktısı ve avatar ağırlığı 0,00001 | mel 0,00006; ağırlık 0,0000003 |
+| `[repo]` Akış: parça parça verilen klip, toplu işlemeyle aynı kareler (12 klip × 3 parçalama) | fark tam 0; hiçbir kare öngörülen gecikmeden uzun beklemez | 0 |
+| `[repo]` WAV: 8/16/24/32 bit, kayan noktalı, tek ve çift kanal | okunan örnekler yazılanla tam aynı | aynı |
+| `[repo]` Kontrol: klip + göz kırpma, canlı katman, ayna yönü, eklenen kareler | beklenen ağırlıktan 0,00002; eklenenle bütün arasında fark 0 | 0,000002; 0 |
+| `[repo]` Ayar dosyası: eşleme başvuruya uygun; dört tür hatalı dosya reddedilir | 0,00001; dördü de hata verir | 0,0000004; dördü de |
+| `[files]` Oturtma: C++ ile Python (`out/core_fixture`) | köşe başına 0,1 mm | 0,05 mm |
+| `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
+| `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |
+| `[files]` Gerçek model: C++ ile iPhone'un Core ML yolu (kayıtlı sonuç) | ortalama 0,0003; en çok 0,01 | 0,00006; 0,0026 |
+| `[iphone]` Akış telefonda: parçalar ile bütün klip | fark tam 0; 0,1 sn'lik ses en çok 20 ms | 0; 2,5 ms |
+| `[iphone]` Ses telefonda: Mac ile aynı ağırlıklar | 0,000001 | 0 |
+| `[iphone]` Video telefonda: çizilen kareler, eşit aralıklı zaman, klibin sesi | kare farkı ortalama 3/255, renk kayması 1/255, zaman sapması 0,0001 sn, ses kayması 5 ms | 0,8–1,4/255; 0,26/255; 0,0000007 sn; 0 ms |
+
+4 Aralık'ta Mac'teki 13 denetimin ve iPhone 13'teki 3 denetimin hepsi geçti. Denetimlerin ürettiği
+dosyalar `out/tests/` altına yazılır (depoya girmez).
+
+**Sınamalar hatayı yakalıyor mu?** Ortak koda tek tek, bilerek 17 küçük hata sokuldu ve her
+seferinde bütün denetimler yeniden çalıştırıldı:
+
+| Hata sokulan yer | Denenen | Yakalanan |
+|---|---|---|
+| Ses yolu (mel, ağ, yeniden örnekleme, yumuşatma, kapanış, ayar dosyası, WAV okuma, akış) | 9 | 9 (hepsi `[repo]` denetimleriyle) |
+| Kontrol katmanı (göz kırpma, klip karesi, eklenen kareler) | 3 | 3 |
+| Oturtma | 3 | 2 |
+| Doku | 2 | 1 |
+
+Yakalanmayan ikisi, eldeki örneklerde hiç devreye girmeyen kod yolları:
+
+- Oturtmanın serbest yüzey adımındaki kayma sınırı (6 mm): örneklerde hiçbir köşe bu kadar
+  kaymıyor, sınır değişse de sonuç değişmiyor.
+- Doku rengini eşlerken çift sayıda değerin ortancası: örneklerde sonucu ölçülür biçimde
+  değiştirmiyor.
+
+Bu deneme iki şeyi de düzeltti: 4 Aralık'ta bulunan akış hatasını başta yalnızca gerçek
+kliplerle çalışan denetim yakalıyordu (uydurma klibin uzunluğu hatayı tetiklemiyordu; artık bir
+mel karesi arayla sekiz uzunluk deneniyor), ve `--only` ile seçim yapılınca kod yeniden
+derlenmediğinden eski program sınanıyordu (derleme artık her çalıştırmanın ilk adımı).
+
+**Kapsam dışında kalanlar:**
+
+- Çizim (Filament): çizilen resmi kayıtlı bir resimle karşılaştıran denetim yok.
+- iPhone ve Android uygulamalarının ekranları, kamera, çekim yönlendirmesi, canlı ayna.
+- Android: telefona bağlı denetimler yalnızca iPhone için yazıldı.
+- Oturtma ve dokunun başvurusu aynı yöntemin Python'daki hâlidir; yöntemin kendisinin doğruluğu
+  (milimetre ölçümleri) `tools/eval_*.py` ile ayrıca ölçülür, bu komutun parçası değildir.
+- `[files]` denetimleri yalnızca dosyaların bulunduğu bu Mac'te çalışır; depoyu yeni indiren
+  biri `[repo]` denetimlerini çalıştırabilir, ötekiler atlanır.
+- Sürekli tümleştirme (her gönderimde kendiliğinden çalıştırma) kurulmadı.
+
 ## Doğrulama araçları
 
 ```bash

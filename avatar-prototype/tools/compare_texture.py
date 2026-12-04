@@ -29,22 +29,31 @@ def compare(got: np.ndarray, exp: dict, label: str) -> float:
     return float(d[face].mean())
 
 
-def main():
-    fixture = Path(sys.argv[1])
+def run(fixture: Path) -> float:
+    """Mean difference (of 255) between the C++ texture and Python's, on the part taken from the photos."""
     fixture = fixture if fixture.is_absolute() else ROOT / fixture
     out = fixture / "core_texture.pack"
-    run = subprocess.run([str(ROOT / "core/build/texture_cli"), str(ROOT / "assets/core/template_ict.pack"),
+    done = subprocess.run([str(ROOT / "core/build/texture_cli"), str(ROOT / "assets/core/template_ict.pack"),
                           str(fixture / "texture_input.pack"), str(out)], capture_output=True, text=True)
-    if run.returncode != 0:
-        sys.exit(f"texture_cli failed: {run.stderr}")
-    print(run.stdout.strip())
+    if done.returncode != 0:
+        raise RuntimeError(f"texture_cli failed: {done.stderr}")
+    print(done.stdout.strip())
     exp = read_pack(fixture / "texture_expected.pack")
     got = read_pack(out)["texture"]
     mean = compare(got, exp, "C++ vs Python")
     sheet = np.concatenate([exp["texture"], got], axis=1)
     Image.fromarray(sheet).resize((2048, 1024)).save(fixture / "texture_compare.jpg", quality=90)
     print(f"saved {fixture / 'texture_compare.jpg'} (left Python, right C++)")
+    return mean
+
+
+def main():
+    try:
+        mean = run(Path(sys.argv[1]))
+    except RuntimeError as problem:
+        sys.exit(str(problem))
     print("OK" if mean < 2.0 else "DIFFERS")
+    sys.exit(0 if mean < 2.0 else 1)
 
 
 if __name__ == "__main__":
