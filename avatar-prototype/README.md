@@ -203,7 +203,7 @@ kök `ContentView.swift`):
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
 | Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Altı adım (fotoğraflar, yüz, yüzey ayrıntısı, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
-| Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
+| Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
 `AvatarPipeline.run` her adımın başında haber verir (`progress`), ilerleme ekranı bunu izler;
 kalan süre iPhone 13'teki tipik sürelerden tahmin edilir. Çizim başarısız olursa avatarın
@@ -655,8 +655,8 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
 
 **Henüz olmayanlar (5.0'ın kalanı):**
 
-- **Akışla (parça parça gelen) ses:** şu an klibin tamamı baştan işleniyor. Ağ her video
-  karesi için o andan sonraki 0,2 saniyelik sese baktığından akışta en az bu kadar gecikme olur.
+- **Android'de akışla ses** yok (ortak kodda ve iPhone'da var; aşağıdaki bölüm). Mikrofondan
+  canlı ses iki uygulamada da yok.
 - **Android'de video çıktısı** yok (iPhone'da var; aşağıdaki bölüm).
 - **Başka bir mel ön işlemi isteyen model:** mel ayarları (80 bant, 16 karelik pencere) kodda
   sabit; ayar dosyası yalnızca çıktı tarafını kapsıyor.
@@ -664,6 +664,75 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
   derlenerek denendi (klip, canlı yüz ve göz kırpma katmanları kullanılıyor).
 - Eski Swift + Core ML yolu, mel kodu ve FFT paketleriyle birlikte iPhone uygulamasında
   duruyor (yalnızca karşılaştırma için).
+
+### Parça parça gelen ses: akış (4 Aralık 2026)
+
+Ses, üretilirken ya da ağdan gelirken parça parça verilebilir; avatar klibin tamamını beklemeden
+konuşmaya başlar. İş ortak C++ kodunda (`core/src/speech.cpp`, `avc_speech_stream_*`):
+
+```c
+avc_speech_stream* s = avc_speech_stream_create(model, sample_rate, names, count, &options, error, sizeof(error));
+avc_speech_stream_add_closure(s, t0, t1);          // biliniyorsa, sesten önce: M/B/P zamanları
+int made = avc_speech_stream_push(s, samples, n);  // gelen her parça; dönen: o ana dek üretilen kare sayısı
+avc_speech_stream_read(s, first, count, frames);   // yeni kareler, avatarın sırasıyla
+avc_speech_stream_finish(s, error, sizeof(error)); // ses bitti: son kareler
+```
+
+- Toplu işlemedeki adımların aynısı (16 kHz'e çevirme, mel, ağ, eşleme, çene kazancı, sınırlama,
+  yumuşatma, M/B/P), her biri gereken ses gelir gelmez yapılır. Bir kare, kendi anından
+  **0,225 sn sonrasına kadarki sesi** ister (`avc_speech_stream_lookahead`); yüz, gelen sesi bu
+  kadar geriden izler.
+- Mel ve eşleme kodu toplu yolla ortaklaştırıldı (`MelMaker`, `routes_of`); toplu yolun sonuçları
+  değişmedi (mel, ağ çıktıları ve kareler öncekiyle farksız).
+- Kontrol katmanına `avc_controller_append_clip` eklendi: konuşma katmanına kare eklenebilir,
+  yüz sesin o anki zamanına göre seçilmeye devam eder.
+
+**iPhone'da çalma** (`ios-capture/Sources/SpeechStream.swift`):
+
+- `SpeechStream`: yukarıdaki API'nin Swift yüzü.
+- `StreamPlayback`: gelen parçaları `AVAudioEngine` ile çalar ve o an duyulan saniyeyi verir.
+  Çalma, ilk 0,12 saniyenin kareleri hazır olunca başlar. Ses gelmez olursa çalma yüzün önüne
+  geçmek yerine olduğu yerde **bekler**, 0,4 saniyelik kare birikince sürer.
+- `ClipStreamer`: ağın yerine geçer; paketteki bir klibi 0,1 saniyelik parçalar hâlinde, 0,08
+  saniyede bir verir (duyulduğundan biraz hızlı).
+- Ekran: "Ses seç" menüsünde **"Parça parça gelsin (akış)"**. Açıkken klip adının yanında "Akış"
+  etiketi, çubukta gelen (soluk) ve dinlenen (koyu) bölüm, altında ilk sesin ne kadar sonra
+  çıktığı ve kaç kez ses beklendiği görünür; ortadaki düğme oynat/durdur olur (akış duraklatılmaz).
+
+**Ölçülenler:**
+
+| | Sonuç |
+|---|---|
+| Akış ile toplu işleme, Mac (10 klip; düzensiz parçalar 1–4000 örnek, tek parça, 0,1 sn'lik parçalar) | kareler **birebir aynı** (fark 0) |
+| Aynısı, 48 kHz ve 22 kHz stereo dosyayla (yeniden örnekleme yolu) | fark 0 |
+| Aynısı iPhone 13'te (2 klip, 0,1 sn'lik parçalar) | fark 0; parça başına ortalama 2,6 ms, en yavaş 3,2 ms |
+| iPhone 13'te çalarken: ilk parçadan ilk sese | 0,26 sn |
+| iPhone 13'te çalarken: yüzün hazır olduğu an ile duyulan an | yüz hep önde (0,3–1,3 sn), bekleme yok |
+| Kesinti benzetimi (3. saniyede 1,5 sn gönderim durur) | 1 bekleme; duyulan 2,74 sn'de durdu, kareler 2,80 sn'ye kadar hazırdı; ses gelince sürdü |
+
+Karşılaştırma Mac'te `core/build/speech_cli` ile (her çalıştırmada yazdırır), telefonda arayüzsüz:
+
+```bash
+xcrun devicectl device process launch --console --terminate-existing --device <UDID> \
+  com.emrehan.TrueDepthCapture -- -stream 01_Chirp3-HD-Leda
+```
+
+Çalma günlüğü için `-open speak -streamrun -mute` (kesinti için `-streamstall` eklenir); uygulama
+saniyede bir `STREAM heard … face ready to … arrived …` satırı yazar.
+
+Sınama bir hata da yakaladı: klip tek parçada verilince son karenin baktığı mel kareleri
+erken siliniyordu (sonuç her çalıştırmada değişiyordu); düzeltildi.
+
+**Denenmeyenler ve sınırlar:**
+
+- Telefondaki çalma **sessiz** çalıştırıldı (günlükten doğrulandı); dudak–ses uyumu kulakla ve
+  gözle denenmedi.
+- Kaynak gerçek bir ağ değil, parçalara bölünmüş bir klip. Gerçek bir ses servisine bağlanmadı.
+- M/B/P zamanları klibin dosyasından, sesten önce verildi. Gerçek akışta bunları sesle birlikte
+  (yaklaşık 0,3 sn önceden) gönderen biri olmazsa dudak kapanışı uygulanmaz.
+- Yalnızca WAV. Bluetooth kulaklık gibi gecikmeli çıkışlarda uyum denenmedi (çıkış gecikmesi
+  hesaba katılıyor).
+- Mikrofondan canlı ses yok. Android uygulamasına bağlanmadı (ortak kod orada derleniyor).
 
 ### Telefonda video çıktısı (iPhone, 4 Aralık 2026)
 

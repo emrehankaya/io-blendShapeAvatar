@@ -146,8 +146,18 @@ final class AvatarMetalView: UIView {
     private let problemLabel = UILabel()
     /// While a clip is playing its weights drive the face; otherwise the face rests. Blinks are always on.
     var speech: SpeechPlayback? {
-        didSet { if speech !== oldValue { controller.setSpeech(speech?.take) } }
+        didSet { if speech !== oldValue, stream == nil { controller.setSpeech(speech?.take) } }
     }
+    /// Speech that arrives piece by piece: its frames are added to the face as they are made, and the
+    /// face follows the moment its player says is being heard. While set, it takes the clip's place.
+    var stream: StreamPlayback? {
+        didSet {
+            guard stream !== oldValue else { return }
+            streamTaken = 0
+            controller.setSpeech(stream == nil ? speech?.take : nil)
+        }
+    }
+    private var streamTaken = 0                 // values of the stream's frames already given to the controller
     private let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
     /// The person's own face, followed live: while it is tracked the avatar mirrors it (expression and head turn).
     var live: LiveFace?
@@ -230,7 +240,15 @@ final class AvatarMetalView: UIView {
             liveStamp = live.stamp
             controller.setLive(names: live.names, values: live.values, mirror: true)
         }
-        let w = controller.weights(now: t, heard: speech?.currentSeconds)
+        var heard = speech?.currentSeconds
+        if let stream {
+            if stream.frames.count > streamTaken {
+                controller.appendSpeech(Array(stream.frames[streamTaken...]), fps: stream.fps)
+                streamTaken = stream.frames.count
+            }
+            heard = stream.advance()
+        }
+        let w = controller.weights(now: t, heard: heard)
         renderer.setWeights(w, count: Int32(w.count))
         // The slow sway gives way to the person's own head turn while their face is followed
         // (a reflection turns the way the person does; the limit keeps the face in the picture).
@@ -262,11 +280,13 @@ struct AvatarLiveView: UIViewRepresentable {
     let scene: String
     let speech: SpeechPlayback?
     var live: LiveFace? = nil
+    var stream: StreamPlayback? = nil
 
     func makeUIView(context: Context) -> AvatarMetalView { AvatarMetalView() }
 
     func updateUIView(_ view: AvatarMetalView, context: Context) {
         view.speech = speech
+        view.stream = stream
         view.live = live
         view.show(avatarFolder: avatarFolder, scene: scene)
     }

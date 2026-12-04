@@ -6,6 +6,8 @@
 // frames], and what the layered controller (avatar_core_control.h) gives with this take as its
 // speech layer and blinks on top: control_times [n], control_clip_times [n], control_weights
 // [n, avatar width]. Compare with tools/compare_speech.py.
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -103,6 +105,93 @@ int main(int argc, char** argv) {
         out["control_times"] = avc::make_f32({uint32_t(times.size())}, times.data());
         out["control_clip_times"] = avc::make_f32({uint32_t(times.size())}, clip_times.data());
         out["control_weights"] = avc::make_f32({uint32_t(times.size()), uint32_t(names.size())}, weights.data());
+    }
+    // The same clip as a stream: pushed in pieces of uneven sizes (from one sample to a quarter of a
+    // second), then whole in one piece, then in tenths of a second. All must give the frames the take has. While the pieces come
+    // in, every frame must exist by the time the sound has arrived up to its own moment plus the
+    // look-ahead the stream states.
+    {
+        std::vector<std::string> names;
+        std::ifstream file(argv[3]);
+        for (std::string line; std::getline(file, line);)
+            if (!line.empty()) names.push_back(line);
+        std::vector<const char*> pointers;
+        for (const std::string& n : names) pointers.push_back(n.c_str());
+        float* samples = nullptr;
+        size_t count = 0;
+        double rate = 0;
+        if (avc_wav_read(argv[2], &samples, &count, &rate, error, sizeof(error)) != 0) {
+            std::fprintf(stderr, "error: %s\n", error);
+            return 1;
+        }
+        const size_t sizes[] = {1, 37, 160, 1024, 4000, 311, 2, 799, 3200, 53};
+        std::vector<float> streamed;
+        const char* const ways[] = {"in uneven pieces", "in one piece", "in tenths of a second"};
+        for (int way = 0; way < 3; ++way) {
+            bool whole = way == 1;
+            avc_speech_stream* stream = avc_speech_stream_create(model, rate, pointers.data(), int(pointers.size()), &options, error, sizeof(error));
+            if (!stream) {
+                std::fprintf(stderr, "error: %s\n", error);
+                return 1;
+            }
+            if (given(5)) avc_speech_stream_add_closures_json(stream, argv[5], error, sizeof(error));
+            double lookahead = avc_speech_stream_lookahead(stream), fps = avc_speech_stream_fps(stream), worst_wait = 0, worst_push = 0;
+            int late = 0, pieces = 0;
+            for (size_t at = 0, k = 0; at < count; ++k, ++pieces) {
+                size_t n = whole ? count : std::min(way == 2 ? size_t(rate / 10) : sizes[k % 10], count - at);
+                auto began = std::chrono::steady_clock::now();
+                int made = avc_speech_stream_push(stream, samples + at, n);
+                worst_push = std::max(worst_push, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
+                at += n;
+                if (made < 0) {
+                    std::fprintf(stderr, "error: the stream refused a piece\n");
+                    return 1;
+                }
+                // The first frame that does not exist yet: the sound must not have arrived past its moment + look-ahead.
+                double arrived = double(at) / rate, waiting_for = made / fps + lookahead;
+                if (arrived > waiting_for + 1e-9) ++late;
+                worst_wait = std::max(worst_wait, arrived - made / fps);
+            }
+            int total = avc_speech_stream_finish(stream, error, sizeof(error));
+            if (total < 0) {
+                std::fprintf(stderr, "error: %s\n", error);
+                return 1;
+            }
+            std::vector<float> got(size_t(total) * names.size());
+            avc_speech_stream_read(stream, 0, total, got.data());
+            double worst = 0;
+            int compared = std::min(total, take.frame_count);
+            for (size_t i = 0; i < size_t(compared) * names.size(); ++i) worst = std::max(worst, double(std::fabs(got[i] - take.avatar_frames[i])));
+            std::printf("stream %s: %d frames (take: %d), largest difference from the take %.3g; look-ahead %.4f s",
+                        ways[way], total, take.frame_count, worst, lookahead);
+            if (!whole) std::printf("; %d pieces, %d of them left a frame waiting longer than the look-ahead (longest wait %.4f s), slowest piece %.2f ms", pieces, late, worst_wait, worst_push * 1000);
+            std::printf("\n");
+            if (way == 0) streamed = got;
+            avc_speech_stream_free(stream);
+        }
+        out["stream_frames"] = avc::make_f32({uint32_t(streamed.size() / names.size()), uint32_t(names.size())}, streamed.data());
+
+        // The controller with frames appended a few at a time gives what it gives with the whole clip set at once.
+        int speech = 0;
+        avc_controller* whole_clip = avc_controller_create_face(pointers.data(), int(pointers.size()), &speech);
+        avc_controller* grown = avc_controller_create_face(pointers.data(), int(pointers.size()), &speech);
+        avc_controller_set_clip(whole_clip, speech, take.avatar_frames, take.frame_count, options.fps);
+        for (int at = 0; at < take.frame_count; at += 7)
+            avc_controller_append_clip(grown, speech, take.avatar_frames + size_t(at) * names.size(), std::min(7, take.frame_count - at), options.fps);
+        std::vector<float> one(names.size()), other(names.size());
+        double worst = 0;
+        for (int i = 0; i / 60.0 < take.frame_count / options.fps + 0.5; ++i) {
+            double now = (i + 0.25) / 60.0;
+            avc_controller_set_clip_time(whole_clip, speech, now);
+            avc_controller_set_clip_time(grown, speech, now);
+            avc_controller_evaluate(whole_clip, now, one.data());
+            avc_controller_evaluate(grown, now, other.data());
+            for (size_t k = 0; k < names.size(); ++k) worst = std::max(worst, double(std::fabs(one[k] - other[k])));
+        }
+        std::printf("controller with appended frames: largest difference from the whole clip %.3g\n", worst);
+        avc_controller_free(whole_clip);
+        avc_controller_free(grown);
+        avc_wav_free(samples);
     }
     avc::write_pack(argv[4], out);
     std::printf("%d frames (%.2f s of audio, %d mel frames), %d values -> %d avatar shapes, jaw gain %.4f, %d closures; mel %.0f ms, model %.0f ms\n",

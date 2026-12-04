@@ -213,40 +213,55 @@ vector<double> mel_basis(const MelConfig& c) {
     return basis;
 }
 
+// One mel frame at a time: the same sums in the same order whether a whole clip is processed or a
+// stream, piece by piece, so the two give the same numbers.
+struct MelMaker {
+    MelConfig c;
+    int bins;
+    vector<double> window, basis, magnitude;
+    Fourier fourier;
+    vector<std::complex<double>> in, out;
+    double floor_level;
+
+    explicit MelMaker(const MelConfig& config)
+        : c(config), bins(config.n_fft / 2 + 1), window(static_cast<size_t>(config.n_fft)), basis(mel_basis(config)),
+          magnitude(static_cast<size_t>(config.n_fft / 2 + 1)), fourier(config.n_fft), in(static_cast<size_t>(config.n_fft)),
+          out(static_cast<size_t>(config.n_fft)), floor_level(std::exp(config.min_level_db / 20.0 * std::log(10.0))) {
+        for (int i = 0; i < c.n_fft; ++i) window[size_t(i)] = double(0.5f * (1.0f - std::cos(float(2 * PI * i / c.n_fft))));     // Hann, single precision as in the app
+    }
+
+    // at: n_fft pre-emphasised samples (silence where the clip has none). mel: c.mels values in -max_abs..max_abs.
+    void frame(const double* at, double* mel) {
+        for (int i = 0; i < c.n_fft; ++i) in[size_t(i)] = at[i] * window[size_t(i)];
+        fourier.run(in.data(), out.data());
+        for (int j = 0; j < bins; ++j) magnitude[size_t(j)] = std::abs(out[size_t(j)]);
+        for (int i = 0; i < c.mels; ++i) {
+            double sum = 0;
+            for (int j = 0; j < bins; ++j) {
+                double w = basis[size_t(i) * size_t(bins) + size_t(j)];
+                if (w == 0) continue;
+                sum += w * magnitude[size_t(j)];
+            }
+            // Decibels, then to -max_abs..max_abs.
+            double db = 20.0 * std::log10(std::max(floor_level, sum)) - c.ref_level_db;
+            double scaled = (db - c.min_level_db) * (-1.0 / c.min_level_db) * (2.0 * c.max_abs) - c.max_abs;
+            mel[i] = std::min(std::max(scaled, -c.max_abs), c.max_abs);
+        }
+    }
+};
+
 // mel[band * frames + frame], values in -7.5..7.5.
 vector<double> mel_spectrogram(const vector<double>& audio, const MelConfig& c, int& frames) {
-    int n = c.n_fft, bins = n / 2 + 1;
+    int n = c.n_fft;
     frames = 1 + int(audio.size() / size_t(c.hop));
     // Pre-emphasis, then half a window of silence on both sides.
     vector<double> padded(audio.size() + size_t(n), 0.0);
     for (size_t i = 0; i < audio.size(); ++i) padded[size_t(n / 2) + i] = audio[i] - (i ? c.preemphasis * audio[i - 1] : 0.0);
-    vector<double> window(static_cast<size_t>(n));
-    for (int i = 0; i < n; ++i) window[size_t(i)] = double(0.5f * (1.0f - std::cos(float(2 * PI * i / n))));     // Hann, single precision as in the app
-    Fourier fourier(n);
-    vector<std::complex<double>> in(static_cast<size_t>(n)), out(static_cast<size_t>(n));
-    vector<double> magnitude(size_t(bins) * size_t(frames));
+    MelMaker maker(c);
+    vector<double> mel(size_t(c.mels) * size_t(frames)), one(static_cast<size_t>(c.mels));
     for (int f = 0; f < frames; ++f) {
-        const double* at = padded.data() + size_t(f) * size_t(c.hop);
-        for (int i = 0; i < n; ++i) in[size_t(i)] = at[i] * window[size_t(i)];
-        fourier.run(in.data(), out.data());
-        for (int j = 0; j < bins; ++j) magnitude[size_t(j) * size_t(frames) + size_t(f)] = std::abs(out[size_t(j)]);
-    }
-    vector<double> basis = mel_basis(c), mel(size_t(c.mels) * size_t(frames), 0.0);
-    for (int i = 0; i < c.mels; ++i) {
-        double* row = mel.data() + size_t(i) * size_t(frames);
-        for (int j = 0; j < bins; ++j) {
-            double w = basis[size_t(i) * size_t(bins) + size_t(j)];
-            if (w == 0) continue;
-            const double* m = magnitude.data() + size_t(j) * size_t(frames);
-            for (int f = 0; f < frames; ++f) row[f] += w * m[f];
-        }
-    }
-    // Decibels, then to -max_abs..max_abs.
-    double floor_level = std::exp(c.min_level_db / 20.0 * std::log(10.0));
-    for (double& v : mel) {
-        double db = 20.0 * std::log10(std::max(floor_level, v)) - c.ref_level_db;
-        double scaled = (db - c.min_level_db) * (-1.0 / c.min_level_db) * (2.0 * c.max_abs) - c.max_abs;
-        v = std::min(std::max(scaled, -c.max_abs), c.max_abs);
+        maker.frame(padded.data() + size_t(f) * size_t(c.hop), one.data());
+        for (int i = 0; i < c.mels; ++i) mel[size_t(i) * size_t(frames) + size_t(f)] = one[size_t(i)];
     }
     return mel;
 }
@@ -501,6 +516,37 @@ Config read_config(const string& path, avc_speech_options& o) {
     return config;
 }
 
+// Which model output drives which avatar shape, and how strongly: by name, or as the config says.
+struct Route {
+    int output, shape;
+    double weight;
+};
+
+vector<Route> routes_of(const avc_speech_model& model, const Config& config, const std::map<string, int>& shape) {
+    vector<Route> routes;
+    for (int c = 0; c < model.width; ++c) {
+        const string& name = model.names[size_t(c)];
+        vector<std::pair<string, double>> targets = {{name, 1.0}};
+        auto listed = config.maps.find(name);
+        if (listed != config.maps.end()) targets = listed->second;
+        for (const auto& [target, weight] : targets) {
+            if (target == "-") continue;
+            auto it = shape.find(target);
+            if (it == shape.end()) {
+                if (listed != config.maps.end()) throw std::runtime_error("speech config: the avatar has no shape '" + target + "'");
+                continue;       // an output the avatar has no shape for
+            }
+            routes.push_back({c, it->second, weight});
+        }
+    }
+    for (const auto& [name, targets] : config.maps)
+        if (std::find(model.names.begin(), model.names.end(), name) == model.names.end())
+            throw std::runtime_error("speech config: the model has no output '" + name + "'");
+    return routes;
+}
+
+const char* const OPENERS[] = {"mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"};
+
 } // namespace
 
 avc_speech_model* avc_speech_model_load(const char* pack_path, char* error, size_t error_size) {
@@ -595,24 +641,8 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         };
         vector<double> s(size_t(frames) * size_t(std::max(avatar_count, 1)), 0.0);
         auto at = [&](int f, int a) -> double& { return s[size_t(f) * size_t(avatar_count) + size_t(a)]; };
-        for (int c = 0; c < width; ++c) {
-            const string& name = model->names[size_t(c)];
-            vector<std::pair<string, double>> targets = {{name, 1.0}};
-            auto listed = config.maps.find(name);
-            if (listed != config.maps.end()) targets = listed->second;
-            for (const auto& [target, weight] : targets) {
-                if (target == "-") continue;
-                int a = find(target.c_str());
-                if (a < 0) {
-                    if (listed != config.maps.end()) throw std::runtime_error("speech config: the avatar has no shape '" + target + "'");
-                    continue;       // an output the avatar has no shape for
-                }
-                for (int f = 0; f < frames; ++f) at(f, a) += weight * double(raw[size_t(f) * size_t(width) + size_t(c)]);
-            }
-        }
-        for (const auto& [name, targets] : config.maps)
-            if (std::find(model->names.begin(), model->names.end(), name) == model->names.end())
-                throw std::runtime_error("speech config: the model has no output '" + name + "'");
+        for (const Route& r : routes_of(*model, config, shape))
+            for (int f = 0; f < frames; ++f) at(f, r.shape) += r.weight * double(raw[size_t(f) * size_t(width) + size_t(r.output)]);
 
         // 5. Shaping, in the order SpeechDriver.swift did it; from here on only the avatar's names matter.
         int jaw = find("jawOpen");
@@ -643,12 +673,11 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
                 int mid = std::min(std::max(int((closure_t0[k] + closure_t1[k]) / 2 * o.fps), 0), frames - 1);
                 env[size_t(mid)] = 1;       // at least one frame fully shut
             }
-            const char* openers[] = {"mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"};
             int close = find("mouthClose"), press[2] = {find("mouthPressLeft"), find("mouthPressRight")};
             for (int f = 0; f < frames; ++f) {
                 double e = env[size_t(f)];
                 if (!(e > 0)) continue;
-                for (const char* name : openers) {
+                for (const char* name : OPENERS) {
                     int i = find(name);
                     if (i >= 0) at(f, i) *= 1 - e;
                 }
@@ -697,6 +726,267 @@ int avc_speech_from_wav(const avc_speech_model* model, const char* wav_path, con
     } catch (const std::exception& e) {
         return fail(error, error_size, e.what());
     }
+}
+
+// ------------------------------------------------------------------------------------ stream
+
+// The same steps as avc_speech_from_samples, each done as soon as the sound it needs has arrived.
+struct avc_speech_stream {
+    const avc_speech_model* model = nullptr;
+    avc_speech_options o{};
+    double rate = 16000, ratio = 1, cutoff = 1, half = 16;
+    bool resample = false;
+    int avatar_count = 0, jaw = -1, close = -1, press[2] = {-1, -1};
+    vector<int> openers;
+    vector<Route> routes;
+    double gain = 1, keep = 0;
+    MelConfig mel_config;
+    std::unique_ptr<MelMaker> maker;
+
+    vector<float> in;           // the sound at its own rate, from sample in_base on (only when it must be resampled)
+    size_t in_base = 0, in_total = 0, made_16k = 0;
+    vector<double> emph;        // 16 kHz, pre-emphasised, from sample emph_base on
+    size_t emph_base = 0, audio_total = 0;
+    double previous = 0;        // the 16 kHz sample before the next one
+    vector<double> mel;         // [frame][band], from frame mel_base on
+    int mel_base = 0, mel_made = 0;
+    vector<float> frames;       // every frame made so far, [frame][avatar shape]
+    int frames_made = 0;
+    vector<double> smooth;      // the frame before, after gain, limit and smoothing (before closures)
+    vector<double> t0, t1;
+    bool finished = false;
+    Tensor a, b;
+    vector<float> cols, input, raw;
+    vector<double> row, shut, piece;
+
+    void add_16k(double x) {
+        emph.push_back(x - (audio_total ? mel_config.preemphasis * previous : 0.0));
+        previous = x;
+        ++audio_total;
+    }
+
+    // To 16 kHz: the same sum as to_16k, for every output sample whose input has all arrived
+    // (at the end: for the rest, cut off at the clip's end as there).
+    void convert(bool end) {
+        size_t limit = end ? size_t(std::floor(double(in_total) * ratio)) : SIZE_MAX;
+        for (; made_16k < limit; ++made_16k) {
+            double at = double(made_16k) / ratio, sum = 0;
+            long first = long(std::ceil(at - half)), last = long(std::floor(at + half));
+            if (!end && last > long(in_total) - 1) break;
+            for (long j = std::max(0L, first); j <= std::min(long(in_total) - 1, last); ++j) {
+                double t = double(j) - at, s = cutoff * t;
+                double sinc = std::abs(s) < 1e-12 ? 1.0 : std::sin(PI * s) / (PI * s);
+                sum += in[size_t(j) - in_base] * cutoff * sinc * (0.5 + 0.5 * std::cos(PI * t / half));
+            }
+            add_16k(sum);
+        }
+        long needed = std::max(0L, long(std::ceil(double(made_16k) / ratio - half)));       // the next sample's first input
+        if (size_t(needed) > in_base + 4096) {
+            in.erase(in.begin(), in.begin() + long(size_t(needed) - in_base));
+            in_base = size_t(needed);
+        }
+    }
+
+    void make_mel(bool end) {
+        const size_t n = size_t(mel_config.n_fft), hop = size_t(mel_config.hop);
+        size_t total = end ? 1 + audio_total / hop : SIZE_MAX;
+        piece.resize(n);
+        while (size_t(mel_made) < total) {
+            size_t centre = size_t(mel_made) * hop;
+            if (!end && centre + n / 2 > audio_total) break;
+            for (size_t k = 0; k < n; ++k) {
+                long index = long(centre + k) - long(n / 2);
+                piece[k] = index >= 0 && size_t(index) < audio_total ? emph[size_t(index) - emph_base] : 0.0;
+            }
+            mel.resize(mel.size() + size_t(mel_config.mels));
+            maker->frame(piece.data(), mel.data() + mel.size() - size_t(mel_config.mels));
+            ++mel_made;
+        }
+        long needed = std::max(0L, long(size_t(mel_made) * hop) - long(n / 2));
+        if (size_t(needed) > emph_base + 4096) {
+            emph.erase(emph.begin(), emph.begin() + long(size_t(needed) - emph_base));
+            emph_base = size_t(needed);
+        }
+    }
+
+    int start_of(int frame) const { return int(double(frame) * (80.0 / o.fps)); }
+
+    void make_frames(bool end) {
+        const int window = 16;
+        while (start_of(frames_made) + window <= mel_made) emit(start_of(frames_made), false);
+        if (end) {
+            if (mel_made < window) throw std::runtime_error("speech: the clip is too short (under 0.2 s)");
+            emit(std::max(0, mel_made - window), true);         // the last window ends where the clip ends
+        }
+        // What the next frame can still need: its own window, or the last 16 mel frames if the clip ends here.
+        int needed = std::max(0, std::min(start_of(frames_made), mel_made - window));
+        if (needed > mel_base + 256) {
+            mel.erase(mel.begin(), mel.begin() + long(needed - mel_base) * mel_config.mels);
+            mel_base = needed;
+        }
+    }
+
+    void emit(int start, bool last) {
+        const int window = 16, f = frames_made;
+        for (int m = 0; m < 80; ++m)
+            for (int t = 0; t < window; ++t) input[size_t(m * window + t)] = float(mel[size_t(start + t - mel_base) * 80 + size_t(m)]);
+        model->run(input.data(), raw.data(), a, b, cols);
+        std::fill(row.begin(), row.end(), 0.0);
+        for (const Route& r : routes) row[size_t(r.shape)] += r.weight * double(raw[size_t(r.output)]);
+        if (jaw >= 0) row[size_t(jaw)] *= gain;
+        if (o.clamp)
+            for (double& v : row) v = std::min(std::max(v, 0.0), 1.0);
+        if (o.smooth_ms > 0 && f > 0)
+            for (int i = 0; i < avatar_count; ++i) row[size_t(i)] = keep * smooth[size_t(i)] + (1 - keep) * row[size_t(i)];
+        smooth = row;
+        // M/B/P: how far the lips must be shut in this frame, from the closures known by now.
+        double e = 0;
+        if (jaw >= 0) {
+            const double attack = 0.07, release = 0.05, t = (f + 0.5) / o.fps;
+            for (size_t k = 0; k < t0.size(); ++k) {
+                double up = std::min(std::max((t - (t0[k] - attack)) / attack, 0.0), 1.0);
+                double down = std::min(std::max(((t1[k] + release) - t) / release, 0.0), 1.0);
+                double x = std::min(up, down);
+                e = std::max(e, x * x * (3 - 2 * x));
+                int mid = std::max(int((t0[k] + t1[k]) / 2 * o.fps), 0);
+                if (mid == f || (last && mid > f)) e = 1;       // at least one frame fully shut
+            }
+        }
+        shut = row;
+        if (e > 0) {
+            for (int i : openers) shut[size_t(i)] *= 1 - e;
+            double lifted = shut[size_t(jaw)] * (1 - 0.5 * e);
+            shut[size_t(jaw)] = lifted;
+            if (close >= 0) shut[size_t(close)] = std::max(shut[size_t(close)], e * o.seal_ratio * lifted);
+            for (int i : press)
+                if (i >= 0) shut[size_t(i)] = std::max(shut[size_t(i)], 0.2 * e);
+        }
+        for (double v : shut) frames.push_back(float(v));
+        ++frames_made;
+    }
+
+    void advance(bool end) {
+        if (resample) convert(end);
+        make_mel(end);
+        make_frames(end);
+    }
+};
+
+avc_speech_stream* avc_speech_stream_create(const avc_speech_model* model, double sample_rate, const char* const* avatar_names, int avatar_count,
+                                            const avc_speech_options* options, char* error, size_t error_size) {
+    try {
+        if (!model) throw std::runtime_error("speech: missing model");
+        auto s = std::make_unique<avc_speech_stream>();
+        s->model = model;
+        if (options) s->o = *options; else avc_speech_default_options(&s->o);
+        Config config;
+        if (s->o.config_path && s->o.config_path[0]) config = read_config(s->o.config_path, s->o);
+        s->o.config_path = nullptr;
+        if (!(s->o.fps > 0) || !(sample_rate > 0)) throw std::runtime_error("speech: frame rate and sample rate must be positive");
+        s->rate = sample_rate;
+        s->resample = std::abs(sample_rate - 16000) >= 1e-6;
+        s->ratio = 16000 / sample_rate;
+        s->cutoff = std::min(1.0, s->ratio);
+        s->half = 16 / s->cutoff;
+        s->avatar_count = avatar_count;
+        std::map<string, int> shape;
+        for (int a = 0; a < avatar_count; ++a)
+            if (avatar_names && avatar_names[a]) shape.emplace(avatar_names[a], a);
+        auto find = [&](const char* name) {
+            auto it = shape.find(name);
+            return it == shape.end() ? -1 : it->second;
+        };
+        s->routes = routes_of(*model, config, shape);
+        s->jaw = find("jawOpen");
+        s->close = find("mouthClose");
+        s->press[0] = find("mouthPressLeft");
+        s->press[1] = find("mouthPressRight");
+        for (const char* name : OPENERS)
+            if (int i = find(name); i >= 0) s->openers.push_back(i);
+        s->gain = s->o.jaw_opening_mm / (0.1 * s->o.jaw_mm_per_unit);
+        s->keep = s->o.smooth_ms > 0 ? std::exp(-(1000.0 / s->o.fps) / s->o.smooth_ms) : 0;
+        s->maker = std::make_unique<MelMaker>(s->mel_config);
+        s->input.resize(80 * 16);
+        s->raw.resize(size_t(model->width));
+        s->row.resize(size_t(avatar_count));
+        s->smooth.resize(size_t(avatar_count));
+        return s.release();
+    } catch (const std::exception& e) {
+        fail(error, error_size, e.what());
+        return nullptr;
+    }
+}
+
+void avc_speech_stream_free(avc_speech_stream* stream) { delete stream; }
+
+void avc_speech_stream_add_closure(avc_speech_stream* stream, double t0, double t1) {
+    if (!stream) return;
+    stream->t0.push_back(t0);
+    stream->t1.push_back(t1);
+}
+
+int avc_speech_stream_add_closures_json(avc_speech_stream* stream, const char* closures_json_path, char* error, size_t error_size) {
+    if (!stream || !closures_json_path) return -1;
+    try {
+        size_t before = stream->t0.size();
+        read_closures(closures_json_path, stream->t0, stream->t1);
+        return int(stream->t0.size() - before);
+    } catch (const std::exception& e) {
+        fail(error, error_size, e.what());
+        return -1;
+    }
+}
+
+int avc_speech_stream_push(avc_speech_stream* stream, const float* samples, size_t sample_count) {
+    if (!stream || stream->finished || (sample_count > 0 && !samples)) return -1;
+    try {
+        if (stream->resample) {
+            stream->in.insert(stream->in.end(), samples, samples + sample_count);
+            stream->in_total += sample_count;
+        } else {
+            for (size_t i = 0; i < sample_count; ++i) stream->add_16k(double(samples[i]));
+        }
+        stream->advance(false);
+        return stream->frames_made;
+    } catch (const std::exception&) {
+        return -1;
+    }
+}
+
+int avc_speech_stream_finish(avc_speech_stream* stream, char* error, size_t error_size) {
+    if (!stream) return -1;
+    if (stream->finished) return stream->frames_made;
+    try {
+        stream->advance(true);
+        stream->finished = true;
+        return stream->frames_made;
+    } catch (const std::exception& e) {
+        stream->finished = true;
+        fail(error, error_size, e.what());
+        return -1;
+    }
+}
+
+int avc_speech_stream_frame_count(const avc_speech_stream* stream) { return stream ? stream->frames_made : 0; }
+
+int avc_speech_stream_read(const avc_speech_stream* stream, int first, int count, float* out) {
+    if (!stream || !out || first < 0 || count <= 0) return 0;
+    int n = std::min(count, stream->frames_made - first);
+    if (n <= 0) return 0;
+    size_t width = size_t(stream->avatar_count);
+    std::copy(stream->frames.begin() + long(size_t(first) * width), stream->frames.begin() + long(size_t(first + n) * width), out);
+    return n;
+}
+
+double avc_speech_stream_fps(const avc_speech_stream* stream) { return stream ? stream->o.fps : 0; }
+
+double avc_speech_stream_lookahead(const avc_speech_stream* stream) {
+    if (!stream) return 0;
+    const MelConfig& c = stream->mel_config;
+    // A frame's window is 16 mel frames from (at most one mel frame before) its own moment; the last of
+    // them reaches half an FFT window further; resampling needs a few samples more.
+    double seconds = (16.0 * c.hop + c.n_fft / 2.0) / c.sample_rate;
+    return seconds + (stream->resample ? (stream->half + 1) / stream->rate : 0.0);
 }
 
 void avc_speech_take_free(avc_speech_take* take) {

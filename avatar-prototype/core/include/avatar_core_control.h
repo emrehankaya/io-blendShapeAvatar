@@ -48,6 +48,8 @@ int avc_controller_shape_index(const avc_controller* controller, const char* nam
 int avc_controller_add_clip(avc_controller* controller, int blend);
 // Copies the frames in. frame_count 0 empties the layer. Returns 0 on success.
 int avc_controller_set_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps);
+// More frames at the end of the clip, for a take that is still being made (streamed speech). Returns 0 on success.
+int avc_controller_append_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps);
 // Where in the clip to be: frame floor(seconds * fps), held at the last frame beyond the end; negative = not playing.
 void avc_controller_set_clip_time(avc_controller* controller, int layer, double seconds);
 

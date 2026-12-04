@@ -31,6 +31,12 @@ final class FaceController {
         avc_controller_set_clip(handle, speechLayer, flat, Int32(count), take?.fps ?? 30)
     }
 
+    /// More frames at the end of what the speech layer plays (row after row), for speech that is still arriving.
+    func appendSpeech(_ frames: [Float], fps: Double) {
+        guard shapeCount > 0, !frames.isEmpty else { return }
+        avc_controller_append_clip(handle, speechLayer, frames, Int32(frames.count / shapeCount), fps)
+    }
+
     private var liveNames: [String] = []
     private var livePointers: [UnsafePointer<CChar>?] = []
 

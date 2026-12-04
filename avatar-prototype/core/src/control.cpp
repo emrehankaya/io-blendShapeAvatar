@@ -109,6 +109,16 @@ int avc_controller_set_clip(avc_controller* controller, int layer, const float* 
     return 0;
 }
 
+int avc_controller_append_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps) {
+    Layer* l = controller ? controller->layer(layer, Layer::Clip) : nullptr;
+    if (!l || frame_count < 0 || (frame_count > 0 && (!frames || !(fps > 0)))) return 1;
+    if (frame_count == 0) return 0;
+    l->frames.insert(l->frames.end(), frames, frames + size_t(frame_count) * size_t(controller->count()));
+    l->frame_count += frame_count;
+    l->fps = fps;
+    return 0;
+}
+
 void avc_controller_set_clip_time(avc_controller* controller, int layer, double seconds) {
     if (Layer* l = controller ? controller->layer(layer, Layer::Clip) : nullptr) l->time = seconds;
 }

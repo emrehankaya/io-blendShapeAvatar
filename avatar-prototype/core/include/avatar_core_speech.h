@@ -70,6 +70,36 @@ int avc_speech_from_wav(const avc_speech_model* model, const char* wav_path, con
 
 void avc_speech_take_free(avc_speech_take* take);
 
+// The same for sound that arrives piece by piece (a voice being generated or sent over a network
+// while the avatar is already speaking): push the samples as they come and read the frames that
+// have become possible. A frame needs the sound up to about 0.21 s after its own moment
+// (avc_speech_stream_lookahead), so the frames trail the sound that has arrived by that much, and
+// playing must start at least that long after the first piece arrived.
+//
+// Pushed whole or in pieces of any size, a clip gives the same frames as avc_speech_from_samples.
+// The model must stay alive while the stream is used. Use a stream from one thread at a time.
+typedef struct avc_speech_stream avc_speech_stream;
+
+// sample_rate: of the samples that will be pushed (one channel, -1..1). Returns NULL on failure.
+avc_speech_stream* avc_speech_stream_create(const avc_speech_model* model, double sample_rate, const char* const* avatar_names, int avatar_count,
+                                            const avc_speech_options* options, char* error, size_t error_size);
+void avc_speech_stream_free(avc_speech_stream* stream);
+// Seconds (from the stream's start) during which the lips must be shut (M/B/P). It shapes the frames
+// made from now on, so it has to arrive before the sound about 0.3 s ahead of it does.
+void avc_speech_stream_add_closure(avc_speech_stream* stream, double t0, double t1);
+// All the closures of a clip's closures JSON (as avc_speech_from_wav reads it). Returns how many, or -1.
+int avc_speech_stream_add_closures_json(avc_speech_stream* stream, const char* closures_json_path, char* error, size_t error_size);
+// More sound. Returns the number of frames made so far, or -1 on failure.
+int avc_speech_stream_push(avc_speech_stream* stream, const float* samples, size_t sample_count);
+// No more sound will come: makes the frames the clip's end allows. Returns the number of frames in all, or -1.
+int avc_speech_stream_finish(avc_speech_stream* stream, char* error, size_t error_size);
+int avc_speech_stream_frame_count(const avc_speech_stream* stream);
+// Copies frames [first, first + count) that exist, in the avatar's order, to `out`; returns how many.
+int avc_speech_stream_read(const avc_speech_stream* stream, int first, int count, float* out);
+double avc_speech_stream_fps(const avc_speech_stream* stream);
+// Seconds of sound after a frame's own moment that must have arrived before the frame can be made.
+double avc_speech_stream_lookahead(const avc_speech_stream* stream);
+
 // A WAV's samples as one channel of floats (-1..1) at the file's own rate, for playing it.
 // Returns 0 on success; free with avc_wav_free.
 int avc_wav_read(const char* wav_path, float** samples, size_t* sample_count, double* sample_rate, char* error, size_t error_size);

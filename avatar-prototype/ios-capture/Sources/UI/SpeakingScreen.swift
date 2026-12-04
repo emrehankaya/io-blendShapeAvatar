@@ -17,6 +17,21 @@ final class SpeechModel: ObservableObject {
     @Published var clip: Clip?
     private var prepared: Clip?
 
+    /// The clip is handed over piece by piece, as a voice service would send it, and the avatar
+    /// starts speaking while the rest is still on its way ("-stream" on the command line turns it on).
+    @Published var streamed = CommandLine.arguments.contains("-stream") || CommandLine.arguments.contains("-streamrun") {
+        didSet {
+            guard streamed != oldValue else { return }
+            stop()
+            stream = nil
+            problem = nil
+        }
+    }
+    @Published private(set) var stream: StreamPlayback?
+    /// Length of the clip being streamed (the stand-in for a network knows it; a real stream would not).
+    private(set) var streamLength = 0.0
+    private var streamer: ClipStreamer?
+
     let clips: [Clip] = SpeechDriver.bundledClips().map { Clip(name: $0.name, wav: $0.wav, closures: $0.closures) }
 
     init() { clip = clips.first }
@@ -24,6 +39,10 @@ final class SpeechModel: ObservableObject {
     /// The big button: prepare and play the chosen clip, pause it, pick it up again, or play it once more.
     func toggle() {
         guard !busy, let clip else { return }
+        if streamed {
+            if stream?.isActive == true { stop() } else { startStream(clip) }
+            return
+        }
         if let playback, prepared == clip {
             if playback.isPlaying { playback.pause() } else if playback.isPaused { playback.resume() } else { playback.play() }
             objectWillChange.send()
@@ -35,12 +54,35 @@ final class SpeechModel: ObservableObject {
     /// Another clip was chosen: play it straight away.
     func choose(_ clip: Clip) {
         self.clip = clip
-        speak(clip)
+        if streamed { startStream(clip) } else { speak(clip) }
+    }
+
+    /// The clip as a stream: pieces of a tenth of a second, a little faster than they are heard.
+    private func startStream(_ clip: Clip) {
+        stop()
+        problem = nil
+        do {
+            let sound = try ClipStreamer.samples(of: clip.wav)
+            let source = try SpeechStream(sampleRate: sound.sampleRate, closures: clip.closures)
+            let player = try StreamPlayback(sampleRate: sound.sampleRate, fps: source.fps, width: source.width,
+                                            volume: CommandLine.arguments.contains("-mute") ? 0 : 1)
+            player.onEnd = { [weak self] in self?.objectWillChange.send() }
+            let sender = ClipStreamer()
+            // "-streamstall": sending stops for a second and a half, three seconds in (a bad connection).
+            sender.start(samples: sound.samples, sampleRate: sound.sampleRate, stream: source, to: player,
+                         stallAt: CommandLine.arguments.contains("-streamstall") ? 3 : nil)
+            streamLength = Double(sound.samples.count) / sound.sampleRate
+            streamer = sender
+            stream = player
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 
     private func speak(_ clip: Clip) {
         guard !busy else { return }
-        playback?.stop()
+        stop()
+        stream = nil
         busy = true
         problem = nil
         Task {
@@ -59,7 +101,12 @@ final class SpeechModel: ObservableObject {
         }
     }
 
-    func stop() { playback?.stop() }
+    func stop() {
+        playback?.stop()
+        streamer?.cancel()
+        streamer = nil
+        stream?.stop()
+    }
 }
 
 /// The avatar, full screen, with the scene on top and, underneath, either the voice (a clip the
@@ -96,7 +143,8 @@ struct SpeakingScreen: View {
                         .clipped()                  // the picture fills the space without widening the screen
                         .ignoresSafeArea(edges: .top)
                 } else {
-                    AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil)
+                    AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil,
+                                   stream: speech.stream)
                         .ignoresSafeArea(edges: .top)
                 }
                 topBar
@@ -140,6 +188,8 @@ struct SpeakingScreen: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             if mode == .mirror { switchTo(.mirror) }
+            // "-streamrun" on the command line starts the streamed clip at once (for checking from a computer).
+            if CommandLine.arguments.contains("-streamrun"), mode == .voice, speech.stream == nil { speech.toggle() }
             if CommandLine.arguments.contains("-videorun"), let clip = speech.clip, export.phase == .idle {
                 export.start(avatarFolder: avatarFolder, scene: scene, clip: clip)
             }
@@ -232,12 +282,22 @@ struct SpeakingScreen: View {
     private var voiceControls: some View {
         VStack(spacing: 14) {
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                let length = speech.playback?.duration ?? 0
-                let at = speech.playback.map { $0.isPlaying || $0.isPaused ? $0.position : 0 } ?? 0
+                let stream = speech.streamed ? speech.stream : nil
+                let length = speech.streamed ? (stream == nil ? 0 : speech.streamLength) : (speech.playback?.duration ?? 0)
+                let at = speech.streamed ? (stream?.position ?? 0) : (speech.playback.map { $0.isPlaying || $0.isPaused ? $0.position : 0 } ?? 0)
                 VStack(spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(speech.clip.map { Format.clipName($0.name) } ?? "Ses yok").font(.headline).lineLimit(1)
+                            HStack(spacing: 8) {
+                                Text(speech.clip.map { Format.clipName($0.name) } ?? "Ses yok").font(.headline).lineLimit(1)
+                                if speech.streamed {
+                                    Label("Akış", systemImage: "dot.radiowaves.left.and.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 7).padding(.vertical, 3)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                        .fixedSize()
+                                }
+                            }
                             Text(statusLine).font(.footnote).foregroundStyle(speech.problem == nil ? Color.secondary : Color.orange).lineLimit(2)
                         }
                         Spacer()
@@ -245,7 +305,12 @@ struct SpeakingScreen: View {
                             Text("\(Format.clock(at)) / \(Format.clock(length))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
-                    ProgressView(value: length > 0 ? min(at / length, 1) : 0).tint(.primary)
+                    if speech.streamed {
+                        // What has arrived (pale) and what has been heard (dark).
+                        StreamBar(heard: length > 0 ? at / length : 0, arrived: length > 0 ? (stream?.arrivedSeconds ?? 0) / length : 0)
+                    } else {
+                        ProgressView(value: length > 0 ? min(at / length, 1) : 0).tint(.primary)
+                    }
                 }
             }
             HStack {
@@ -257,6 +322,8 @@ struct SpeakingScreen: View {
                     }
                     Divider()
                     Button { importing = true } label: { Label("Dosyadan seç…", systemImage: "folder") }
+                    Divider()
+                    Toggle(isOn: $speech.streamed) { Label("Parça parça gelsin (akış)", systemImage: "dot.radiowaves.left.and.right") }
                 } label: {
                     Label("Ses seç", systemImage: "waveform")
                         .font(.subheadline.weight(.medium))
@@ -274,14 +341,14 @@ struct SpeakingScreen: View {
                         if speech.busy {
                             ProgressView().tint(Color(.systemBackground))
                         } else {
-                            Image(systemName: speech.playback?.isPlaying == true ? "pause.fill" : "play.fill")
+                            Image(systemName: speaking ? (speech.streamed ? "stop.fill" : "pause.fill") : "play.fill")
                                 .font(.title2)
                                 .foregroundStyle(Color(.systemBackground))
                         }
                     }
                 }
                 .disabled(speech.clip == nil)
-                .accessibilityLabel(speech.playback?.isPlaying == true ? "Duraklat" : "Konuştur")
+                .accessibilityLabel(speaking ? (speech.streamed ? "Durdur" : "Duraklat") : "Konuştur")
 
                 Button {
                     speech.stop()
@@ -301,10 +368,43 @@ struct SpeakingScreen: View {
         }
     }
 
+    /// Sound is coming out right now (or, for a stream, is about to).
+    private var speaking: Bool {
+        speech.streamed ? speech.stream?.isActive == true : speech.playback?.isPlaying == true
+    }
+
     private var statusLine: String {
         if let problem = speech.problem { return problem }
+        if speech.streamed {
+            guard let stream = speech.stream else { return "Oynatınca ses parça parça gelir, avatar beklemeden konuşur" }
+            guard let after = stream.startedAfter else { return "İlk parçalar bekleniyor…" }
+            if stream.isWaiting { return "Ses bekleniyor…" }
+            let waits = stream.waits > 0 ? " · \(stream.waits) kez ses beklendi" : ""
+            return "İlk ses, ilk parçadan \(Format.seconds(after)) sonra" + waits
+        }
         if speech.busy { return "Ses işleniyor…" }
         if speech.playback == nil { return "Oynat düğmesine basın" }
         return speech.detail
+    }
+}
+
+/// A thin bar with two fills: how much of a streamed clip has arrived, and how much has been heard.
+private struct StreamBar: View {
+    let heard: Double
+    let arrived: Double
+
+    var body: some View {
+        GeometryReader { space in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(Color.primary.opacity(0.28)).frame(width: space.size.width * min(max(arrived, 0), 1))
+                Capsule().fill(Color.primary).frame(width: space.size.width * min(max(heard, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .animation(.linear(duration: 0.1), value: heard)
+        .animation(.linear(duration: 0.1), value: arrived)
+        .accessibilityLabel("Akış")
+        .accessibilityValue("yüzde \(Int(min(max(arrived, 0), 1) * 100)) geldi, yüzde \(Int(min(max(heard, 0), 1) * 100)) dinlendi")
     }
 }

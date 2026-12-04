@@ -16,6 +16,13 @@ struct TrueDepthCaptureApp: App {
             Self.printSpeech(clip: CommandLine.arguments[i + 1])
             exit(0)
         }
+        // `... -- -stream <bundled clip name>` hands a clip to the streamed speech code in tenths of a second,
+        // without the UI or sound, and prints how its frames compare with the whole clip's and how long a piece takes.
+        if let i = CommandLine.arguments.firstIndex(of: "-stream"), i + 1 < CommandLine.arguments.count,
+           !CommandLine.arguments.contains("-open") {
+            Self.printStream(clip: CommandLine.arguments[i + 1])
+            exit(0)
+        }
         // `... -- -fps <session folder name>` times off-screen drawing of that session's avatar.
         if let i = CommandLine.arguments.firstIndex(of: "-fps"), i + 1 < CommandLine.arguments.count {
             let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -131,6 +138,49 @@ struct TrueDepthCaptureApp: App {
             print("EXPORT file \(url.path)")
         } catch {
             print("EXPORT error: \(error.localizedDescription)")
+        }
+    }
+
+    private static func printStream(clip: String) {
+        guard let found = SpeechDriver.bundledClips().first(where: { $0.name == clip }) else {
+            return print("STREAM error: no bundled clip named \(clip); have \(SpeechDriver.bundledClips().map(\.name))")
+        }
+        var prepared: Result<SpeechDriver.Take, Error>?
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            do { prepared = .success(try await SpeechDriver.prepare(wav: found.wav, closures: found.closures)) } catch { prepared = .failure(error) }
+            done.signal()
+        }
+        done.wait()
+        do {
+            let take = try prepared!.get()
+            let sound = try ClipStreamer.samples(of: found.wav)
+            for run in 1...2 {
+                let stream = try SpeechStream(sampleRate: sound.sampleRate, closures: found.closures)
+                let piece = Int(sound.sampleRate / 10)
+                var frames: [Float] = []
+                var slowest = 0.0, total = 0.0, latest = 0.0
+                var at = 0
+                while at < sound.samples.count {
+                    let part = Array(sound.samples[at..<min(at + piece, sound.samples.count)])
+                    at += part.count
+                    let began = CFAbsoluteTimeGetCurrent()
+                    frames += stream.push(part)
+                    let took = CFAbsoluteTimeGetCurrent() - began
+                    slowest = max(slowest, took)
+                    total += took
+                    // How far the face trails the sound that has arrived.
+                    latest = max(latest, Double(at) / sound.sampleRate - Double(frames.count / stream.width) / stream.fps)
+                }
+                frames += stream.finish()
+                let flat = take.frames.flatMap { $0 }
+                let worst = zip(frames, flat).map { abs($0 - $1) }.max() ?? -1
+                print(String(format: "STREAM run %d  %@: %d frames (whole clip: %d), largest difference %.3g; %d pieces of 100 ms: %.2f ms each on average, slowest %.2f ms; face trails the arrived sound by at most %.3f s (look-ahead %.3f s)",
+                             run, clip, frames.count / stream.width, take.frames.count, worst, (sound.samples.count + piece - 1) / piece,
+                             total * 1000 / Double((sound.samples.count + piece - 1) / piece), slowest * 1000, latest, stream.lookahead))
+            }
+        } catch {
+            print("STREAM error: \(error.localizedDescription)")
         }
     }
 
