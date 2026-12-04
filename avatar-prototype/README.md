@@ -467,6 +467,15 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
 
 - **Ortam kapanması (AO) kişiye özel değil.** Mac her avatar için 128 yönden pişirir;
   telefon ortalama şablonun AO'sunu kullanır.
+- **Göz küreleri oturtmayla birlikte eğiliyor (4 Aralık'ta ölçüldü, çözülmedi).** Şablonda iki gözün
+  ekseni paraleldir ve düz bakar. iPhone 13 ile çekilmiş 15 çekimin avatarlarında eksenler ortalama
+  4,4° birbirine dönük (en az 0,7°, en çok 6,7°; 14'ünde içe, birinde dışa) ve ortalama 5° aşağı
+  bakıyor: kimlik katsayıları yüzle birlikte göz kürelerinin köşelerini de taşıyor, küre bükülüyor.
+  Şaşı görünümün nedeni bu. Göz kürelerinin yeri fotoğraftaki iristen ya da göz kapaklarından
+  ölçülmüyor. Denenen çözüm (yalnızca Mac'te, tek avatarda): şablonun göz küresini bükmeden, her göz
+  kapağı noktası göz merkezine şablondaki kadar uzak kalacak biçimde yerleştirmek. Gözler düz ve
+  simetrik bakıyor; alt kapakta ince bir boşluk ve irisin üst kapağın altında fazla kalması
+  çözülmedi (`out/eyes/rigid2_before_after.jpg`).
 - **Göz bantları sabit.** Gözbebeği / iris / göz akı üçgenleri şablonda bir kez belirlenir
   (Mac her avatarda açıya göre yeniden ayırıyordu).
 - **Nötr dudak kapatma** telefonda avatar yazılırken yapılmıyor (`close_neutral_lips` yalnızca Mac'te);
