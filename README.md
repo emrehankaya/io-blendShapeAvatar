@@ -32,7 +32,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
 | Canlı ayna | çalışıyor, telefonda denendi (ARKit) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
-| Parça parça gelen sesle konuşma (akış) | çalışıyor: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; **sesli denenmedi**, kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
+| Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
 | Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
 | Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
 

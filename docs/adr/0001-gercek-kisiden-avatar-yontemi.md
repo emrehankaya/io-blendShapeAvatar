@@ -165,7 +165,7 @@ normal modeli Core ML) ve Kişi 2'nin çekiminde telefonda çalıştırıldı:
   çıktılarını avatara ayar dosyasıyla eşleme) iki uygulamada ortak koda taşındı; iş planının
   Akışla (parça parça gelen) ses de aynı gün ortak koda ve iPhone'a eklendi: akışın kareleri toplu
   işlemeyle birebir aynı, iPhone 13'te ilk ses ilk parçadan 0,26 sn sonra çıkıyor; kaynak şimdilik
-  parçalara bölünmüş bir klip ve çalma sesli denenmedi. Telefonda video çıktısı aynı gün iPhone'a eklendi (iPhone 13'te
+  parçalara bölünmüş bir klip; telefonda sesli denenip onaylandı. Telefonda video çıktısı aynı gün iPhone'a eklendi (iPhone 13'te
   8,3 saniyelik klip 1080×1920, sesli, 5,3–5,6 saniyede; dosya kare, zaman damgası ve ses
   yönünden sayısal olarak doğrulandı ve telefonda denenip onaylandı); Android'de yok.
 - **Derinlik çoğunlukla benzetim.** 66 kişilik testlerde derinlik haritası taramadan

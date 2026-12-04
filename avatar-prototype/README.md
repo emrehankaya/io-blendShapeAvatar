@@ -725,8 +725,8 @@ erken siliniyordu (sonuç her çalıştırmada değişiyordu); düzeltildi.
 
 **Denenmeyenler ve sınırlar:**
 
-- Telefondaki çalma **sessiz** çalıştırıldı (günlükten doğrulandı); dudak–ses uyumu kulakla ve
-  gözle denenmedi.
+- Ölçümler telefonda sessiz çalıştırılarak günlükten alındı. Akış seçeneği ayrıca iPhone 13'te
+  sesli olarak elle denendi ve düzgün çalıştığı söylendi (4 Aralık); kesinti durumu elle denenmedi.
 - Kaynak gerçek bir ağ değil, parçalara bölünmüş bir klip. Gerçek bir ses servisine bağlanmadı.
 - M/B/P zamanları klibin dosyasından, sesten önce verildi. Gerçek akışta bunları sesle birlikte
   (yaklaşık 0,3 sn önceden) gönderen biri olmazsa dudak kapanışı uygulanmaz.
