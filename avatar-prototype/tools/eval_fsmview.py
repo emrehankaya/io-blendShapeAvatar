@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
 from avatarproto.fit import View, fit_identity  # noqa: E402
 from avatarproto.landmarks import detect_face, skin_mask  # noqa: E402
-from avatarproto.normals import estimate_normals  # noqa: E402
+from avatarproto.normals import estimate_normals, normals_from_depth  # noqa: E402
 from avatarproto.templates import binding_cache, get_template  # noqa: E402
 from avatarproto.fit import refine_surface_with_depth  # noqa: E402
 from avatarproto.render import DrawItem, render  # noqa: E402
@@ -137,6 +137,9 @@ def main():
     ap.add_argument("--factor", type=int, default=3)
     ap.add_argument("--refine", type=float, default=8.0, help="smoothness of the free surface step (0 = skip)")
     ap.add_argument("--out", default="out/fsmview")
+    ap.add_argument("--no-david-study", action="store_true",
+                    help="with --shapes: compare, for a phone with a depth sensor, the predicted normals (DAViD) with none at all and with normals worked out from the depth map")
+    ap.add_argument("--smooth-mm", type=float, default=2.5, help="how far the depth is averaged before normals are taken from it")
     args = ap.parse_args()
     src = Path(args.folder)
     shapes = Path(args.shapes) if args.shapes else None
@@ -145,6 +148,12 @@ def main():
     tpl = get_template("ict")
     binding = load_or_build_binding(tpl, binding_cache("ict"))
     region = scored_region(tpl, binding)
+    # Around the face: skin a camera can measure that lies 1.5 to 6 cm from the nearest landmark (temples, the
+    # sides of the cheeks, ears, under the chin). Neither the normal term nor the depth term looks there.
+    from avatarproto.templates import measurable
+    all_skin = tpl.subset_vertices(tpl.skin)
+    to_landmark = np.linalg.norm(tpl.points[all_skin][:, None] - binding.positions(tpl)[binding.valid][None], axis=2).min(1)
+    around = all_skin[(to_landmark >= 0.015) & (to_landmark < 0.06) & measurable(tpl.name)[all_skin]]
     cache = out / "views.json"
     chosen = json.loads(cache.read_text()) if cache.exists() else {}
     subjects = args.subjects or sorted((p.name for p in src.iterdir() if (p / EXPRESSION / "params.json").exists()), key=int)
@@ -153,6 +162,14 @@ def main():
                ("landmarks + normals", dict(normal_weight=2.0), False)]
     if shapes:
         methods.append(("+ depth", dict(normal_weight=2.0, depth_weight=1.0), True))
+    if args.no_david_study:
+        if not shapes:
+            sys.exit("--no-david-study needs --shapes")
+        # Label, fit settings, depth used, where the normals come from ("david", "depth" or None).
+        methods = [("average template (no fit)", dict(prior_weight=1e12), False),
+                   ("landmarks + depth, normals from DAViD", dict(normal_weight=2.0, depth_weight=1.0), True, "david"),
+                   ("landmarks + depth, no normals", dict(depth_weight=1.0), True, None),
+                   ("landmarks + depth, normals from the depth", dict(normal_weight=2.0, depth_weight=1.0), True, "depth")]
     results = {}
     for sid in subjects:
         t0 = time.time()
@@ -181,6 +198,9 @@ def main():
             item = DrawItem(V[F], n[F], np.zeros((len(F), 3, 2)), np.arange(len(F)))
             for s in shots:
                 s["depth"], s["depth_K"] = scan_depth(item, s, args.factor, args.noise_mm, rng)
+                if args.no_david_study:
+                    n, m = normals_from_depth(s["depth"], s["depth_K"], s["image"].shape[:2], s["K"], args.smooth_mm)
+                    s["depth_normals"], s["depth_normal_mask"] = n, m * skin_mask(s["image"])
             scan = Scan(V, F, rng, keep=np.linalg.norm(V[F].mean(1) - nose, axis=1) < 0.14)
             px = (shots[0]["obs"].points[binding.valid] / args.factor).astype(int)
             d0 = shots[0]["depth"]
@@ -192,22 +212,41 @@ def main():
             z_fit = np.median((binding.positions(tpl, fitted)[binding.valid] @ view.R.T + view.t)[:, 2])
             cam_pts = (fitted[region] @ view.R.T + view.t) * (z_true / z_fit)     # a photo cannot tell size from distance
             moved, _ = scan.align((cam_pts - shots[0]["t"]) @ shots[0]["R"])
+            if not args.no_david_study:
+                return float(np.abs(scan.gap(moved)[0]).mean() * 1000)
+            # The same similarity for the skin around the face (worked out from where the face went), scored where the scan has a surface.
+            a, b = cam_pts - cam_pts.mean(0), moved - moved.mean(0)
+            u, sv, vt = np.linalg.svd(a.T @ b)
+            turn = u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt
+            size = np.sqrt((b ** 2).sum() / (a ** 2).sum())
+            outer = ((fitted[around] @ view.R.T + view.t) * (z_true / z_fit) - cam_pts.mean(0)) @ turn * size + moved.mean(0)
+            g, d, _ = scan.gap(outer)
+            near = d < 0.008
+            shape_error.around = (float(np.abs(g[near]).mean() * 1000) if near.sum() > 50 else float("nan"), int(near.sum()))
             return float(np.abs(scan.gap(moved)[0]).mean() * 1000)
 
         row = {"true_turn": [angle_deg(shots[i]["R"] @ shots[0]["R"].T) for i in (1, 2)]}
-        for label, kw, with_depth in methods:
+        for label, kw, with_depth, *rest in methods:
             if with_depth and scan is None:
                 continue
-            views = [View(s["image"], s["obs"], s["fov"], intr=s["K"], normals=s["normals"], normal_mask=s["mask"],
+            source = rest[0] if rest else "david"
+            maps = {"david": ("normals", "mask"), "depth": ("depth_normals", "depth_normal_mask")}.get(source)
+            views = [View(s["image"], s["obs"], s["fov"], intr=s["K"], normals=s[maps[0]] if maps else None,
+                          normal_mask=s[maps[1]] if maps else None,
                           depth=s["depth"] if with_depth else None, depth_K=s["depth_K"] if with_depth else None) for s in shots]
+            began = time.time()
             fit = fit_identity(tpl, binding, views, **kw)
-            row[label] = {"pose_err": pose_errors(views, shots)}
+            row[label] = {"pose_err": pose_errors(views, shots), "fit_seconds": time.time() - began}
             if scan is not None:
                 row[label]["mm"] = shape_error(fit.points, views[0])
+                if args.no_david_study:
+                    row[label]["around_mm"], row[label]["around_points"] = shape_error.around
                 if with_depth and args.refine > 0:
                     better = refine_surface_with_depth(tpl, binding, fit, smoothness=args.refine)
-                    row[f"+ depth + free surface (smooth {args.refine:g})"] = {"pose_err": row[label]["pose_err"],
-                                                                              "mm": shape_error(better.points, views[0])}
+                    name = f"{label} + free surface" if args.no_david_study else f"+ depth + free surface (smooth {args.refine:g})"
+                    row[name] = {"pose_err": row[label]["pose_err"], "mm": shape_error(better.points, views[0])}
+                    if args.no_david_study:
+                        row[name]["around_mm"], row[name]["around_points"] = shape_error.around
         results[sid] = row
         labels = [k for k in row if k != "true_turn"]
         print(f"{sid:>3}: " + ("mm " + "  ".join(f"{row[k]['mm']:.2f}" for k in labels) + "   " if scan is not None else "")
@@ -225,6 +264,12 @@ def main():
         for k in labels:
             e = np.array([r[k]["mm"] for r in scored])
             print(f"  {k:44s}  {e.mean():.2f}   {np.median(e):.2f}    {100 * (1 - e.mean() / base.mean()):3.0f}%      {int((e < base).sum()):2d} / {len(e)}")
+        if args.no_david_study:
+            print(f"  the skin around the face (1.5 to 6 cm from the landmarks: temples, sides, ears, under the chin), mm, where the scan has a surface")
+            for k in labels:
+                e = np.array([r[k].get("around_mm", np.nan) for r in scored])
+                n = np.array([r[k].get("around_points", 0) for r in scored])
+                print(f"  {k:56s}  {np.nanmean(e):.2f}   {np.nanmedian(e):.2f}    ({int(n.mean())} of {len(around)} points on average)")
     else:
         print("  (no --shapes folder given: the shape itself cannot be scored without the scan meshes)")
     print("  error of the fitted turn between front and side photographs, degrees")

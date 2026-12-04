@@ -128,7 +128,11 @@ normal modeli Core ML) ve Kişi 2'nin çekiminde telefonda çalıştırıldı:
   Dudak kapanması (M/B/P) ve çene kazancı için prototipte ayrı bir katman var.
 - **Uygulama boyutu:** DAViD normal modeli Core ML'e çevrilince 226 MB (özgün hâli
   428 MB); prototip uygulama toplam 376 MB. Daha küçük bir model ya da isteğe bağlı
-  indirme gerekecek.
+  indirme gerekecek. 4 Aralık'ta ölçüldü: derinlik varken (TrueDepth'li iPhone) DAViD bir şey
+  katmıyor (taraması bilinen 20 kişide 0,35'e karşı 0,36 mm; 14 gerçek çekimde fark 0,01 mm ve
+  DAViD'in aleyhine), çıkarılırsa paket 216 MB küçülür ve üretim yaklaşık 1,7 sn kısalır.
+  Derinlik sensörü olmayan telefonda normaller hâlâ gerekli (1,60 → 0,97 mm). Varsayılan
+  henüz değiştirilmedi.
 - **Çıktı biçimi:** prototip SceneKit ve Filament için kendi dosyalarını yazıyor. İş
   planının istediği glTF/GLB dışa aktarımı henüz yazılmadı.
 

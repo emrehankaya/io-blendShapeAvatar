@@ -1623,6 +1623,71 @@ bunu yalnızca yüzden bulur.
   mesafe 1,5–2 m); perspektif farklı. Gerçek TrueDepth verisi yok.
 - Taramanın fotoğraflarla örtüştüğü çizilerek doğrulandı (`out/fsmview_check/scan_overlay.jpg`).
 
+### Derinlik varken DAViD gerekli mi? (iPhone, 4 Aralık 2026)
+
+Soru: TrueDepth'li iPhone'da normal modeli (DAViD, uygulama paketinde 216 MB) çıkarılırsa ne
+kaybedilir? Derinliği olan bir çekimi oturtmanın üç yolu karşılaştırıldı; üçünde de ardından
+serbest yüzey adımı var:
+
+| Yol | Ne kullanır |
+|---|---|
+| DAViD (bugünkü) | Yüz noktaları + derinlik + her fotoğraf için DAViD'in tahmin ettiği normaller |
+| Normalsiz | Yüz noktaları + derinlik |
+| Derinlikten normal | Yüz noktaları + derinlik + derinlik haritasının kendisinden hesaplanan normaller (`avatarproto.normals.normals_from_depth`: derinlik yüzde 2,5 mm üzerinden ortalanır, komşu noktalardan yüzeyin iki teğeti alınıp çarpılır) |
+
+**Taraması bilinen 20 kişi** (`tools/eval_fsmview.py --no-david-study`; gerçek stüdyo fotoğrafları,
+derinlik taramadan benzetimle üretilir):
+
+| Yol | Yüz: taramaya ortalama uzaklık | Yüzün çevresi (şakaklar, yanlar, kulaklar, çene altı) |
+|---|---|---|
+| Oturtma yok (ortalama şablon) | 1,83 mm | 2,71 mm |
+| DAViD | 0,35 mm | 1,85 mm |
+| Normalsiz | 0,36 mm | 1,86 mm |
+| Derinlikten normal | 0,36 mm | 1,85 mm |
+
+Kişi bazında DAViD'e göre fark yüzde en çok 0,03 mm (normalsiz, 20 kişinin 18'inde 0,02 mm içinde);
+yüzün çevresinde ±0,2 mm ve ortalaması sıfır (yöne göre değil, rastgele).
+
+**iPhone 13 ile çekilmiş 14 gerçek çekim** (`tools/eval_no_david.py`; tarama yok, o yüzden iki ölçü):
+
+| Ölçü | DAViD | Normalsiz | Derinlikten normal |
+|---|---|---|---|
+| Oturtmanın görmediği bir çekimin derinlik haritasına uzaklık (her çekim sırayla dışarıda bırakılır) | 1,67 mm | 1,66 mm | 1,64 mm |
+| DAViD'den iyi çıkan çekim sayısı | — | 8 / 14 | 11 / 14 |
+| Bitmiş kafanın yüz yüzeyi, DAViD'li kafaya göre (ortalama / en çok ayrışan %5) | — | 0,18 / 0,46 mm | 0,18 / 0,50 mm |
+
+**Telefonda süre ve boyut** (iPhone 13, aynı çekim, `-process <oturum> [-nonormals]`):
+
+| | DAViD ile | DAViD olmadan |
+|---|---|---|
+| Çekimden çizilmiş avatara | 6,1–6,4 sn | 4,2–4,7 sn |
+| Bunun DAViD'e giden bölümü | model yükleme 0,55–0,70 sn + normaller 1,38 sn + oturtma 0,19 sn | oturtma 0,07 sn |
+| Uygulama paketi (hata ayıklama derlemesi) | 412 MB | 196 MB (hesap: DAViD pakette 216 MB tutuyor) |
+
+Telefonun iki çizimi yan yana: `out/no_david/phone_compare.jpg` (yüz neredeyse aynı; fark başın dış
+çizgisinde, kulaklarda ve boyunda).
+
+**Sonuç.** Derinlik varken DAViD ölçülebilir bir şey katmıyor: taramalı veride fark 0,01 mm, gerçek
+çekimlerde 0,01–0,03 mm ve DAViD'in aleyhine. Derinlikten hesaplanan normaller de derinliğin
+kendisinden öte bir şey katmıyor (aynı bilgi). Derinlik sensörü olmayan telefonda durum başka:
+orada normaller hatayı 1,60 mm'den 0,97 mm'ye indiriyor ve tek kaynak onlar.
+
+**Bu ölçümün gösterdiği başka bir şey.** Yüzün çevresi (şakaklar, kulaklar, çene altı) üç yolda da
+taramadan yaklaşık 1,9 mm uzakta; ortalama şablonun 2,7 mm'sinden yalnızca %30 iyi. Oturtmanın
+normal ve derinlik terimleri yalnızca yüz noktalarının yakınındaki cilde bakıyor; başın geri
+kalanı kişiden ölçülmüyor, şablonun istatistiğinden geliyor.
+
+**Sınırlar:**
+
+- Taramalı veride derinlik benzetim (0,7 mm gürültü, eksiksiz); gerçek TrueDepth haritasında
+  boşluklar var. Gerçek çekimlerdeki ölçüm aynı sonucu veriyor ama orada gerçek şekil bilinmiyor.
+- "Dışarıda bırakılan çekim" ölçüsü gerçek kullanımdan zor bir durum (üç derinlik haritasından
+  yalnızca ikisi kullanılır); uzaklığın 1,7 mm olması bundandır, yöntemler arasındaki fark anlamlıdır.
+- 14 çekimin kaç ayrı kişiye ait olduğu bilinmiyor.
+- Derinliğin bozuk ya da eksik geldiği bir çekimde (gözlük, güçlü güneş ışığı) DAViD yedek olurdu;
+  o durum ölçülmedi.
+- Telefonun varsayılanı değiştirilmedi; DAViD hâlâ kullanılıyor.
+
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 
 Soru: sonucu ne sınırlıyor ve daha ne kadar iyileşebilir? Aynı kişiler ve aynı puan;
