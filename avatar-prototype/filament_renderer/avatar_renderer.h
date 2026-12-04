@@ -88,6 +88,13 @@ public:
     void setWeights(const float* weights, size_t count);
     void setYaw(float degrees);
 
+    // Where each blendshape acts, in the picture as it is drawn now: for every shape, the point of the
+    // skin it moves most (its "anchor", found once when the avatar is loaded), carried along by the
+    // weights last set and seen through the camera as it stands. out receives 3 numbers per shape:
+    // x and y as fractions of the picture's width and height (0, 0 = top left) and 1 when the point
+    // faces the camera, 0 when it is turned away or the shape moves nothing. Returns the number of shapes written.
+    size_t anchors(float* out, size_t shapes) const;
+
     // One frame to the surface. Filament may advise skipping a frame when the GPU is behind; with
     // force = false the frame is then skipped (returns false), with force = true it is drawn anyway
     // and the display's own pace holds the caller back.

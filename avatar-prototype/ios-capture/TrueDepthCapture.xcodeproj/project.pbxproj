@@ -29,6 +29,7 @@
 		3A4FFF4FFB3DA4AE3211DA31 /* VideoExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1E397BD6B7CF9BCB8688A6 /* VideoExport.swift */; };
 		3A8D290697B8CEB4A76709F9 /* ev_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CDB8EDDB62C1368E0295E51E /* ev_sky.ktx */; };
 		3E124E7BCF89092D17C32C6E /* fixture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E6AECF81880E02A8780A857E /* fixture.cpp */; };
+		3F279C2925115A21A33359AA /* FaceOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35AE1BF9B5C0E6986F4994B9 /* FaceOverlay.swift */; };
 		3FAA4FB1E0241FE3B76B3492 /* david_normal.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 675B91B7FF644D46DC0E81B6 /* david_normal.mlpackage */; };
 		409A338781898296C805B18C /* bench_fixture.pack in Resources */ = {isa = PBXBuildFile; fileRef = F9B613922611AECDB3318190 /* bench_fixture.pack */; };
 		41C7396F8DD9ADF3DC162910 /* 05_Neural2-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = B3742138C629081C9E859F96 /* 05_Neural2-G.closures.json */; };
@@ -52,6 +53,7 @@
 		777FAB667A7827AEB89D8385 /* 08_Studio-O.wav in Resources */ = {isa = PBXBuildFile; fileRef = 9654873A8ABD9B03920BE9A0 /* 08_Studio-O.wav */; };
 		7C619770F82076082E1C4BF3 /* ofis_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = B9DE7F374B78A7A19E35B466 /* ofis_sky.ktx */; };
 		7EB0740346B613C45479C70B /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = BDAD3214889DD8B54B3C3177 /* mouth.filamat */; };
+		86333941344BDAF5611B5895 /* Pods_TrueDepthCapture.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B22764F44C8FE0BF242DD7B5 /* Pods_TrueDepthCapture.framework */; };
 		8688ED3C3D5B896678F993AB /* libperfetto.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA15D178BC9246302C3A4967 /* libperfetto.xcframework */; };
 		86A881E1DA0DEB092DB849C5 /* ev_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 123F6B5BF90386996288A6C8 /* ev_ibl.ktx */; };
 		88540FAEB22C4F67E875DB0F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DA80A08CB6A84555D8E2 /* ContentView.swift */; };
@@ -95,7 +97,6 @@
 		D33C57AD26D56D6603848634 /* 03_Chirp3-HD-Sulafat.wav in Resources */ = {isa = PBXBuildFile; fileRef = 0475FF985BA2C2F798FC94BE /* 03_Chirp3-HD-Sulafat.wav */; };
 		D3AEB925E4A093A69115AA22 /* libgeometry.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9E187F74C77CB0FFBDEC9DA7 /* libgeometry.xcframework */; };
 		D427AD4F22B6AF6F26706D91 /* ev.scene in Resources */ = {isa = PBXBuildFile; fileRef = 2DBEBCCE5ECF20855E6F645B /* ev.scene */; };
-		D61E579BD182B56B6B1E0D9A /* Pods_TrueDepthCapture.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF3D565180B2B3CD2914C81E /* Pods_TrueDepthCapture.framework */; };
 		DB76CA1E55CC48A7FDE22069 /* libbasis_transcoder.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B6A95DAB976A4E9268515C8 /* libbasis_transcoder.xcframework */; };
 		DDAA67ADA1039FF2A2723F75 /* PlainPocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 29DDDB923BD3BA3F32674B8E /* PlainPocketFFT */; };
 		DF53250D20B72B056A3E4036 /* libktxreader.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DE9A3859B9A1B398762DCC62 /* libktxreader.xcframework */; };
@@ -112,7 +113,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		00AC260C63E92EBD1BD9CC0E /* Pods-TrueDepthCapture.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TrueDepthCapture.debug.xcconfig"; path = "Target Support Files/Pods-TrueDepthCapture/Pods-TrueDepthCapture.debug.xcconfig"; sourceTree = "<group>"; };
 		0106D5EF82B2C5937A4DCB60 /* blendshapes.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = blendshapes.txt; sourceTree = "<group>"; };
 		0475FF985BA2C2F798FC94BE /* 03_Chirp3-HD-Sulafat.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "03_Chirp3-HD-Sulafat.wav"; sourceTree = "<group>"; };
 		06AD9E8D7E8396BD9F4F3FCD /* TrueDepthCapture.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TrueDepthCapture.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -132,6 +132,7 @@
 		2B6A95DAB976A4E9268515C8 /* libbasis_transcoder.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libbasis_transcoder.xcframework; path = "../assets/filament-ios/filament/lib/libbasis_transcoder.xcframework"; sourceTree = "<group>"; };
 		2DBEBCCE5ECF20855E6F645B /* ev.scene */ = {isa = PBXFileReference; path = ev.scene; sourceTree = "<group>"; };
 		3451B2E5B325C8E84CD80D9E /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
+		35AE1BF9B5C0E6986F4994B9 /* FaceOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceOverlay.swift; sourceTree = "<group>"; };
 		3681AA94B93D699067282BD6 /* libutils.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libutils.xcframework; path = "../assets/filament-ios/filament/lib/libutils.xcframework"; sourceTree = "<group>"; };
 		375EA55CE9D4B7E91AC1C196 /* selfie_multiclass.tflite */ = {isa = PBXFileReference; path = selfie_multiclass.tflite; sourceTree = "<group>"; };
 		37E85B0513C3EFB2DC414AB6 /* avatar_core_fixture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_fixture.h; sourceTree = "<group>"; };
@@ -152,7 +153,6 @@
 		733FC4CDD98FB34178764FE5 /* libfilaflat.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libfilaflat.xcframework; path = "../assets/filament-ios/filament/lib/libfilaflat.xcframework"; sourceTree = "<group>"; };
 		7413AE1E45EEE64C6D99497F /* ao.u8 */ = {isa = PBXFileReference; path = ao.u8; sourceTree = "<group>"; };
 		750C236E27FD2E480BD8A9BA /* 04_Chirp3-HD-Erinome.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "04_Chirp3-HD-Erinome.wav"; sourceTree = "<group>"; };
-		771F61A567D687ED023BD932 /* Pods-TrueDepthCapture.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TrueDepthCapture.release.xcconfig"; path = "Target Support Files/Pods-TrueDepthCapture/Pods-TrueDepthCapture.release.xcconfig"; sourceTree = "<group>"; };
 		78355BBF8C9B78E218B78C5C /* 01_Chirp3-HD-Leda.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "01_Chirp3-HD-Leda.closures.json"; sourceTree = "<group>"; };
 		79E603FF09626988464D6308 /* rig.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = rig.txt; sourceTree = "<group>"; };
 		7A1E397BD6B7CF9BCB8688A6 /* VideoExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoExport.swift; sourceTree = "<group>"; };
@@ -182,14 +182,15 @@
 		A900884013A86664B7563432 /* skin.filamat */ = {isa = PBXFileReference; path = skin.filamat; sourceTree = "<group>"; };
 		AC67C18A96F820345548EF43 /* FilamentBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FilamentBridge.h; sourceTree = "<group>"; };
 		AF35880F8322B0A3813353CE /* libibl.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libibl.xcframework; path = "../assets/filament-ios/filament/lib/libibl.xcframework"; sourceTree = "<group>"; };
-		AF3D565180B2B3CD2914C81E /* Pods_TrueDepthCapture.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_TrueDepthCapture.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		B11A6C2E324415FF75292EF9 /* AvatarScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarScene.swift; sourceTree = "<group>"; };
+		B22764F44C8FE0BF242DD7B5 /* Pods_TrueDepthCapture.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_TrueDepthCapture.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		B2924B240FA1583833E1C31A /* AudioProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioProcessor.swift; sourceTree = "<group>"; };
 		B3742138C629081C9E859F96 /* 05_Neural2-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "05_Neural2-G.closures.json"; sourceTree = "<group>"; };
 		B452A42624F2EB43639CB8A7 /* speech_model.pack */ = {isa = PBXFileReference; path = speech_model.pack; sourceTree = "<group>"; };
 		B5D621E6B7CD899C41139302 /* PerformanceTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceTest.swift; sourceTree = "<group>"; };
 		B76408B9081311EF9712E9C5 /* SpeechDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDriver.swift; sourceTree = "<group>"; };
 		B9DE7F374B78A7A19E35B466 /* ofis_sky.ktx */ = {isa = PBXFileReference; path = ofis_sky.ktx; sourceTree = "<group>"; };
+		BBFCB9CFC79F1BBDF929DACE /* Pods-TrueDepthCapture.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TrueDepthCapture.debug.xcconfig"; path = "Target Support Files/Pods-TrueDepthCapture/Pods-TrueDepthCapture.debug.xcconfig"; sourceTree = "<group>"; };
 		BD09DABC150F689A7BAF582A /* ofis.scene */ = {isa = PBXFileReference; path = ofis.scene; sourceTree = "<group>"; };
 		BDAD3214889DD8B54B3C3177 /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
 		BE22CF57C1A22E50C27CB514 /* 04_Chirp3-HD-Erinome.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "04_Chirp3-HD-Erinome.closures.json"; sourceTree = "<group>"; };
@@ -200,6 +201,7 @@
 		C5D6CFD07A8A630439ED26BD /* 05_Neural2-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "05_Neural2-G.wav"; sourceTree = "<group>"; };
 		C874F5B4350FB6490CA3B793 /* parts.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = parts.txt; sourceTree = "<group>"; };
 		CA15D178BC9246302C3A4967 /* libperfetto.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libperfetto.xcframework; path = "../assets/filament-ios/filament/lib/libperfetto.xcframework"; sourceTree = "<group>"; };
+		CA4C1550ACF803E6759CE952 /* Pods-TrueDepthCapture.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TrueDepthCapture.release.xcconfig"; path = "Target Support Files/Pods-TrueDepthCapture/Pods-TrueDepthCapture.release.xcconfig"; sourceTree = "<group>"; };
 		CC691E143078EE37DCD03544 /* ExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheet.swift; sourceTree = "<group>"; };
 		CDB8EDDB62C1368E0295E51E /* ev_sky.ktx */ = {isa = PBXFileReference; path = ev_sky.ktx; sourceTree = "<group>"; };
 		CFE1AE103176ACB2863F069A /* avatar_core_capture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_capture.h; sourceTree = "<group>"; };
@@ -254,23 +256,13 @@
 				CF34ABD2A17F4A4B77F3E046 /* Metal.framework in Frameworks */,
 				08DA618F95FD45B3F51443BA /* QuartzCore.framework in Frameworks */,
 				CF2853BBF238F95F68FF9519 /* CoreVideo.framework in Frameworks */,
-				D61E579BD182B56B6B1E0D9A /* Pods_TrueDepthCapture.framework in Frameworks */,
+				86333941344BDAF5611B5895 /* Pods_TrueDepthCapture.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		026A8F5F353ECD1E9EA40372 /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				00AC260C63E92EBD1BD9CC0E /* Pods-TrueDepthCapture.debug.xcconfig */,
-				771F61A567D687ED023BD932 /* Pods-TrueDepthCapture.release.xcconfig */,
-			);
-			name = Pods;
-			path = Pods;
-			sourceTree = "<group>";
-		};
 		4BE1FC67F67A1846C97A51EF /* Resources */ = {
 			isa = PBXGroup;
 			children = (
@@ -347,7 +339,7 @@
 				EEF1CD754A8950A5807A41C8 /* src */,
 				E4D87638F2E8B0CE11F52B05 /* Frameworks */,
 				D5B78250007B63EE1508BA81 /* Products */,
-				026A8F5F353ECD1E9EA40372 /* Pods */,
+				B499D4AD6DE943F6FC5364EE /* Pods */,
 			);
 			sourceTree = "<group>";
 		};
@@ -364,6 +356,16 @@
 			);
 			name = include;
 			path = ../core/include;
+			sourceTree = "<group>";
+		};
+		B499D4AD6DE943F6FC5364EE /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				BBFCB9CFC79F1BBDF929DACE /* Pods-TrueDepthCapture.debug.xcconfig */,
+				CA4C1550ACF803E6759CE952 /* Pods-TrueDepthCapture.release.xcconfig */,
+			);
+			name = Pods;
+			path = Pods;
 			sourceTree = "<group>";
 		};
 		B5774913F76E8A7325A1FC3D /* filament_renderer */ = {
@@ -391,6 +393,7 @@
 				A6BEA3A4B6A2E21A1812BD29 /* CaptureScreen.swift */,
 				CC691E143078EE37DCD03544 /* ExportSheet.swift */,
 				F3C57C3BFBBBCF0B9AD43BFD /* FaceGuide.swift */,
+				35AE1BF9B5C0E6986F4994B9 /* FaceOverlay.swift */,
 				DA0B7A7F1444221B7D9D3D6F /* HomeScreen.swift */,
 				901AD96E1EE7EBF913152F90 /* ProcessingScreen.swift */,
 				8C919AD94D54C52145EC8D6D /* SpeakingScreen.swift */,
@@ -444,7 +447,7 @@
 				D4A2B2A33FA3B503CDC1BDB9 /* libzstd.xcframework */,
 				7EC28C3128B47E1ED4860687 /* Metal.framework */,
 				C3EBE4C9AD1CBDFE6E6A96F9 /* QuartzCore.framework */,
-				AF3D565180B2B3CD2914C81E /* Pods_TrueDepthCapture.framework */,
+				B22764F44C8FE0BF242DD7B5 /* Pods_TrueDepthCapture.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -473,7 +476,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 9217E3BF4F17E33DA4B38185 /* Build configuration list for PBXNativeTarget "TrueDepthCapture" */;
 			buildPhases = (
-				1977962623DB40E577C50D14 /* [CP] Check Pods Manifest.lock */,
+				AC64F95CFC0E1897BB0C2D96 /* [CP] Check Pods Manifest.lock */,
 				75F16C732B11A185B937DD75 /* Sources */,
 				E76622367AEA725B3634039F /* Resources */,
 				34B3B970784A4BEADA4B3B42 /* Frameworks */,
@@ -588,7 +591,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		1977962623DB40E577C50D14 /* [CP] Check Pods Manifest.lock */ = {
+		AC64F95CFC0E1897BB0C2D96 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -627,6 +630,7 @@
 				E65D238D377233559736B718 /* ExportSheet.swift in Sources */,
 				CE853ED4604B7175C2E5D3C0 /* FaceController.swift in Sources */,
 				20A50748B7A4C27C0EB8FF51 /* FaceGuide.swift in Sources */,
+				3F279C2925115A21A33359AA /* FaceOverlay.swift in Sources */,
 				604702263A367FE48CA0C26C /* FilamentBridge.mm in Sources */,
 				30B8BAF964398151967AD5AD /* HomeScreen.swift in Sources */,
 				6BC908B13C925A924C82CED2 /* LiveFace.swift in Sources */,
@@ -659,7 +663,7 @@
 /* Begin XCBuildConfiguration section */
 		6912788B5C9CE2FD9AEDD7BB /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 771F61A567D687ED023BD932 /* Pods-TrueDepthCapture.release.xcconfig */;
+			baseConfigurationReference = CA4C1550ACF803E6759CE952 /* Pods-TrueDepthCapture.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
@@ -701,7 +705,7 @@
 		};
 		81E17877313FBDB208366652 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 00AC260C63E92EBD1BD9CC0E /* Pods-TrueDepthCapture.debug.xcconfig */;
+			baseConfigurationReference = BBFCB9CFC79F1BBDF929DACE /* Pods-TrueDepthCapture.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "c++20";

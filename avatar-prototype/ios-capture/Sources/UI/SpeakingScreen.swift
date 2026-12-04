@@ -126,6 +126,19 @@ struct SpeakingScreen: View {
     @StateObject private var speech = SpeechModel()
     @StateObject private var face = LiveFace()
     @StateObject private var export = ExportModel()
+    // What is laid over the avatar to show how its face is driven. "-filter points", "-filter values" or
+    // "-filter clay" on the command line (or several, with commas) turn them on at the start.
+    @State private var overlay: FaceOverlay = {
+        let wanted = Self.filterArguments
+        return wanted.contains("points") ? .points : (wanted.contains("values") ? .values : .none)
+    }()
+    @State private var clay = SpeakingScreen.filterArguments.contains("clay")
+
+    private static var filterArguments: [String] {
+        let arguments = CommandLine.arguments
+        guard let i = arguments.firstIndex(of: "-filter"), i + 1 < arguments.count else { return [] }
+        return arguments[i + 1].split(separator: ",").map(String.init)
+    }
     // "-video" on the command line opens the video sheet ("-videorun": and starts making one), for checking from a computer.
     @State private var exportShown = CommandLine.arguments.contains("-video") || CommandLine.arguments.contains("-videorun")
     // "-live" on the command line opens the screen in mirror mode (for checking it from a computer).
@@ -144,10 +157,14 @@ struct SpeakingScreen: View {
                         .ignoresSafeArea(edges: .top)
                 } else {
                     AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil,
-                                   stream: speech.stream)
+                                   stream: speech.stream, overlay: overlay, clay: clay)
                         .ignoresSafeArea(edges: .top)
                 }
                 topBar
+                filterButton
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 16)
+                    .padding(.top, 60)
                 if mode == .mirror && face.problem == nil {
                     // What the tracker sees, small, under the back button.
                     LivePreview(session: face.session)
@@ -237,6 +254,33 @@ struct SpeakingScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+    }
+
+    /// Filters: what to lay over the avatar, or how to draw it, to see how its face is being driven.
+    private var filterButton: some View {
+        let active = overlay != .none || clay
+        return Menu {
+            Section("Yüzün üstünde göster") {
+                Toggle(isOn: Binding(get: { overlay == .points }, set: { overlay = $0 ? .points : .none })) {
+                    Label("Blendshape noktaları", systemImage: "smallcircle.filled.circle")
+                }
+                Toggle(isOn: Binding(get: { overlay == .values }, set: { overlay = $0 ? .values : .none })) {
+                    Label("Tüm değerler", systemImage: "chart.bar.xaxis")
+                }
+            }
+            Section("Çizim") {
+                Toggle(isOn: $clay) { Label("Yalnız şekil (fotoğrafsız)", systemImage: "cube") }
+            }
+        } label: {
+            Image(systemName: "square.3.layers.3d")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(active ? Color.black : Color.white)
+                .frame(width: 40, height: 40)
+                .background {
+                    if active { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                }
+        }
+        .accessibilityLabel("Filtreler")
     }
 
     private var panel: some View {

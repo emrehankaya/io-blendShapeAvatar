@@ -41,6 +41,10 @@
     _renderer->setYaw(degrees);
 }
 
+- (int)anchorsInto:(float *)out shapes:(int)shapes {
+    return (int)_renderer->anchors(out, (size_t)shapes);
+}
+
 - (void)resizeToWidth:(int)width height:(int)height {
     _renderer->resize(width, height);
 }

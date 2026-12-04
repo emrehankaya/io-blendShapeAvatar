@@ -14,7 +14,8 @@ enum AvatarScene {
     }()
 
     /// The job for an avatar folder written by avc_write_avatar, lit by one of the bundled scenes.
-    static func jobText(avatarFolder: URL, scene: String, width: Int, height: Int) throws -> String {
+    /// clay: the skin without the photographs, in one plain colour, so that the head's shape is seen on its own.
+    static func jobText(avatarFolder: URL, scene: String, width: Int, height: Int, clay: Bool = false) throws -> String {
         guard let resources = Bundle.main.resourcePath,
               let sceneURL = Bundle.main.url(forResource: scene, withExtension: "scene") else {
             throw AvatarPipeline.Failure.message("Sahne dosyası uygulama paketinde yok: \(scene)")
@@ -28,6 +29,11 @@ enum AvatarScene {
             switch fields.first {
             case "dir": avatarLines.append("dir \(avatarFolder.path)")
             case "static": avatarLines.append("static \(resources)")
+            case "part" where clay && fields.count > 9 && fields[2] == "skin":
+                // part <name> <material> <first index> <index count> <r> <g> <b> <roughness> <texture> ...
+                fields[5...7] = ["0.74", "0.74", "0.76"]
+                fields[9] = "-"
+                avatarLines.append(fields.prefix(10).joined(separator: " ") + " 0 0")
             case "part" where fields.count > 9 && fields[9] != "-":
                 fields[9] = avatarFolder.appendingPathComponent((fields[9] as NSString).lastPathComponent).path
                 avatarLines.append(fields.joined(separator: " "))
@@ -140,6 +146,13 @@ final class AvatarMetalView: UIView {
     private var started = CACurrentMediaTime()
     private var avatarFolder: URL?
     private var scene = "ev"
+    private var clay = false
+    /// What is drawn over the avatar: nothing, a dot where each blendshape acts, or every value as a bar.
+    var overlay = FaceOverlay.none {
+        didSet { if overlay == .none { overlayView.update(kind: .none, names: [], values: [], anchors: []) } }
+    }
+    private let overlayView = FaceOverlayView()
+    private var anchorBuffer: [Float] = []
     private(set) var problem: String? {
         didSet { showProblem() }
     }
@@ -160,7 +173,9 @@ final class AvatarMetalView: UIView {
     private var streamTaken = 0                 // values of the stream's frames already given to the controller
     private let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
     /// The person's own face, followed live: while it is tracked the avatar mirrors it (expression and head turn).
-    var live: LiveFace?
+    var live: LiveFace? {
+        didSet { if (live == nil) != (oldValue == nil) { setNeedsLayout() } }
+    }
     private var liveStamp = -1
     /// Called for every screen refresh with whether a frame was drawn and the refresh's time (for measuring).
     var onFrame: ((Bool, CFTimeInterval) -> Void)?
@@ -174,6 +189,8 @@ final class AvatarMetalView: UIView {
         problemLabel.textAlignment = .center
         problemLabel.isHidden = true
         addSubview(problemLabel)
+        overlayView.isHidden = true
+        addSubview(overlayView)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -185,10 +202,11 @@ final class AvatarMetalView: UIView {
         setNeedsLayout()
     }
 
-    func show(avatarFolder: URL, scene: String) {
-        guard avatarFolder != self.avatarFolder || scene != self.scene || renderer == nil else { return }
+    func show(avatarFolder: URL, scene: String, clay: Bool = false) {
+        guard avatarFolder != self.avatarFolder || scene != self.scene || clay != self.clay || renderer == nil else { return }
         self.avatarFolder = avatarFolder
         self.scene = scene
+        self.clay = clay
         rebuild()
     }
 
@@ -206,7 +224,7 @@ final class AvatarMetalView: UIView {
         metal.isOpaque = true
         let fresh = AvatarFilament(layer: metal, width: Int32(w), height: Int32(h))
         do {
-            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h))
+            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, clay: clay))
         } catch {
             problem = error.localizedDescription
         }
@@ -220,6 +238,11 @@ final class AvatarMetalView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         problemLabel.frame = bounds.insetBy(dx: 24, dy: 24)
+        overlayView.frame = bounds
+        // The callouts start below what the screen puts on top of the avatar: the camera's small picture on the left
+        // (shown while the person's face is followed), the top bar and the filter button on the right.
+        overlayView.topLeft = safeAreaInsets.top + (live != nil ? 186 : 64)
+        overlayView.topRight = safeAreaInsets.top + 112
         guard let metal = layer as? CAMetalLayer else { return }
         let (w, h) = pixelSize()
         if renderer == nil {
@@ -256,6 +279,12 @@ final class AvatarMetalView: UIView {
         let turn = min(max(live?.yaw ?? 0, -40), 40)
         renderer.setYaw(Float(12 * sin(t * 0.4)) * (1 - followed) + turn * followed)
         let drawn = renderer.draw()
+        if overlay != .none {
+            // Where each blendshape acts, in the picture just drawn (same weights, same camera).
+            if anchorBuffer.count != w.count * 3 { anchorBuffer = [Float](repeating: 0, count: w.count * 3) }
+            _ = renderer.anchors(into: &anchorBuffer, shapes: Int32(w.count))
+            overlayView.update(kind: overlay, names: AvatarScene.blendshapeNames, values: w, anchors: anchorBuffer)
+        }
         onFrame?(drawn, link?.timestamp ?? CACurrentMediaTime())
     }
 
@@ -281,6 +310,8 @@ struct AvatarLiveView: UIViewRepresentable {
     let speech: SpeechPlayback?
     var live: LiveFace? = nil
     var stream: StreamPlayback? = nil
+    var overlay = FaceOverlay.none
+    var clay = false
 
     func makeUIView(context: Context) -> AvatarMetalView { AvatarMetalView() }
 
@@ -288,6 +319,7 @@ struct AvatarLiveView: UIViewRepresentable {
         view.speech = speech
         view.stream = stream
         view.live = live
-        view.show(avatarFolder: avatarFolder, scene: scene)
+        view.overlay = overlay
+        view.show(avatarFolder: avatarFolder, scene: scene, clay: clay)
     }
 }

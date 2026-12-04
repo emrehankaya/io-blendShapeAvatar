@@ -29,10 +29,12 @@
 #include <math/mat4.h>
 #include <math/quat.h>
 #include <math/vec3.h>
+#include <math/vec4.h>
 #include <utils/EntityManager.h>
 
 #include <time.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -124,6 +126,50 @@ struct Renderer::Impl {
     std::map<std::string, std::vector<uint8_t>> packages;
     PBRNeutralToneMapper neutral; AgxToneMapper agx; ACESToneMapper aces; FilmicToneMapper filmic; LinearToneMapper linear;
     int framesDrawn = 0;
+    std::vector<int> anchorVertex;          // per blendshape: the skin vertex it stands for, or -1
+    std::vector<float> lastWeights;
+
+    // For every blendshape, one vertex that stands for where it acts: of the vertices it moves at least
+    // half as far as the one it moves most, the one nearest their middle. Skin that faces forward is
+    // preferred, so that the point is on the front of the face rather than under the chin (where the jaw
+    // moves most), on the teeth or on the tongue; then any skin; then anything.
+    void findAnchors() {
+        const size_t n = (size_t) job.vertexCount;
+        const float* rest = (const float*) positions.data();
+        const float* facing = (const float*) normals.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::vector<uint8_t> skin(n, 0);
+        for (const Part& p : job.parts)
+            if (p.material == "skin")
+                for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) skin[index[i]] = 1;
+        anchorVertex.assign(shapeCount, -1);
+        std::vector<float> moved(n);
+        for (size_t k = 0; k < shapeCount; k++) {
+            const float* d = (const float*) deltas.data() + k * n * 3;
+            for (int pass = 0; pass < 3 && anchorVertex[k] < 0; pass++) {
+                float most = 0;
+                for (size_t v = 0; v < n; v++) {
+                    bool left_out = (pass < 2 && !skin[v]) || (pass == 0 && facing[3 * v + 2] < 0.3f);      // the head looks along +z
+                    moved[v] = left_out ? 0.0f : d[3 * v] * d[3 * v] + d[3 * v + 1] * d[3 * v + 1] + d[3 * v + 2] * d[3 * v + 2];
+                    most = std::fmax(most, moved[v]);
+                }
+                if (most < 1e-12f) continue;
+                double middle[3] = {0, 0, 0}, total = 0;
+                for (size_t v = 0; v < n; v++)
+                    if (moved[v] >= 0.25f * most) {
+                        for (int c = 0; c < 3; c++) middle[c] += (double) moved[v] * rest[3 * v + c];
+                        total += moved[v];
+                    }
+                double best = 1e30;
+                for (size_t v = 0; v < n; v++)
+                    if (moved[v] >= 0.25f * most) {
+                        double dx = rest[3 * v] - middle[0] / total, dy = rest[3 * v + 1] - middle[1] / total, dz = rest[3 * v + 2] - middle[2] / total;
+                        double far = dx * dx + dy * dy + dz * dz;
+                        if (far < best) { best = far; anchorVertex[k] = (int) v; }
+                    }
+            }
+        }
+    }
 
     void placeCamera() {
         float y = yaw * (float) M_PI / 180.0f, pit = job.pitch * (float) M_PI / 180.0f;
@@ -256,6 +302,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 .normals((const float3*) s.normals.data()).build();
         orientation->getQuats(s.quats.data(), n);
         delete orientation;
+        s.findAnchors();
+        s.lastWeights.assign(s.shapeCount, 0.0f);
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
 
@@ -358,6 +406,7 @@ void Renderer::setWeights(const float* weights, size_t count) {
     for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
     auto& rm = s.engine->getRenderableManager();
     rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
+    s.lastWeights = w;
     // The mouth interior is dark while the jaw is nearly shut and brightens as it opens.
     float jaw = s.job.jawIndex >= 0 && (size_t) s.job.jawIndex < w.size() ? w[(size_t) s.job.jawIndex] : 0.0f;
     float shade = std::fmin(0.85f, 0.22f + 1.1f * std::fmax(jaw, 0.0f));
@@ -367,6 +416,36 @@ void Renderer::setWeights(const float* weights, size_t count) {
 void Renderer::setYaw(float degrees) {
     impl->yaw = degrees;
     if (impl->loaded) impl->placeCamera();
+}
+
+size_t Renderer::anchors(float* out, size_t shapes) const {
+    const Impl& s = *impl;
+    if (!s.loaded || !out) return 0;
+    const size_t n = (size_t) s.job.vertexCount, count = std::min(shapes, s.shapeCount);
+    const float* rest = (const float*) s.positions.data();
+    const float* normal = (const float*) s.normals.data();
+    const float* delta = (const float*) s.deltas.data();
+    const math::mat4 clip = s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
+    const math::double3 eye = s.camera->getPosition();
+    for (size_t k = 0; k < count; k++) {
+        int v = k < s.anchorVertex.size() ? s.anchorVertex[k] : -1;
+        out[3 * k] = out[3 * k + 1] = out[3 * k + 2] = 0;
+        if (v < 0) continue;
+        math::double3 p{rest[3 * v], rest[3 * v + 1], rest[3 * v + 2]};
+        for (size_t j = 0; j < s.shapeCount; j++) {           // the face as it is posed now
+            float w = s.lastWeights[j];
+            if (w == 0) continue;
+            const float* d = delta + (j * n + (size_t) v) * 3;
+            p += math::double3{d[0], d[1], d[2]} * (double) w;
+        }
+        math::double4 c = clip * math::double4{p.x, p.y, p.z, 1.0};
+        if (c.w <= 1e-9) continue;
+        out[3 * k] = (float) (c.x / c.w * 0.5 + 0.5);
+        out[3 * k + 1] = (float) (0.5 - c.y / c.w * 0.5);
+        math::double3 towards = eye - p;
+        out[3 * k + 2] = normal[3 * v] * towards.x + normal[3 * v + 1] * towards.y + normal[3 * v + 2] * towards.z > 0 ? 1.0f : 0.0f;
+    }
+    return count;
 }
 
 bool Renderer::draw(bool force) {

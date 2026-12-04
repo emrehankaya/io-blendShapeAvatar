@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)loadJob:(NSString *)jobText;
 - (void)setWeights:(const float *)weights count:(int)count;
 - (void)setYaw:(float)degrees;
+/// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the
+/// picture's width and height from its top left corner; 1 when the point faces the camera, else 0). Returns the shapes written.
+- (int)anchorsInto:(float *)out shapes:(int)shapes;
 - (void)resizeToWidth:(int)width height:(int)height;
 /// One frame to the screen. NO when the frame was skipped.
 - (BOOL)draw;

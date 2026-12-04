@@ -203,7 +203,7 @@ kök `ContentView.swift`):
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
 | Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Altı adım (fotoğraflar, yüz, yüzey ayrıntısı, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
-| Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
+| Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sağ üstte filtreler ("Yüzün nasıl sürüldüğünü gösteren filtreler"), sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
 `AvatarPipeline.run` her adımın başında haber verir (`progress`), ilerleme ekranı bunu izler;
 kalan süre iPhone 13'teki tipik sürelerden tahmin edilir. Çizim başarısız olursa avatarın
@@ -664,6 +664,30 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
   derlenerek denendi (klip, canlı yüz ve göz kırpma katmanları kullanılıyor).
 - Eski Swift + Core ML yolu, mel kodu ve FFT paketleriyle birlikte iPhone uygulamasında
   duruyor (yalnızca karşılaştırma için).
+
+### Yüzün nasıl sürüldüğünü gösteren filtreler (iPhone, 4 Aralık 2026)
+
+Konuşan avatar ekranının sağ üstündeki katman düğmesi üç filtre açar; ses kipinde de canlı
+kipte de çalışır (`ios-capture/Sources/UI/FaceOverlay.swift`):
+
+| Filtre | Ne gösterir |
+|---|---|
+| Blendshape noktaları | Yüzün üstünde her blendshape için bir nokta: o şeklin yüzde en çok oynattığı yer. Dinlenen şekiller küçük ve soluk; çalışanlar yeşil ve değerle büyür. Değeri 0,08'i geçenler (en çok 16) kenarda adı ve 0–1 arası değeriyle yazılır, noktasına bir çizgiyle bağlanır |
+| Tüm değerler | 55 şeklin tamamı, iki sütunluk bir tabloda çubuk ve sayı olarak; çalışanlar parlak |
+| Yalnız şekil (fotoğrafsız) | Cilt, fotoğraftan pişirilen doku yerine tek renkle çizilir: kişiye oturtulmuş kafanın şekli fotoğraf olmadan görülür |
+
+- Noktanın yeri çizicide bulunur (`avatar::Renderer::anchors`): her şekil için, o şeklin en çok
+  oynattığı köşenin en az yarısı kadar oynayan köşelerin ortasına en yakın olan; önce öne bakan
+  cilt (çene en çok çenenin altında oynar, nokta orada kalmasın), sonra herhangi bir cilt, sonra
+  herhangi bir köşe (yalnızca göz küresini oynatan şekiller). Nokta, yüzün o anki hâliyle
+  birlikte hareket eder ve çizimle aynı kameradan geçirilir; kameraya arkası dönük olan çizilmez.
+- Gösterilen değerler **avatara uygulanan** ağırlıklardır (kontrol katmanının çıktısı), izleyicinin
+  ham ölçümü değil. Canlı kipte avatar ayna gibi sürüldüğü için kişinin sol göz kırpması
+  `eyeBlink R` olarak görünür. "L" ve "R" avatarın kendi solu ve sağıdır.
+- Başlatırken açmak için: `-filter points`, `-filter values`, `-filter clay` (virgülle birkaçı).
+
+Simülatörde ses kipinde görüldü (noktalar yüzün doğru yerlerinde, konuşurken değerler değişiyor).
+Canlı kipte, gerçek yüzle iPhone'da denenmedi. Android'de yok (çizicideki işlev ortak, ekranı yazılmadı).
 
 ### Parça parça gelen ses: akış (4 Aralık 2026)
 
@@ -1380,6 +1404,25 @@ swift tools/scenekit_play.swift out/kisi/avatar.scn take.json out/kisi/frames
 ```
 
 ## Nasıl çalışır
+
+**Varsayılan şablonla (`ict`, telefonların kullandığı yol).** Avatar sıfırdan taranmış bir kafa
+değildir; hazır bir kafa şablonunun kişiye uydurulmuş hâlidir:
+
+1. **Yüz noktaları:** Her fotoğrafta MediaPipe 478 nokta bulur; şablonun aynı noktaları bilinir.
+2. **Kimlik çözümü:** Şablonun 100 istatistiksel "kimlik" katsayısı ve her fotoğrafın kamera pozu,
+   şablonun noktaları fotoğraflardaki noktalara (ve varsa yüzey normallerine, derinliğe) en iyi
+   uyacak biçimde çözülür. Çıkan şey şablonun bu kişiye en yakın hâlidir; köşe sayısı ve bağlantısı
+   hiç değişmez.
+3. **Serbest yüzey (yalnızca derinlik varken):** Cilt, ölçülen derinliğe doğru yumuşakça kaydırılır;
+   kimlik katsayılarının anlatamadığı ayrıntı buradan gelir.
+4. **Doku:** Cildin her pikseli fotoğraflardan alınır (`texture.py`, telefonda `core/src/texture.cpp`);
+   fotoğrafların görmediği yerler kişinin ten rengiyle dolar.
+5. **Blendshape'ler:** Kişinin yüzünden çıkarılmaz. Şablonla birlikte gelir (her şekil için köşe
+   başına bir kayma) ve kimlikten bağımsızdır; her avatara aynı 55 şekil, aynı kaymalarla eklenir.
+   Bu yüzden kişinin kendi gülüşü ya da göz kırpışı değil, şablonunki oynar.
+6. **Saç, dişler, göz küreleri, omuzlar:** Şablonunkilerdir; saç hiç yoktur.
+
+**İlk şablonla (`male_base`):**
 
 1. **Eşleme (bir kez):** Şablon bilinen kameralardan çizilir, MediaPipe çalıştırılır,
    her yüz noktası üçgenlenip şablon yüzeyine bağlanır (`binding.py`).

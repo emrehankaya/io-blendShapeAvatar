@@ -21,6 +21,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 6. **Sürme.**
    - **Ses:** bir konuşma klibi → mel spektrogramı → dudak modeli → blendshape ağırlıkları.
    - **Canlı ayna:** ön kamera kişinin yüzünü izler, avatar aynadaki gibi aynısını yapar.
+   - **Filtreler (iPhone):** her blendshape'in yüzdeki yeri ve o anki değeri, avatarın üstünde gösterilebilir.
 7. **Video.** Konuşan avatar, sesiyle birlikte telefonda bir `.mp4` dosyasına yazılır (iPhone).
 
 ## Durum (4 Aralık 2026)
