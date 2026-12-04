@@ -41,6 +41,10 @@
     _renderer->setYaw(degrees);
 }
 
+- (void)lipGap:(float *)gapMM dose:(float *)dose {
+    _renderer->lipSeal(*gapMM, *dose);
+}
+
 - (int)anchorsInto:(float *)out shapes:(int)shapes {
     return (int)_renderer->anchors(out, (size_t)shapes);
 }

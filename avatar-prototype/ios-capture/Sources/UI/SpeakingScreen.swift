@@ -165,6 +165,24 @@ struct SpeakingScreen: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, 16)
                     .padding(.top, 60)
+                if face.recording {
+                    // Recording what the tracker measures: a red light and the seconds; a tap ends it.
+                    Button { face.stopRecording() } label: {
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            HStack(spacing: 6) {
+                                Circle().fill(Color.red).frame(width: 9, height: 9)
+                                Text("Kayıt " + Format.clock(face.recordedSeconds)).monospacedDigit()
+                                Image(systemName: "stop.fill").font(.caption2)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                        }
+                    }
+                    .accessibilityLabel("Kaydı bitir")
+                    .padding(.top, 64)
+                }
                 if mode == .mirror && face.problem == nil {
                     // What the tracker sees, small, under the back button.
                     LivePreview(session: face.session)
@@ -205,6 +223,12 @@ struct SpeakingScreen: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             if mode == .mirror { switchTo(.mirror) }
+            // "-liverecord <seconds>" on the command line records the mirror mode for that long (for checking from a computer).
+            if let i = CommandLine.arguments.firstIndex(of: "-liverecord"), i + 1 < CommandLine.arguments.count,
+               let seconds = Double(CommandLine.arguments[i + 1]), mode == .mirror {
+                face.startRecording()
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { face.stopRecording() }
+            }
             // "-streamrun" on the command line starts the streamed clip at once (for checking from a computer).
             if CommandLine.arguments.contains("-streamrun"), mode == .voice, speech.stream == nil { speech.toggle() }
             if CommandLine.arguments.contains("-videorun"), let clip = speech.clip, export.phase == .idle {
@@ -271,6 +295,16 @@ struct SpeakingScreen: View {
             Section("Çizim") {
                 Toggle(isOn: $clay) { Label("Yalnız şekil (fotoğrafsız)", systemImage: "cube") }
             }
+            if mode == .mirror {
+                Section("Canlı kip") {
+                    Button {
+                        if face.recording { face.stopRecording() } else { face.startRecording() }
+                    } label: {
+                        Label(face.recording ? "Kaydı bitir" : "Hareketi kaydet", systemImage: face.recording ? "stop.circle" : "record.circle")
+                    }
+                    .disabled(face.problem != nil)
+                }
+            }
         } label: {
             Image(systemName: "square.3.layers.3d")
                 .font(.subheadline.weight(.semibold))
@@ -313,7 +347,7 @@ struct SpeakingScreen: View {
                     .frame(width: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(face.problem ?? (face.tracking ? "Yüzünüz izleniyor" : "Yüzünüzü kameraya gösterin")).font(.headline)
-                    Text(face.problem != nil ? "Canlı ayna bu telefonda kullanılamıyor." : "Avatar, yüz ifadenizi ve başınızın dönüşünü aynadaki gibi izler.")
+                    Text(mirrorNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -321,6 +355,15 @@ struct SpeakingScreen: View {
             }
         }
         .padding(.bottom, 8)
+    }
+
+    private var mirrorNote: String {
+        if face.problem != nil { return "Canlı ayna bu telefonda kullanılamıyor." }
+        if face.recording { return "Hareketiniz kaydediliyor; bitirmek için üstteki kırmızı düğmeye dokunun." }
+        if let last = face.lastRecording {
+            return "Son kayıt: \(Format.seconds(last.seconds)), \(last.frames) ölçüm. Dosyalar › Derinlik Çekimi › Kayitlar altında."
+        }
+        return "Avatar, yüz ifadenizi ve başınızın dönüşünü aynadaki gibi izler."
     }
 
     private var voiceControls: some View {

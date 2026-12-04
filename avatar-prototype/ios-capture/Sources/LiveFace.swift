@@ -22,6 +22,80 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private(set) var stamp = 0                          // goes up with every measurement
     private var lastLog = 0.0
 
+    // Recording: what the tracker measures, what the avatar is given and, a few times a second, the
+    // tracker's own mesh of the person's face, kept until the recording is stopped and then written to
+    // Documents/Kayitlar. For finding out why the avatar does not do what the face does.
+    @Published private(set) var recording = false
+    /// The folder and length of the last recording that was saved.
+    @Published private(set) var lastRecording: (folder: URL, seconds: Double, frames: Int)?
+    private var take: Take?
+
+    private final class Take {
+        let began = CACurrentMediaTime()
+        var names: [String] = []
+        var raw: [Float] = []           // per measurement: seconds, yaw, then one value per name
+        var avatar: [Float] = []        // per picture drawn: seconds, then the avatar's weights
+        var avatarWidth = 0
+        var mesh: [Float] = []          // per kept mesh: seconds, then x, y, z of every vertex (metres, in the face's own axes)
+        var meshWidth = 0
+        var measurements = 0
+    }
+
+    /// Seconds recorded so far.
+    var recordedSeconds: Double { take.map { CACurrentMediaTime() - $0.began } ?? 0 }
+
+    func startRecording() {
+        guard !recording else { return }
+        take = Take()
+        recording = true
+    }
+
+    /// The avatar's weights for the picture being drawn (from the view that draws it), while recording.
+    func noteAvatar(_ weights: [Float]) {
+        guard let take else { return }
+        take.avatarWidth = weights.count
+        take.avatar.append(Float(CACurrentMediaTime() - take.began))
+        take.avatar.append(contentsOf: weights)
+    }
+
+    /// Ends the recording and writes it: meta.json (names and sizes) and three files of 32-bit floats.
+    @discardableResult
+    func stopRecording() -> URL? {
+        guard let take else { return nil }
+        self.take = nil
+        recording = false
+        guard take.measurements > 0 else {
+            print("LIVE recording: nothing was measured, nothing saved")
+            return nil
+        }
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyyMMdd_HHmmss"
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Kayitlar").appendingPathComponent("canli_" + stamp.string(from: Date()))
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let seconds = Double(take.raw[(take.measurements - 1) * (take.names.count + 2)])
+            let meta: [String: Any] = [
+                "tracker": "ARKit", "names": take.names, "avatar_names": AvatarScene.blendshapeNames, "seconds": seconds,
+                "raw": ["file": "raw.f32", "rows": take.measurements, "columns": take.names.count + 2, "layout": "seconds, yaw, then one value per name"],
+                "avatar": ["file": "avatar.f32", "rows": take.avatarWidth > 0 ? take.avatar.count / (take.avatarWidth + 1) : 0,
+                           "columns": take.avatarWidth + 1, "layout": "seconds, then one weight per avatar name (mirrored)"],
+                "mesh": ["file": "mesh.f32", "rows": take.meshWidth > 0 ? take.mesh.count / (take.meshWidth + 1) : 0,
+                         "columns": take.meshWidth + 1, "layout": "seconds, then x y z of every vertex of the tracker's face mesh, metres"],
+            ]
+            try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]).write(to: folder.appendingPathComponent("meta.json"))
+            for (name, values) in [("raw.f32", take.raw), ("avatar.f32", take.avatar), ("mesh.f32", take.mesh)] {
+                try values.withUnsafeBufferPointer { Data(buffer: $0) }.write(to: folder.appendingPathComponent(name))
+            }
+            lastRecording = (folder, seconds, take.measurements)
+            print(String(format: "LIVE recorded %d measurements over %.1f s to Documents/Kayitlar/%@", take.measurements, seconds, folder.lastPathComponent))
+            return folder
+        } catch {
+            print("LIVE recording could not be saved: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     func start() {
         guard Self.supported else {
             problem = "Bu cihaz yüz izlemeyi desteklemiyor"
@@ -35,6 +109,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func stop() {
+        stopRecording()
         session.pause()
         tracking = false
     }
@@ -68,6 +143,20 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         }
         stamp &+= 1
         if !tracking { tracking = true }
+        if let take {
+            if take.names.isEmpty { take.names = names }
+            take.raw.append(Float(CACurrentMediaTime() - take.began))
+            take.raw.append(yaw)
+            take.raw.append(contentsOf: values)
+            if take.measurements % 6 == 0 {             // the mesh about ten times a second
+                let vertices = face.geometry.vertices
+                take.meshWidth = vertices.count * 3
+                take.mesh.append(Float(CACurrentMediaTime() - take.began))
+                for v in vertices { take.mesh.append(contentsOf: [v.x, v.y, v.z]) }
+            }
+            take.measurements += 1
+            if CACurrentMediaTime() - take.began > 60 { stopRecording() }       // a recording is a minute at most
+        }
 
         let now = CACurrentMediaTime()
         if now - lastLog >= 1 {         // once a second, for checking from a Mac (devicectl --console)

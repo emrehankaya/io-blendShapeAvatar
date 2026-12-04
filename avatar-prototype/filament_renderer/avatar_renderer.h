@@ -88,6 +88,14 @@ public:
     void setWeights(const float* weights, size_t count);
     void setYaw(float degrees);
 
+    // The lips at rest. A fitted head can leave the template's lips slightly apart although the photographs
+    // show a shut mouth; the renderer then adds a constant dose of the rig's own mouthClose shape to every
+    // pose, enough to bring the inner lips together (0.2 mm of overlap), as the Mac pipeline does when it
+    // makes an avatar (avatarproto/lips.py, close_neutral_lips). gapMM: the opening it found between the
+    // inner lips at the midline (negative when they already overlap); dose: what it adds (0 when nothing
+    // is needed, or when the avatar's shapes are not named: no blendshapes.txt next to the shared data).
+    void lipSeal(float& gapMM, float& dose) const;
+
     // Where each blendshape acts, in the picture as it is drawn now: for every shape, the point of the
     // skin it moves most (its "anchor", found once when the avatar is loaded), carried along by the
     // weights last set and seen through the camera as it stands. out receives 3 numbers per shape:

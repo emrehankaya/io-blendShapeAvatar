@@ -452,7 +452,8 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
   telefon ortalama şablonun AO'sunu kullanır.
 - **Göz bantları sabit.** Gözbebeği / iris / göz akı üçgenleri şablonda bir kez belirlenir
   (Mac her avatarda açıya göre yeniden ayırıyordu).
-- **Nötr dudak kapatma yok** (`close_neutral_lips`): nötr yüzde dudaklar hafif aralık kalabilir.
+- **Nötr dudak kapatma** telefonda avatar yazılırken yapılmıyor (`close_neutral_lips` yalnızca Mac'te);
+  4 Aralık'tan beri çizici aynı düzeltmeyi çizerken uyguluyor (aşağıda "Dinlenirken dudaklar").
 - Arka plan 1024 yerine 512 px.
 
 ### Telefonda sesle sürüş (3 Aralık 2026)
@@ -686,8 +687,34 @@ kipte de çalışır (`ios-capture/Sources/UI/FaceOverlay.swift`):
   `eyeBlink R` olarak görünür. "L" ve "R" avatarın kendi solu ve sağıdır.
 - Başlatırken açmak için: `-filter points`, `-filter values`, `-filter clay` (virgülle birkaçı).
 
-Simülatörde ses kipinde görüldü (noktalar yüzün doğru yerlerinde, konuşurken değerler değişiyor).
-Canlı kipte, gerçek yüzle iPhone'da denenmedi. Android'de yok (çizicideki işlev ortak, ekranı yazılmadı).
+Simülatörde ses kipinde görüldü (noktalar yüzün doğru yerlerinde, konuşurken değerler değişiyor);
+canlı kipte iPhone 13'te elle denendi ve düzgün çalıştığı söylendi (4 Aralık). Android'de yok
+(çizicideki işlev ortak, ekranı yazılmadı).
+
+**Dinlenirken dudaklar.** Telefonda üretilen avatarlarda dudaklar dinlenirken yaklaşık 1 mm aralık
+kalıyordu (fotoğraflarda ağız kapalı olduğu hâlde dişler görünüyordu): Mac yolunun avatarı yazarken
+yaptığı kapatma telefona taşınmamıştı. Çizici artık avatarı yüklerken iç dudakların orta hattaki
+aralığını ölçer ve her poza, aralığı kapatacak kadar `mouthClose` ekler (`avatar::Renderer::lipSeal`).
+Avatarın yeniden üretilmesi gerekmez; iki uygulama da aynı çiziciyi kullandığı için ikisinde de geçerlidir.
+
+| Avatar | Dinlenirken aralık | Eklenen `mouthClose` | Python (`avatarproto/lips.py`) ile fark |
+|---|---|---|---|
+| `out/core_fixture/kisi2` | 1,23 mm | 0,0371 | aralık 0,000001 mm, doz 0,00000001 |
+| iPhone 13'teki seçili avatar | 0,97 mm | 0,0303 | (telefonda ölçüldü; Mac'te karşılaştırılmadı) |
+
+**Canlı kipte hareket kaydı.** Filtre menüsündeki "Hareketi kaydet", canlı kipte izleyicinin ölçtüğü
+52 değeri, avatara verilen ağırlıkları ve saniyede yaklaşık 10 kez izleyicinin yüz ağını
+`Documents/Kayitlar/canli_<tarih>/` altına yazar (`meta.json` + üç `.f32` dosyası; en çok bir dakika).
+Avatarın yüzü neden tam izlemediğini sayılarla incelemek içindir. Başlatırken denemek için
+`-open speak -live -liverecord <saniye>`.
+
+**Canlı kipte bilinen sorunlar (4 Aralık, çözülmedi):**
+
+- Kaşlar yalnızca birlikte kalkıp birlikte iniyor.
+- Ağız az açılınca avatar çok açıyor.
+- Ağız kapalıyken ARKit `jawOpen` için sıfır vermiyor: telefonun yüzü yandan (33–57°) gördüğü 4
+  saniyelik bir kayıtta 0,04–0,16 arası (ortalama 0,08, avatarda yaklaşık 2,5 mm). Önden, nötr
+  yüzle ölçüm henüz yok; nötr yüzü sıfır sayan bir ayar (kalibrasyon) gerekebilir.
 
 ### Parça parça gelen ses: akış (4 Aralık 2026)
 
@@ -1336,6 +1363,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[repo]` Kontrol: klip + göz kırpma, canlı katman, ayna yönü, eklenen kareler | beklenen ağırlıktan 0,00002; eklenenle bütün arasında fark 0 | 0,000002; 0 |
 | `[repo]` Ayar dosyası: eşleme başvuruya uygun; dört tür hatalı dosya reddedilir | 0,00001; dördü de hata verir | 0,0000004; dördü de |
 | `[files]` Oturtma: C++ ile Python (`out/core_fixture`) | köşe başına 0,1 mm | 0,05 mm |
+| `[files]` Dudaklar: çizicinin dinlenme aralığı ölçümü ve eklediği `mouthClose`, Python'la | 0,01 mm; 0,0005 | 0,000004 mm; 0,00000004 |
 | `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
 | `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |
 | `[files]` Gerçek model: C++ ile iPhone'un Core ML yolu (kayıtlı sonuç) | ortalama 0,0003; en çok 0,01 | 0,00006; 0,0026 |

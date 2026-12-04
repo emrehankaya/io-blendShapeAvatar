@@ -128,6 +128,59 @@ struct Renderer::Impl {
     int framesDrawn = 0;
     std::vector<int> anchorVertex;          // per blendshape: the skin vertex it stands for, or -1
     std::vector<float> lastWeights;
+    int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
+    float lipGapMM = 0, lipDose = 0;
+
+    // How far the inner lips are apart at rest, and how much mouthClose shuts them (see lipSeal in the header).
+    // The two vertices are found as avatarproto/lips.py finds them: on the midline at the front of the
+    // face, the lower one where jawOpen moves the skin most, the upper one where it hardly moves it,
+    // and of those the pair that is closest together.
+    void measureLips(const std::string& shared) {
+        closeIndex = -1;
+        lipGapMM = lipDose = 0;
+        std::vector<std::string> names = blendshapeNames(shared);
+        for (size_t k = 0; k < names.size() && k < shapeCount; k++)
+            if (names[k] == "mouthClose") closeIndex = (int) k;
+        if (closeIndex < 0 || job.jawIndex < 0 || (size_t) job.jawIndex >= shapeCount) return;
+        const size_t n = (size_t) job.vertexCount;
+        const float* rest = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const float* jaw = (const float*) deltas.data() + (size_t) job.jawIndex * n * 3;
+        const float* shut = (const float*) deltas.data() + (size_t) closeIndex * n * 3;
+        std::vector<uint8_t> skin(n, 0);
+        for (const Part& p : job.parts)
+            if (p.material == "skin")
+                for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) skin[index[i]] = 1;
+        std::vector<float> depth;
+        for (size_t v = 0; v < n; v++)
+            if (skin[v]) depth.push_back(rest[3 * v + 2]);
+        if (depth.empty()) return;
+        std::sort(depth.begin(), depth.end());
+        float front = depth[(size_t) (0.75 * (depth.size() - 1))];        // the head looks along +z
+        std::vector<int> middle;
+        float most = 0;
+        auto travel = [&](int v) { return std::sqrt(jaw[3 * v] * jaw[3 * v] + jaw[3 * v + 1] * jaw[3 * v + 1] + jaw[3 * v + 2] * jaw[3 * v + 2]); };
+        for (size_t v = 0; v < n; v++)
+            if (skin[v] && std::fabs(rest[3 * v]) < 0.003f && rest[3 * v + 2] > front) {
+                middle.push_back((int) v);
+                most = std::fmax(most, travel((int) v));
+            }
+        int upper = -1, lower = -1;
+        float nearest = 1e30f;
+        for (int a : middle) {
+            if (travel(a) <= 0.6f * most) continue;                      // a: rides the jaw
+            for (int b : middle) {
+                if (travel(b) >= 0.08f * most) continue;                 // b: does not
+                float dx = rest[3 * a] - rest[3 * b], dy = rest[3 * a + 1] - rest[3 * b + 1], dz = rest[3 * a + 2] - rest[3 * b + 2];
+                float far = dx * dx + dy * dy + dz * dz;
+                if (far < nearest) { nearest = far; lower = a; upper = b; }
+            }
+        }
+        if (upper < 0) return;
+        lipGapMM = (rest[3 * upper + 1] - rest[3 * lower + 1]) * 1000.0f;                 // y is up
+        float perUnit = (shut[3 * upper + 1] - shut[3 * lower + 1]) * 1000.0f;            // mm one unit of mouthClose opens the lips (negative)
+        if (lipGapMM > 0.1f && perUnit < -1e-3f) lipDose = (lipGapMM + 0.2f) / -perUnit;
+    }
 
     // For every blendshape, one vertex that stands for where it acts: of the vertices it moves at least
     // half as far as the one it moves most, the one nearest their middle. Skin that faces forward is
@@ -303,6 +356,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         orientation->getQuats(s.quats.data(), n);
         delete orientation;
         s.findAnchors();
+        s.measureLips(shared);
         s.lastWeights.assign(s.shapeCount, 0.0f);
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
@@ -404,6 +458,7 @@ void Renderer::setWeights(const float* weights, size_t count) {
     if (!s.loaded) return;
     std::vector<float> w(s.shapeCount, 0.0f);
     for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
+    if (s.closeIndex >= 0) w[(size_t) s.closeIndex] += s.lipDose;      // the lips at rest are shut (see lipSeal)
     auto& rm = s.engine->getRenderableManager();
     rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
     s.lastWeights = w;
@@ -416,6 +471,11 @@ void Renderer::setWeights(const float* weights, size_t count) {
 void Renderer::setYaw(float degrees) {
     impl->yaw = degrees;
     if (impl->loaded) impl->placeCamera();
+}
+
+void Renderer::lipSeal(float& gapMM, float& dose) const {
+    gapMM = impl->lipGapMM;
+    dose = impl->lipDose;
 }
 
 size_t Renderer::anchors(float* out, size_t shapes) const {

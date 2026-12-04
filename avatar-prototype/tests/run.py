@@ -301,6 +301,38 @@ def texture(report: Report):
         report.at_most(f"{fixture.name}: photo part differs on average by", mean, 0.05, " of 255")
 
 
+@check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")
+def lip_seal(report: Report):
+    import render_device_avatar
+    from avatarproto import filament_scene
+    from avatarproto.lips import LipGauge
+    from avatarproto.template import load_ict_template
+    binary = need(Path(filament_scene.BINARY))
+    template = load_ict_template(need(ROOT / "assets/template_ict/template.npz"))
+    source = read_pack(need(ROOT / "assets/core/template_ict.pack"))["render_src_v"]
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job")) + \
+        [p.parent for p in [ROOT / "out/device/avatar/avatar.job"] if p.exists()]
+    if not avatars:
+        raise Skip("no avatar written by the core in out/core_fixture/*/avatar")
+    for avatar in avatars:
+        job, out = avatar / "_device.job", avatar / "_device.rgba"
+        job.write_text(render_device_avatar.job_text(avatar, "ev", 64, render_device_avatar.FRAMES[:1]))
+        done = run([binary, job, out])
+        out.unlink(missing_ok=True)
+        told = re.search(r"lips at rest ([0-9.e+-]+) mm apart; mouthClose added to every pose: ([0-9.e+-]+)", done.stdout)
+        if done.returncode != 0 or not told:
+            raise Failure(f"{avatar.parent.name}: the renderer did not report the lips: {(done.stdout + done.stderr).strip()[-300:]}")
+        # The avatar's vertices back in the template's axes and numbering, for the Python measurement.
+        drawn = np.fromfile(avatar / "positions.f32", np.float32).reshape(-1, 3).astype(np.float64)
+        points = np.array(template.points, dtype=np.float64)
+        points[source] = np.stack([drawn[:, 0], -drawn[:, 2], drawn[:, 1]], axis=1)
+        gauge = LipGauge(template, points, template.blend_offsets)
+        dose = (gauge.neutral_gap + 0.2) / -gauge.per_shape[gauge.names.index("mouthClose")] if gauge.neutral_gap > 0.1 else 0.0
+        label = f"{avatar.parent.name}: lips {gauge.neutral_gap:.2f} mm apart at rest;"
+        report.at_most(f"{label} the renderer's measurement differs by", abs(float(told.group(1)) - gauge.neutral_gap), 0.01, " mm")
+        report.at_most(f"{label} its dose of mouthClose ({float(told.group(2)):.4f}) differs by", abs(float(told.group(2)) - dose), 5e-4)
+
+
 def real_speech(clip: str) -> tuple[subprocess.CompletedProcess, Path]:
     need(SPEECH_CLI)
     model = need(ROOT / "assets/core/speech_model.pack")

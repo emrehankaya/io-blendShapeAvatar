@@ -229,6 +229,9 @@ final class AvatarMetalView: UIView {
             problem = error.localizedDescription
         }
         guard problem == nil else { return }
+        var lipGap: Float = 0, lipDose: Float = 0
+        fresh.lipGap(&lipGap, dose: &lipDose)
+        print(String(format: "AVATAR lips at rest %.2f mm apart; mouthClose added to every pose %.4f", lipGap, lipDose))
         renderer = fresh
         started = CACurrentMediaTime()
         link = CADisplayLink(target: self, selector: #selector(step))
@@ -272,6 +275,7 @@ final class AvatarMetalView: UIView {
             heard = stream.advance()
         }
         let w = controller.weights(now: t, heard: heard)
+        if let live, live.recording { live.noteAvatar(w) }
         renderer.setWeights(w, count: Int32(w.count))
         // The slow sway gives way to the person's own head turn while their face is followed
         // (a reflection turns the way the person does; the limit keeps the face in the picture).
