@@ -13,7 +13,8 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
    tanıma kaydındaki gibi bir halkayla yönlendirir; poz uygun olup sabit durulunca fotoğraf
    kendiliğinden çekilir.
 2. **Oturtma.** Sabit topolojili bir baş şablonu (ICT-FaceKit Light) kişinin yüzüne oturtulur:
-   yüz noktaları (MediaPipe), yüzey normalleri (DAViD) ve iPhone'da TrueDepth derinliği.
+   iPhone'da yüz noktaları (MediaPipe) ve TrueDepth derinliği; derinlik sensörü olmayan telefonda
+   yüz noktaları ve fotoğraftan tahmin edilen yüzey normalleri (DAViD).
 3. **Doku.** Cilt dokusu fotoğraflardan şablonun UV düzenine pişirilir.
 4. **Rig.** Blendshape'ler şablonla birlikte gelir; her avatar aynı 55 şekli taşır
    (ARKit'in 52 şeklinden `tongueOut` dışındaki 51'i ve kaş ile yanak için dört ayrık şekil).
@@ -28,7 +29,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 
 | | iPhone 13 | Galaxy A56 | Mac |
 |---|---|---|---|
-| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,8 sn) | çalışıyor (15,2 sn; normal modeli işlemcide) | Python başvurusu |
+| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,1 sn; 4 Aralık'tan beri normal modeli olmadan, uygulama 196 MB) | çalışıyor (15,2 sn; normal modeli işlemcide) | Python başvurusu |
 | Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
@@ -122,7 +123,7 @@ ayrıntılı belgede yazılı:
 |---|---|---|
 | ICT-FaceKit Light | MIT | Baş şablonu ve blendshape'ler |
 | MediaPipe | Apache-2.0 | Yüz noktaları, cilt maskesi, Android'de canlı yüz ölçümü |
-| DAViD | MIT | Yüzey normali modeli |
+| DAViD | MIT | Yüzey normali modeli (Android ve Mac; iPhone'da derinlik aynı işi gördüğü için kullanılmıyor) |
 | Filament | Apache-2.0 | Çizim |
 | ONNX Runtime | MIT | Android'de normal modelini çalıştırma |
 

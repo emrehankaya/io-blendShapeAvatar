@@ -19,6 +19,7 @@ targets:
       - path: ../core/src          # the fitting core, shared with Android
       - path: ../core/include
       - path: Resources            # models, template pack, drawing data, scenes, materials (see README)
+        excludes: ["david_normal.mlpackage"]   # the normal model is not used on the iPhone: depth does its job (216 MB)
       - path: ../filament_renderer # the shared Filament renderer; main.cpp is the Mac test program
         includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
     dependencies:                  # Filament's iOS libraries (assets/filament-ios, v1.81.0; static)

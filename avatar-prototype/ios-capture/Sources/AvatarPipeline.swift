@@ -74,13 +74,12 @@ final class AvatarPipeline {
 
     /// The steps as the user sees them (the processing screen lists these); `run` reports each as it starts.
     enum Step: Int, CaseIterable {
-        case photos, face, surface, shape, texture, avatar
+        case photos, face, shape, texture, avatar
 
         var title: String {
             switch self {
             case .photos: return "Fotoğraflar hazırlanıyor"
             case .face: return "Yüz bulunuyor"
-            case .surface: return "Yüzey ayrıntısı çıkarılıyor"
             case .shape: return "Yüz şekli oturtuluyor"
             case .texture: return "Cilt dokusu hazırlanıyor"
             case .avatar: return "Avatar hazırlanıyor"
@@ -92,7 +91,6 @@ final class AvatarPipeline {
             switch self {
             case .photos: return "Fotoğraflar hazırlandı"
             case .face: return "Yüz bulundu"
-            case .surface: return "Yüzey ayrıntısı çıkarıldı"
             case .shape: return "Yüz şekli oturtuldu"
             case .texture: return "Cilt dokusu hazırlandı"
             case .avatar: return "Avatar hazır"
@@ -104,15 +102,18 @@ final class AvatarPipeline {
             switch self {
             case .photos: return 0.9
             case .face: return 0.6
-            case .surface: return 1.9
-            case .shape: return 0.3
-            case .texture: return 2.4
+            case .shape: return 0.4
+            case .texture: return 2.3
             case .avatar: return 0.1
             }
         }
     }
 
-    static func run(folder: URL, useNormals: Bool = true, useDepth: Bool = true, bakeTexture: Bool = true,
+    /// useNormals: also predict surface normals from each photo with the DAViD model and give them to the fit.
+    /// Off, and the model is not in the app: with a depth map for every shot the normals add nothing that could
+    /// be measured (README, "Derinlik varken DAViD gerekli mi?"), and the model is 216 MB and 1.7 s. It only
+    /// has an effect in a build that bundles david_normal.mlpackage again.
+    static func run(folder: URL, useNormals: Bool = false, useDepth: Bool = true, bakeTexture: Bool = true,
                     renderCheck: Bool = false, progress: ((Step) -> Void)? = nil) throws -> Outcome {
         var outcome = Outcome()
         progress?(.photos)
@@ -175,9 +176,9 @@ final class AvatarPipeline {
             lap("Cilt maskesi (\(shots.count) çekim)")
         }
 
-        // 4. Surface normals of the face in each photo.
+        // 4. Surface normals of the face in each photo (only when asked for and the model is in the app).
         var usedNormals = false
-        progress?(.surface)
+        progress?(.shape)
         if useNormals, let modelURL = Bundle.main.url(forResource: "david_normal", withExtension: "mlmodelc") {
             let configuration = MLModelConfiguration()
             configuration.computeUnits = .all
@@ -189,7 +190,6 @@ final class AvatarPipeline {
         }
 
         // 5. Fit.
-        progress?(.shape)
         guard let templatePath = Bundle.main.path(forResource: "template_ict", ofType: "pack") else {
             throw Failure.message("template_ict.pack uygulama paketinde yok.")
         }

@@ -202,7 +202,7 @@ kök `ContentView.swift`):
 |---|---|---|
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
 | Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
-| Oluşturma ilerlemesi | `ProcessingScreen.swift` | Altı adım (fotoğraflar, yüz, yüzey ayrıntısı, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
+| Oluşturma ilerlemesi | `ProcessingScreen.swift` | Beş adım (fotoğraflar, yüz, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
 | Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sağ üstte filtreler ("Yüzün nasıl sürüldüğünü gösteren filtreler"), sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
 `AvatarPipeline.run` her adımın başında haber verir (`progress`), ilerleme ekranı bunu izler;
@@ -444,7 +444,8 @@ uygulama paketinden okunur) ve **çizim**. Uygulamada "Avatarı oturt" ekranınd
   kadar. Yalnızca ~5 saniyelik ölçüm; iş planındaki "3 dakika boyunca ≥ 30 fps" ve ısı
   ölçülmedi.
 - Avatar dosyalarını yazma 0,01 sn; ilk üç karenin çizimi (yükleme dahil) 0,08 sn.
-  Çekimden çizilmiş avatara toplam yaklaşık 4,8 sn. Uygulama paketi 374 MB.
+  Çekimden çizilmiş avatara toplam yaklaşık 4,8 sn. Uygulama paketi 374 MB. (4 Aralık'ta normal
+  modeli iPhone uygulamasından çıkarıldı: 4,1 sn ve 196 MB; "Derinlik varken DAViD gerekli mi?".)
 
 Telefondaki avatarın Mac'tekinden bilinen farkları:
 
@@ -1686,7 +1687,16 @@ kalanı kişiden ölçülmüyor, şablonun istatistiğinden geliyor.
 - 14 çekimin kaç ayrı kişiye ait olduğu bilinmiyor.
 - Derinliğin bozuk ya da eksik geldiği bir çekimde (gözlük, güçlü güneş ışığı) DAViD yedek olurdu;
   o durum ölçülmedi.
-- Telefonun varsayılanı değiştirilmedi; DAViD hâlâ kullanılıyor.
+- Yüzün çevresi (kulaklar, başın dış çizgisi) iki yolda birbirinden görünür biçimde farklı çıkıyor;
+  hangisinin kişiye daha yakın olduğu ölçülemedi (taramalı veride ikisi de 1,9 mm).
+
+**Uygulanan (4 Aralık).** iPhone uygulamasından DAViD çıkarıldı: `AvatarPipeline.run` artık normal
+istemiyor (`useNormals` varsayılanı `false`), `project.yml` modeli pakete koymuyor, ilerleme
+ekranındaki "Yüzey ayrıntısı" adımı kalktı. iPhone 13'te aynı çekim 4,1 sn'de avatara dönüyor
+(DAViD ile 6,1–6,4 sn), paket 196 MB (412 MB idi). Kod yolu duruyor: modeli yeniden pakete koyan
+bir derlemede `-process <oturum> -normals` ile karşılaştırma yapılabilir. Mac'teki Python hattı ve
+Android değişmedi; ikisi de normalleri kullanmaya devam ediyor. Yeni hâliyle üretilen avatar
+telefonda elle henüz denenmedi.
 
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 

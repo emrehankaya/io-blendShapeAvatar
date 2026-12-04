@@ -190,8 +190,8 @@ struct TrueDepthCaptureApp: App {
             let started = CFAbsoluteTimeGetCurrent()
             do {
                 // "-nodepth" ignores the depth maps: the path a phone without a depth sensor takes.
-                // "-nonormals" leaves the normal model (DAViD) out: landmarks and, unless "-nodepth", depth only.
-                let outcome = try AvatarPipeline.run(folder: folder, useNormals: !CommandLine.arguments.contains("-nonormals"),
+                // "-normals" adds the normal model (DAViD) to the fit; it only works in a build that bundles the model.
+                let outcome = try AvatarPipeline.run(folder: folder, useNormals: CommandLine.arguments.contains("-normals"),
                                                      useDepth: !CommandLine.arguments.contains("-nodepth"), renderCheck: true)
                 for stage in outcome.stages {
                     print(String(format: "PIPELINE run %d  %@: %.0f ms", run, stage.name, stage.seconds * 1000))
