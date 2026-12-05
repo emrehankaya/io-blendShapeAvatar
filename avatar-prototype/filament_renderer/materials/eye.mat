@@ -1,10 +1,19 @@
-// Eyeball: flat-coloured parts under a wet, sharp clear-coat layer that gives a moving catchlight.
+// Eyeball: the iris as a picture laid on the cornea, the white around it, under a wet clear coat.
+//
+// Every vertex of an eyeball carries where it is on a flat disc centred on the top of the cornea
+// (vertex colour green and blue; the renderer works it out when it loads an avatar, see
+// eyeCoordinates in avatar_renderer.cpp): 0.5, 0.5 at the centre, the rim of the disc 45 degrees
+// away from it. The iris picture is looked up there, so its outline is a circle whatever the
+// triangles underneath look like. `irisRadius` is how far out on that disc the iris ends; the
+// picture itself reaches 1.3 iris radii, so that it carries its own edge and the white next to it.
 material {
     name : eye,
     shadingModel : lit,
     requires : [ color ],
     parameters : [
-        { type : float3, name : baseColor },
+        { type : sampler2d, name : iris },
+        { type : float, name : irisRadius },
+        { type : float3, name : scleraColor },
         { type : float, name : roughness },
         { type : float, name : aoStrength }
     ]
@@ -12,11 +21,18 @@ material {
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        material.baseColor.rgb = materialParams.baseColor;
-        material.roughness = materialParams.roughness;
-        material.reflectance = 0.5;
-        material.clearCoat = 1.0;
-        material.clearCoatRoughness = 0.03;
+        vec2 disc = getColor().gb * 2.0 - 1.0;
+        float t = length(disc) / materialParams.irisRadius;           // 1 at the edge of the iris
+        vec3 picture = texture(materialParams_iris, disc / materialParams.irisRadius / 1.3 * 0.5 + 0.5).rgb;
+        // The white: a little darker towards the back, where the lids and the socket shade it.
+        vec3 white = materialParams.scleraColor * mix(1.0, 0.78, smoothstep(1.4, 3.0, t));
+        material.baseColor.rgb = mix(picture, white, smoothstep(1.12, 1.3, t));
+        // The cornea is glossy and wet; the white is duller, so that it does not shine like porcelain.
+        float cornea = 1.0 - smoothstep(0.95, 1.35, t);
+        material.roughness = mix(0.42, materialParams.roughness, cornea);
+        material.reflectance = 0.35;
+        material.clearCoat = mix(0.22, 0.75, cornea);
+        material.clearCoatRoughness = mix(0.3, 0.07, cornea);
         material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
     }
 }

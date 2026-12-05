@@ -332,6 +332,13 @@ final class AvatarPipeline {
                                    &error, error.count) == 0 else {
                 throw Failure.message("Avatar yazılamadı: \(String(cString: error))")
             }
+            // The person's own iris and the colour of the white of their eyes, from the front photo.
+            var irisRead: Int32 = 0
+            guard avc_add_eyes(template, result.points, &textureViews, Int32(textureViews.count), avatarFolder.path, &irisRead,
+                               &error, error.count) == 0 else {
+                throw Failure.message("Gözler yazılamadı: \(String(cString: error))")
+            }
+            print("eyes: \(irisRead == 1 ? "iris read from the photo" : "too little of the eyes shows; an iris is painted")")
             outcome.avatarFolder = avatarFolder
             lap("Avatar dosyalarını yazma")
 

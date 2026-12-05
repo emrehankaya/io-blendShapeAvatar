@@ -89,7 +89,8 @@ Java_com_emrehan_avatarproto_Native_avatarFromFixture(JNIEnv* env, jclass, jstri
         float iris[3];
         avc_iris_color(views.data(), count, iris);
         std::string out = str(env, outDir);
-        if (avc_write_avatar(tpl, points, tex.rgb, tex.size, tex.skin_tone, iris, str(env, staticDir).c_str(), out.c_str(), error, sizeof(error)) != 0)
+        if (avc_write_avatar(tpl, points, tex.rgb, tex.size, tex.skin_tone, iris, str(env, staticDir).c_str(), out.c_str(), error, sizeof(error)) != 0 ||
+            avc_add_eyes(tpl, points, views.data(), count, out.c_str(), nullptr, error, sizeof(error)) != 0)
             throw std::runtime_error(error);
         if (FILE* f = std::fopen((out + "/texture.rgb").c_str(), "wb")) {
             std::fwrite(tex.rgb, 1, size_t(tex.size) * tex.size * 3, f);

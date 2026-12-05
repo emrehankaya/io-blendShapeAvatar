@@ -35,6 +35,13 @@ struct Frame {
 struct Job {
     std::string dir, materials, ibl, skybox, toneName = "pbrNeutral";
     std::string staticDir;      // where uvs, indices, deltas and ao live when they are shared by all avatars
+    // The iris as a picture (square RGBA8, the iris filling 1 / 1.3 of its half width, centred) and the colour
+    // of the white of the eye, both taken from the person's photographs when the avatar was made. Without
+    // them (avatars made before this existed) an iris is painted from the iris part's colour.
+    std::string irisTexture;
+    int irisSide = 0;
+    float irisRadius = 0;           // the iris' radius in metres; 0: where the parts' own iris band ends
+    float sclera[3] = {-1, -1, -1};
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;

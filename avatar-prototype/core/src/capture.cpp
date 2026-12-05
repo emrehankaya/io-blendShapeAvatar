@@ -106,7 +106,8 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
         auto t1 = std::chrono::steady_clock::now();
         float iris[3];
         avc_iris_color(photos.data(), count, iris);
-        if (avc_write_avatar(tpl, fit.points, texture.rgb, texture.size, texture.skin_tone, iris, static_dir, out_dir, error, error_size) != 0)
+        if (avc_write_avatar(tpl, fit.points, texture.rgb, texture.size, texture.skin_tone, iris, static_dir, out_dir, error, error_size) != 0 ||
+            avc_add_eyes(tpl, fit.points, photos.data(), count, out_dir, nullptr, error, error_size) != 0)
             throw std::runtime_error(error);
         if (FILE* f = std::fopen((std::string(out_dir) + "/texture.rgb").c_str(), "wb")) {      // for comparing textures across devices
             std::fwrite(texture.rgb, 1, size_t(texture.size) * texture.size * 3, f);

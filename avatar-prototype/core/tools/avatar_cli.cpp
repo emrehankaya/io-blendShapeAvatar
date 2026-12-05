@@ -43,6 +43,9 @@ int main(int argc, char** argv) {
         float iris[3];
         avc_iris_color(views.data(), count, iris);
         if (avc_write_avatar(tpl, points, tex.rgb, tex.size, tex.skin_tone, iris, argv[3], argv[4], error, sizeof(error)) != 0) throw std::runtime_error(error);
+        int picture = 0;
+        if (avc_add_eyes(tpl, points, views.data(), count, argv[4], &picture, error, sizeof(error)) != 0) throw std::runtime_error(error);
+        std::printf("eyes: %s\n", picture ? "the iris was read from the photo" : "too little of the eyes shows in the photo");
         std::printf("wrote %s: skin tone %.0f %.0f %.0f, iris %.0f %.0f %.0f\n", argv[4], tex.skin_tone[0], tex.skin_tone[1], tex.skin_tone[2],
                     iris[0], iris[1], iris[2]);
         avc_texture_free(&tex);

@@ -482,7 +482,40 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
   arasında boşluk açılıyor (denendi). Göz kürelerinin yeri hâlâ fotoğraftaki iristen ölçülmüyor.
   Eski avatarlar yeniden üretilmedikçe eski gözleriyle kalır.
 - **Göz bantları sabit.** Gözbebeği / iris / göz akı üçgenleri şablonda bir kez belirlenir
-  (Mac her avatarda açıya göre yeniden ayırıyordu).
+  (Mac her avatarda açıya göre yeniden ayırıyordu). 5 Aralık'tan beri iris bu üçgenlerle değil,
+  aşağıdaki resimle çizilir; bantlar yalnızca eski avatarların iris rengini taşır.
+- **Göz, kişinin kendi fotoğrafından (5 Aralık).** Göz küresi yüz dokusunun parçası olamaz: kapaklar
+  üzerinden kayar ve bakış döner, bu yüzden ayrı bir nesnedir. Ama eskiden üzerine sabit renkler
+  boyanıyordu: göz akı 237/255 (kâğıt beyazı), iris tek renk, hepsi ıslak cam gibi parlak. Yüz ise
+  fotoğrafın kendi ışığını taşıyor; göz bu yüzden yüze göre parlıyor, iris de üçgen kenarları
+  boyunca tırtıklı görünüyordu. Ölçüm (iPhone 13, 15 çekim): fotoğrafta göz akı, çevresindeki cildin
+  0,6–1,8 katı parlaklıkta (çoğunda 1,0–1,45); bizim çizimde yaklaşık 2 katıydı. Şimdi:
+  - **Okuma** (`eye_picture`, Python `avatarproto/texture.py` ve C++ `avc_add_eyes`): en önden çekilmiş
+    fotoğrafta iki iris, merkezlerinden (MediaPipe iris noktaları) dışarı 26 halka hâlinde okunur.
+    Yalnızca gözün ortasından geçen yatay bir şerit kullanılır (iris yarıçapının 0,4'ü; gerisini
+    kapaklar örter ve kapak noktaları bunu ayırt edecek kadar sıkı değildir), ekran ve oda yansımaları
+    (irisin ortancasının 1,8 katından parlak pikseller) atılır. Her halkanın ortanca rengiyle yuvarlak
+    bir resim boyanır (128 px): hafif lifler, her zaman koyu bir gözbebeği, kenarın ötesinde göz akı.
+  - **Göz akının rengi:** irisin yanındaki piksellerin parlak yüzde 40'ının en az renkli olanları
+    (kirpik ve kapak gölgesi değil, cilt değil). Renginin yarısı alınır (bu boyutta pikseller kapakla
+    karışır ve ışığın rengini taşır) ve parlaklığı çevredeki cildin 1,2–1,6 katı arasında tutulur.
+  - **İrisin boyu:** fotoğraftaki iris yarıçapının iki iris merkezi arasındaki uzaklığa oranı,
+    oturtulan kafadaki göz aralığıyla çarpılır (bu kişide 5,9 mm; eskiden küre üzerinde sabit 27,5°,
+    yani 7,1 mm idi).
+  - **Çizim** (`eye.mat`, `eyeCoordinates`): çizici her göz küresinin köşelerine, korneanın tepesini
+    merkez alan düz bir daire üzerindeki yerini yazar (küre arkadaki köşelerden, kornea tepesi küreden
+    en çok taşan köşelerden bulunur); malzeme irisi oradan okur, yani iris hangi üçgenlerin üzerinde
+    olursa olsun yuvarlaktır. Parlaklık kornea üzerinde azaltıldı (clear coat 1,0 → 0,75), göz akında
+    çok daha az (0,22, pürüzlülük 0,42).
+  - Avatar klasörüne `iris.rgba` ile `avatar.job` sonuna `iris iris.rgba 128 <yarıçap, m>` ve
+    `sclera r g b` satırları yazılır. Bu satırlar yoksa (eski avatarlar) çizici, iris bandının
+    renginden bir iris boyar ve göz akını 0,80 / 0,78 / 0,76 alır.
+  - **Sınırı:** telefonun ön kamerası irisin liflerini çözmüyor (iris 12 MP fotoğrafta yaklaşık 140
+    piksel, kamera tarafından yumuşatılmış). Fotoğraftan gelen, irisin rengi, koyuluğunun merkezden
+    kenara değişimi, boyu ve göz akının o ışıktaki rengidir; lifler boyanır. Kirpikler ve üst
+    kapağın göze düşürdüğü gölge hâlâ yok.
+  - C++ ile Python aynı resmi veriyor (fark 0/255, üç örnekte); telefonda okuma milisaniyeler sürüyor
+    (avatar üretimi 4,1–4,2 sn olarak kaldı).
 - **Nötr dudak kapatma** telefonda avatar yazılırken yapılmıyor (`close_neutral_lips` yalnızca Mac'te);
   4 Aralık'tan beri çizici aynı düzeltmeyi çizerken uyguluyor (aşağıda "Dinlenirken dudaklar").
 - Arka plan 1024 yerine 512 px.
@@ -1419,6 +1452,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[files]` Gözler: C++ kafasında her göz küresinin yatay dönmesi | 0,05° | 0,0000006° |
 | `[files]` Dudaklar: çizicinin dinlenme aralığı ölçümü ve eklediği `mouthClose`, Python'la | 0,01 mm; 0,0005 | 0,000004 mm; 0,00000004 |
 | `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
+| `[files]` Göz resmi: fotoğraftan okunan iris ve göz akı rengi, C++ ile Python; ayrıca iris yarıçapı 4,8–7,2 mm, gözbebeği koyu, göz akı 215/255'ten parlak değil | resim 1/255; renk 0,01/255; yarıçap 0,0001 | 0; 0,0001; 0,0000008 |
 | `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |
 | `[files]` Gerçek model: C++ ile iPhone'un Core ML yolu (kayıtlı sonuç) | ortalama 0,0003; en çok 0,01 | 0,00006; 0,0026 |
 | `[iphone]` Akış telefonda: parçalar ile bütün klip | fark tam 0; 0,1 sn'lik ses en çok 20 ms | 0; 2,5 ms |

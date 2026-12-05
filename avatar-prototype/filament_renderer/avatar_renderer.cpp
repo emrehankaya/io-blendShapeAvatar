@@ -85,6 +85,8 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "exposure") in >> aperture >> shutter >> iso;
         else if (key == "look") in >> toneName >> contrast >> saturation >> bloom >> vignette >> shadowSoftness;
         else if (key == "skin") in >> skinRoughness >> thickness >> sssColor[0] >> sssColor[1] >> sssColor[2] >> sssPower >> aoStrength;
+        else if (key == "iris") in >> irisTexture >> irisSide >> irisRadius;
+        else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
         else if (key == "part") {
             Part p;
             in >> p.name >> p.material >> p.offset >> p.count >> p.color[0] >> p.color[1] >> p.color[2] >> p.roughness >> p.texture >> p.texW >> p.texH;
@@ -128,6 +130,127 @@ struct Renderer::Impl {
     int framesDrawn = 0;
     std::vector<int> anchorVertex;          // per blendshape: the skin vertex it stands for, or -1
     std::vector<float> lastWeights;
+    float irisRadius = 0.6f;                // how far out on the eye's disc the iris ends (see eyeCoordinates)
+
+    // Where every eyeball vertex is on a flat disc centred on the top of its cornea, written to the vertex
+    // colours' green and blue (red is ambient occlusion): 0.5, 0.5 at the centre, the rim 45 degrees away.
+    // The eye material looks the iris up there. The eyeball is a globe with the cornea bulging out of it:
+    // the globe is found from the back seven tenths of its vertices, the cornea's top from the vertices
+    // that stand furthest out of it. Also notes how far out the iris ends, from the parts' own iris band.
+    void eyeCoordinates() {
+        const float* rest = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::map<std::string, std::vector<const Part*>> eyes;
+        for (const Part& p : job.parts)
+            if (p.material == "eye") eyes[p.name.substr(0, p.name.find(':'))].push_back(&p);
+        double rimSum = 0, measured = 0;
+        int rimCount = 0, globes = 0;
+        for (const auto& [name, group] : eyes) {
+            std::vector<uint32_t> verts;
+            std::map<uint32_t, int> bands;          // bit 1: in the iris band, bit 2: in the white
+            for (const Part* p : group)
+                for (size_t i = p->offset; i < p->offset + p->count && i < indices.size() / 4; i++) {
+                    verts.push_back(index[i]);
+                    if (p->name.size() > 5 && p->name.compare(p->name.size() - 5, 5, ":iris") == 0) bands[index[i]] |= 1;
+                    if (p->name.size() > 7 && p->name.compare(p->name.size() - 7, 7, ":sclera") == 0) bands[index[i]] |= 2;
+                }
+            std::sort(verts.begin(), verts.end());
+            verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
+            if (verts.size() < 20) continue;
+            // The globe: a sphere through the vertices at the back (smallest z; the head looks along +z).
+            std::vector<float> depth;
+            for (uint32_t v : verts) depth.push_back(rest[3 * v + 2]);
+            std::sort(depth.begin(), depth.end());
+            float back = depth[(size_t) (0.7 * (depth.size() - 1))];
+            double m[4][5] = {{0}};                 // normal equations of |p|^2 = 2 c.p + k
+            for (uint32_t v : verts) {
+                if (rest[3 * v + 2] > back) continue;
+                double p[3] = {rest[3 * v], rest[3 * v + 1], rest[3 * v + 2]};
+                double row[5] = {2 * p[0], 2 * p[1], 2 * p[2], 1, p[0] * p[0] + p[1] * p[1] + p[2] * p[2]};
+                for (int i = 0; i < 4; i++)
+                    for (int j = 0; j < 5; j++) m[i][j] += row[i] * row[j];
+            }
+            bool solved = true;
+            for (int i = 0; i < 4 && solved; i++) {     // Gauss-Jordan with pivoting
+                int pivot = i;
+                for (int r = i + 1; r < 4; r++)
+                    if (std::fabs(m[r][i]) > std::fabs(m[pivot][i])) pivot = r;
+                if (std::fabs(m[pivot][i]) < 1e-18) { solved = false; break; }
+                for (int j = 0; j < 5; j++) std::swap(m[i][j], m[pivot][j]);
+                for (int r = 0; r < 4; r++) {
+                    if (r == i) continue;
+                    double f = m[r][i] / m[i][i];
+                    for (int j = i; j < 5; j++) m[r][j] -= f * m[i][j];
+                }
+            }
+            if (!solved) continue;
+            double c[3] = {m[0][4] / m[0][0], m[1][4] / m[1][1], m[2][4] / m[2][2]};
+            double radius = std::sqrt(std::max(m[3][4] / m[3][3] + c[0] * c[0] + c[1] * c[1] + c[2] * c[2], 0.0));
+            if (job.irisRadius > 0 && radius > 0) {     // the person's own iris: so many metres across on this globe
+                measured += std::asin(std::min(job.irisRadius / radius, 0.95)) / (M_PI / 4);
+                globes++;
+            }
+            // The cornea's top: the middle of the vertices that stand at least six tenths as far out of the globe as the furthest.
+            double most = 0;
+            auto out = [&](uint32_t v) {
+                double d[3] = {rest[3 * v] - c[0], rest[3 * v + 1] - c[1], rest[3 * v + 2] - c[2]};
+                return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - radius;
+            };
+            for (uint32_t v : verts) most = std::max(most, out(v));
+            double axis[3] = {0, 0, 0};
+            for (uint32_t v : verts) {
+                double o = out(v);
+                if (o < 0.6 * most) continue;
+                for (int d = 0; d < 3; d++) axis[d] += o * (rest[3 * v + d] - c[d]);
+            }
+            double length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            if (length < 1e-12) continue;
+            for (double& a : axis) a /= length;
+            // Across the disc: "up" is the head's up made square to the axis, "right" completes the three.
+            double up[3] = {-axis[1] * axis[0], 1 - axis[1] * axis[1], -axis[1] * axis[2]};
+            length = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            for (double& u : up) u /= length;
+            double right[3] = {up[1] * axis[2] - up[2] * axis[1], up[2] * axis[0] - up[0] * axis[2], up[0] * axis[1] - up[1] * axis[0]};
+            for (uint32_t v : verts) {
+                double d[3] = {rest[3 * v] - c[0], rest[3 * v + 1] - c[1], rest[3 * v + 2] - c[2]};
+                length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                double along = (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) / length;
+                double theta = std::acos(std::min(std::max(along, -1.0), 1.0));
+                double x = d[0] * right[0] + d[1] * right[1] + d[2] * right[2], y = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+                double across = std::sqrt(x * x + y * y), rho = std::min(theta / (M_PI / 4), 1.0);
+                if (across < 1e-12) { x = 1; y = 0; across = 1; }
+                colors[4 * v + 1] = (uint8_t) std::lround(255 * (0.5 + 0.5 * rho * x / across));
+                colors[4 * v + 2] = (uint8_t) std::lround(255 * (0.5 + 0.5 * rho * y / across));
+                if (bands[v] == 3) {                // on the line between the iris band and the white
+                    rimSum += theta / (M_PI / 4);
+                    rimCount++;
+                }
+            }
+        }
+        if (globes > 0) irisRadius = (float) std::min(std::max(measured / globes, 0.3), 0.95);
+        else if (rimCount > 0) irisRadius = (float) std::min(std::max(rimSum / rimCount, 0.3), 0.95);
+    }
+
+    // An iris painted from one colour, for avatars that come without a picture of the person's own: a dark
+    // pupil, the colour lighter around it and darker towards the edge, fine streaks, then the white.
+    static std::vector<uint8_t> paintedIris(int side, const float iris[3], const float white[3]) {
+        std::vector<uint8_t> out((size_t) side * side * 4, 255);
+        auto smooth = [](double a, double b, double x) { double t = std::min(std::max((x - a) / (b - a), 0.0), 1.0); return t * t * (3 - 2 * t); };
+        for (int r = 0; r < side; r++)
+            for (int c = 0; c < side; c++) {
+                double x = ((c + 0.5) / side * 2 - 1) * 1.3, y = ((r + 0.5) / side * 2 - 1) * 1.3;      // in iris radii
+                double rho = std::sqrt(x * x + y * y), phi = std::atan2(y, x);
+                double streaks = 1 + 0.07 * std::sin(19 * phi + 4 * rho) + 0.05 * std::sin(43 * phi - 7 * rho);
+                double shade = (0.75 + 0.75 * smooth(0.3, 0.6, rho)) * (1 - 0.6 * smooth(0.72, 1.0, rho)) * streaks;
+                double pupil = 1 - smooth(0.26, 0.34, rho), outside = smooth(0.96, 1.06, rho);
+                for (int k = 0; k < 3; k++) {
+                    double v = iris[k] * shade * (1 - pupil) + 0.01 * pupil;
+                    v = v * (1 - outside) + white[k] * outside;
+                    out[((size_t) r * side + c) * 4 + k] = (uint8_t) std::lround(255 * std::min(std::max(v, 0.0), 1.0));
+                }
+            }
+        return out;
+    }
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
     float lipGapMM = 0, lipDose = 0;
     std::vector<float> lipPerShape;         // mm each blendshape opens the inner lips per unit (empty when not measured)
@@ -367,6 +490,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.lastWeights.assign(s.shapeCount, 0.0f);
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
+        s.eyeCoordinates();
 
         VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
@@ -400,6 +524,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::REPEAT);
         sampler.setAnisotropy(8);
         float3 sssColor{job.sssColor[0], job.sssColor[1], job.sssColor[2]};
+        Texture* irisTexture = nullptr;
+        float3 scleraColor{0.8f, 0.78f, 0.76f};
         for (auto const& p : job.parts) {
             if (!mats.count(p.material)) throw std::runtime_error("unknown material " + p.material);
             MaterialInstance* mi = mats[p.material]->createInstance(p.name.c_str());
@@ -428,7 +554,32 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 mi->setParameter("subsurfacePower", job.sssPower);
                 mi->setParameter("aoStrength", job.aoStrength);
             } else if (p.material == "eye") {
-                mi->setParameter("baseColor", RgbType::sRGB, color);
+                if (!irisTexture) {             // one picture of the iris for every part of both eyes
+                    float white[3] = {0.80f, 0.78f, 0.76f}, iris[3] = {0.3f, 0.22f, 0.15f};
+                    if (job.sclera[0] >= 0) for (int k = 0; k < 3; k++) white[k] = job.sclera[k];
+                    for (const Part& q : job.parts)
+                        if (q.name.size() > 5 && q.name.compare(q.name.size() - 5, 5, ":iris") == 0)
+                            for (int k = 0; k < 3; k++) iris[k] = q.color[k];
+                    int side = 128;
+                    if (!job.irisTexture.empty() && job.irisSide > 0) {
+                        s.pixels.push_back(readFile(job.irisTexture[0] == '/' ? job.irisTexture : job.dir + "/" + job.irisTexture));
+                        side = job.irisSide;
+                        if (s.pixels.back().size() != (size_t) side * side * 4) throw std::runtime_error("iris picture size does not match the job: " + job.irisTexture);
+                    } else {
+                        s.pixels.push_back(Impl::paintedIris(side, iris, white));
+                    }
+                    irisTexture = Texture::Builder().width((uint32_t) side).height((uint32_t) side).levels(0xff)
+                            .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::SRGB8_A8)
+                            .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
+                    irisTexture->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), s.pixels.back().size(),
+                            Texture::Format::RGBA, Texture::Type::UBYTE));
+                    irisTexture->generateMipmaps(*engine);
+                    for (int k = 0; k < 3; k++) scleraColor[k] = white[k];
+                }
+                mi->setParameter("iris", irisTexture, TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR,
+                                                                    TextureSampler::WrapMode::CLAMP_TO_EDGE));
+                mi->setParameter("irisRadius", s.irisRadius);
+                mi->setParameter("scleraColor", RgbType::sRGB, scleraColor);
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("aoStrength", job.aoStrength);
             } else {

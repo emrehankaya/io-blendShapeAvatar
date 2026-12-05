@@ -214,6 +214,137 @@ def iris_color(views: list[View]) -> np.ndarray:
     return np.median(px[keep], axis=0)
 
 
+# The eyelids' outline in MediaPipe's landmarks, one ring per eye.
+EYE_OUTLINES = ((33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246),
+                (362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398))
+IRIS_PICTURE_REACH = 1.3        # the iris picture reaches this many iris radii from its centre
+IRIS_RINGS = 26                 # the photo's iris is read in rings this many to the picture's reach
+SCLERA_FALLBACK = (196.0, 186.0, 178.0)
+
+
+def _inside_outline(x: np.ndarray, y: np.ndarray, outline: np.ndarray, margin: float) -> np.ndarray:
+    """Which of the points lie inside the closed outline, at least `margin` away from it."""
+    inside = np.zeros(x.shape, dtype=bool)
+    near = np.full(x.shape, np.inf)
+    for i in range(len(outline)):
+        (ax, ay), (bx, by) = outline[i], outline[(i + 1) % len(outline)]
+        crosses = ((ay > y) != (by > y)) & (x < ax + (y - ay) * (bx - ax) / np.where(by == ay, 1e-12, by - ay))
+        inside ^= crosses
+        along = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / max((bx - ax) ** 2 + (by - ay) ** 2, 1e-12), 0.0, 1.0)
+        near = np.minimum(near, np.hypot(x - ax - along * (bx - ax), y - ay - along * (by - ay)))
+    return inside & (near >= margin)
+
+
+def eye_picture(views: list[View], side: int = 128) -> dict:
+    """The person's own iris and the colour of the white of their eyes, from the most frontal photo.
+
+    A phone's front camera does not resolve the fibres of an iris (it is some 60 pixels across and
+    smoothed by the camera), and the lids cover part of it. What the photo does give is how dark the
+    iris is at each distance from its centre, its colour, how soft its edge is, how large it is next to
+    the distance between the eyes, and the colour the white of the eye has in that light. So both irises
+    are read in rings around their centres (MediaPipe's iris landmarks), and a round picture is painted
+    from the rings. Only a level band through the middle of each eye is read (the lids cover the rest,
+    and the landmarks' outline of the lids is too generous to tell where), and no reflections.
+
+    The white is what is brightest and least coloured beside the iris. In a photo it is about as bright
+    as the skin around the eye, far from paper white, and that is the colour returned: the avatar's skin
+    is the photo's too, so the two then belong to the same light. Two corrections: at this size the
+    white's pixels are mixed with the lids' and take the light's colour, so half of its colour is taken
+    out; and it is kept between 1.2 and 1.6 times as bright as that skin, for the photos in which hardly
+    any white shows (the avatar's lids shade it again when it is drawn).
+
+    Returns {"picture": side x side x 3 uint8 (the iris fills 1 / IRIS_PICTURE_REACH of its half width),
+    "sclera": the white's colour 0..255, "radius": the iris radius as a fraction of the distance between
+    the two iris centres, "samples": how many photo pixels the rings were read from}.
+    """
+    v = min(views, key=lambda v: abs(v.yaw_deg()))
+    img = v.image.astype(np.float64)
+    P = np.asarray(v.obs.points, dtype=np.float64)
+    h, w = img.shape[:2]
+    centres, rings = (468, 473), ((469, 470, 471, 472), (474, 475, 476, 477))
+    across = max(float(np.linalg.norm(P[centres[1]] - P[centres[0]])), 1e-9)
+    ring_px = [[] for _ in range(IRIS_RINGS)]
+    white_px, skin_px, radii = [], [], []
+    for e in range(2):
+        c = P[centres[e]]
+        radius = max(float(np.mean([np.linalg.norm(P[i] - c) for i in rings[e]])), 1.0)
+        radii.append(radius)
+        outline = P[list(min(EYE_OUTLINES, key=lambda o: float(np.linalg.norm(P[list(o)].mean(0) - c))))]
+        reach = int(np.ceil(2.4 * radius))
+        x0, x1 = max(int(c[0]) - reach, 0), min(int(c[0]) + reach, w - 1)
+        y0, y1 = max(int(c[1]) - reach, 0), min(int(c[1]) + reach, h - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
+        rho = np.hypot(xx - c[0], yy - c[1]) / radius
+        fx, fy = xx.astype(np.float64), yy.astype(np.float64)
+        seen = _inside_outline(fx, fy, outline, 0.07 * radius) & (np.abs(yy - c[1]) < 0.4 * radius)
+        skin_px.append(img[y0:y1 + 1, x0:x1 + 1][~_inside_outline(fx, fy, outline, 0.0) & (np.abs(yy - c[1]) > 0.9 * radius)])
+        patch = img[y0:y1 + 1, x0:x1 + 1]
+        lum = patch.mean(2)
+        iris = seen & (rho < 0.9)
+        if iris.sum() < 12:
+            continue
+        # Reflections of the screen and the room: far brighter than the iris they sit on.
+        glint = lum > 1.8 * np.median(lum[iris]) + 12.0
+        for k in range(IRIS_RINGS):
+            lo, hi = k * IRIS_PICTURE_REACH / IRIS_RINGS, (k + 1) * IRIS_PICTURE_REACH / IRIS_RINGS
+            pick = seen & (rho >= lo) & (rho < hi) & ~(glint & (rho < 1.0))
+            ring_px[k].append(patch[pick])
+        white_px.append(patch[seen & (rho >= 1.15) & (rho < 2.3)])
+    out = {"picture": None, "sclera": np.array(SCLERA_FALLBACK), "radius": float(np.mean(radii)) / across if radii else 0.0, "samples": 0}
+    profile = np.full((IRIS_RINGS, 3), np.nan)
+    for k in range(IRIS_RINGS):
+        px = np.concatenate(ring_px[k]) if ring_px[k] else np.zeros((0, 3))
+        out["samples"] += len(px)
+        if len(px) >= 6:
+            profile[k] = np.median(px, axis=0)
+    have = np.where(~np.isnan(profile[:, 0]))[0]
+    if len(have) < IRIS_RINGS // 2:
+        return out                                       # too little of the eyes shows in the photo
+    for k in range(IRIS_RINGS):                          # a ring nothing was read from takes its nearest neighbour's colour
+        if np.isnan(profile[k, 0]):
+            profile[k] = profile[have[np.argmin(np.abs(have - k))]]
+    smooth = profile.copy()
+    smooth[1:-1] = 0.25 * profile[:-2] + 0.5 * profile[1:-1] + 0.25 * profile[2:]
+    white = np.concatenate(white_px) if white_px else np.zeros((0, 3))
+    skin = np.concatenate(skin_px) if skin_px else np.zeros((0, 3))
+    if len(white) >= 30 and len(skin) >= 30:
+        lum = white.mean(1)                              # the brighter part: not lashes, not the lids' shadow
+        bright = white[lum >= np.percentile(lum, 60)]
+        chroma = (bright.max(1) - bright.min(1)) / np.maximum(bright.max(1), 1.0)
+        sclera = np.median(bright[chroma <= np.percentile(chroma, 40)], axis=0)      # the least coloured of it: not skin
+        around = float(np.median(skin.mean(1)))
+        sclera = 0.5 * sclera + 0.5 * sclera.mean()
+        level = float(np.clip(sclera.mean(), 1.2 * around, 1.6 * around))
+        out["sclera"] = np.clip(sclera * level / max(float(sclera.mean()), 1.0), 0.0, 255.0)
+    out["picture"] = paint_iris(smooth, out["sclera"], side)
+    return out
+
+
+def _smoothstep(a: float, b: float, x: np.ndarray) -> np.ndarray:
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def paint_iris(profile: np.ndarray, sclera: np.ndarray, side: int = 128) -> np.ndarray:
+    """A round iris from its colour at each distance from the centre (IRIS_RINGS rings to IRIS_PICTURE_REACH
+    iris radii): faint fibres, a pupil that is always dark, and the white of the eye beyond the edge."""
+    axis = ((np.arange(side) + 0.5) / side * 2 - 1) * IRIS_PICTURE_REACH
+    x, y = np.meshgrid(axis, axis)
+    rho, phi = np.hypot(x, y), np.arctan2(y, x)
+    at = np.clip(rho / IRIS_PICTURE_REACH * IRIS_RINGS - 0.5, 0.0, IRIS_RINGS - 1.0)
+    lo = np.minimum(at.astype(np.int64), IRIS_RINGS - 2)
+    f = (at - lo)[..., None]
+    col = profile[lo] * (1 - f) + profile[lo + 1] * f
+    fibres = 1 + (0.06 * np.sin(19 * phi + 4 * rho) + 0.04 * np.sin(43 * phi - 7 * rho)) * _smoothstep(0.3, 0.45, rho) * (1 - _smoothstep(0.85, 1.0, rho))
+    pupil = 1 - _smoothstep(0.24, 0.36, rho)
+    col = col * fibres[..., None] * (1 - 0.8 * pupil[..., None])
+    beyond = _smoothstep(1.1, 1.25, rho)[..., None]
+    col = col * (1 - beyond) + np.asarray(sclera, dtype=np.float64) * beyond
+    return np.clip(np.round(col), 0, 255).astype(np.uint8)
+
+
 def eye_texture(tpl: Template, points: np.ndarray, iris_rgb: np.ndarray, size: int = 512) -> np.ndarray:
     """The template ships without its eye texture, so paint one: sclera, an iris in the
     person's eye colour, and a pupil, placed by each texel's angle to the gaze direction."""

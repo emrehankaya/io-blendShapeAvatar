@@ -36,6 +36,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Canlı ayna | çalışıyor, telefonda denendi (ARKit) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
 | Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
 | Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
+| Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod derlemeye bağlandı, **telefonda denenmedi** | aynı kod; C++ ile Python birebir aynı |
 | Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
 
 Galaxy A56 ölçümleri 3 Aralık'ta, o günkü arayüzle alındı; 4 Aralık'ta yazılan Android

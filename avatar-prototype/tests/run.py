@@ -315,6 +315,36 @@ def texture(report: Report):
         report.at_most(f"{fixture.name}: photo part differs on average by", mean, 0.05, " of 255")
 
 
+@check("files", "eyes: the iris picture and the white's colour read from the photos, C++ against the Python reference")
+def eyes(report: Report):
+    import compare_eyes
+    need(ROOT / "core/build/avatar_cli")
+    need(ROOT / "assets/core/template_ict.pack")
+    fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/texture_input.pack"))
+    if not fixtures:
+        raise Skip("no texture fixture in out/core_fixture (make one with tools/export_core.py texture <capture> <folder>)")
+    import contextlib
+    import io
+    for fixture in fixtures:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = compare_eyes.run(fixture)
+        report.equal(f"{fixture.name}: a picture was made (C++, Python):", r["made"], (True, True))
+        report.at_most(f"{fixture.name}: the iris picture differs by", r["picture"], 1, " of 255")
+        report.at_most(f"{fixture.name}: the white's colour differs by", r["sclera"], 0.01, " of 255")
+        report.at_most(f"{fixture.name}: the iris' radius differs by a share of", r["radius"], 1e-4)
+        # What a person's eye is like, whoever it is: an iris about 12 mm across, a dark pupil, and a white
+        # that is duller than paper (the avatars' eyes used to be drawn at 237 of 255).
+        report.at_least(f"{fixture.name}: iris radius", r["radius_mm"], 4.8, " mm")
+        report.at_most(f"{fixture.name}: iris radius", r["radius_mm"], 7.2, " mm")
+        report.at_most(f"{fixture.name}: brightness of the white", float(np.mean(r["white"])), 215, " of 255")
+        got = r["got"].astype(np.float64)
+        side = got.shape[0]
+        report.true(f"{fixture.name}: the picture is opaque", bool((got[..., 3] == 255).all()))
+        report.at_most(f"{fixture.name}: the pupil is darker than the iris around it by a factor of",
+                       float(got[side // 2, side // 2, :3].mean() / max(got[side // 2, side // 2 + side // 5, :3].mean(), 1.0)), 0.6)
+        report.at_most(f"{fixture.name}: the picture's corner is the white's colour, to", float(np.abs(got[0, 0, :3] - r["white"]).max()), 0.51, " of 255")
+
+
 @check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")
 def lip_seal(report: Report):
     import render_device_avatar
