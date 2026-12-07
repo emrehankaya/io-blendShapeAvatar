@@ -53,6 +53,36 @@ struct TrueDepthCaptureApp: App {
             }
             exit(0)
         }
+        // `... -- -thumbs [session folder name]` draws the list's small picture of every avatar anew (after the
+        // drawing itself has changed: lashes, the lids' shadow) and, for the named session, a large picture into
+        // tmp/draw_check.png for looking at on the Mac. No camera.
+        if let i = CommandLine.arguments.firstIndex(of: "-thumbs") {
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let sessions = ((try? FileManager.default.contentsOfDirectory(atPath: documents.path)) ?? []).sorted()
+            var drawn = 0
+            for name in sessions {
+                let avatar = documents.appendingPathComponent(name).appendingPathComponent("avatar")
+                guard FileManager.default.fileExists(atPath: avatar.appendingPathComponent("avatar.job").path) else { continue }
+                do {
+                    try AvatarScene.writeThumbnail(avatarFolder: avatar)
+                    drawn += 1
+                } catch {
+                    print("THUMBS \(name): \(error.localizedDescription)")
+                }
+            }
+            print("THUMBS drew \(drawn) small pictures anew")
+            if i + 1 < CommandLine.arguments.count {
+                let avatar = documents.appendingPathComponent(CommandLine.arguments[i + 1]).appendingPathComponent("avatar")
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("draw_check.png")
+                do {
+                    try AvatarScene.writeThumbnail(avatarFolder: avatar, width: 1170, height: 1463, to: file)
+                    print("THUMBS wrote tmp/draw_check.png")
+                } catch {
+                    print("THUMBS large picture: \(error.localizedDescription)")
+                }
+            }
+            exit(0)
+        }
         // `... -- -export <session folder name | latest> [clip] [dikey|kare|yatay] [scene]` writes the video of
         // that session's avatar speaking a bundled clip to Documents/Videolar without the UI and prints the
         // timings. Three of the drawn frames are saved as PNG in tmp/video_check, for checking the file on the Mac.

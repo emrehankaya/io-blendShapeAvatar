@@ -42,6 +42,9 @@ struct Job {
     int irisSide = 0;
     float irisRadius = 0;           // the iris' radius in metres; 0: where the parts' own iris band ends
     float sclera[3] = {-1, -1, -1};
+    // Draw the eyelashes and the lids' shadow, where the drawing data has them (lashes.txt); `lashes 0` in a job
+    // leaves them out, for comparing.
+    bool lashes = true;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;

@@ -3,7 +3,7 @@
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 F="$HERE/../assets/filament/filament"
-for m in skin eye mouth; do
+for m in skin eye mouth lash lidshade; do
   "$F/bin/matc" -p desktop -a metal -o "$HERE/materials/$m.filamat" "$HERE/materials/$m.mat"
 done
 clang++ -std=c++20 -O2 -fno-rtti -I"$F/include" "$HERE/main.cpp" "$HERE/avatar_renderer.cpp" -o "$HERE/filament_render" \

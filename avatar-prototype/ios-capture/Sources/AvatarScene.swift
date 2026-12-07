@@ -87,7 +87,7 @@ enum AvatarScene {
 
     /// A small picture of the avatar itself (resting face, from the front), kept next to it as
     /// thumb.png for the list of avatars.
-    static func writeThumbnail(avatarFolder: URL, scene: String = "ev", width: Int = 480, height: Int = 600) throws {
+    static func writeThumbnail(avatarFolder: URL, scene: String = "ev", width: Int = 480, height: Int = 600, to file: URL? = nil) throws {
         let renderer = AvatarFilament(offscreenWithWidth: Int32(width), height: Int32(height))
         if let problem = renderer.loadJob(try jobText(avatarFolder: avatarFolder, scene: scene, width: width, height: height)) {
             throw AvatarPipeline.Failure.message("Çizim hazırlanamadı: \(problem)")
@@ -99,7 +99,7 @@ enum AvatarScene {
         guard let data = renderer.drawAndReadRGBA(), data.count == width * height * 4 else {
             throw AvatarPipeline.Failure.message("Kare okunamadı.")
         }
-        savePNG(rgba: [UInt8](data), width: width, height: height, to: avatarFolder.appendingPathComponent("thumb.png"))
+        savePNG(rgba: [UInt8](data), width: width, height: height, to: file ?? avatarFolder.appendingPathComponent("thumb.png"))
     }
 
     /// How fast the phone draws the animated avatar off screen (no display, so no 60 Hz cap):

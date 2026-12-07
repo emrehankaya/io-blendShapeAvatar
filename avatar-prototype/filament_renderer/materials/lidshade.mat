@@ -1,0 +1,38 @@
+// The shadow the lids (and the lashes) throw on the eye: the template's shell over the eye's opening, drawn as
+// a darkening that is strongest under the upper lid's edge and gone a few millimetres below it, with a fainter
+// one along the lower lid. The texture coordinates are not a picture's: x is the distance from the upper lid's
+// edge and y from the lower lid's, in millimetres, as measured on the template (tools/export_lashes.py); the
+// shell moves with the lids, so the shadow stays under the lid as the eye closes. The vertex colour's red is how
+// much of the shadow a point gets (none at the corners of the eye). The shell lies on the eyeball in places, so
+// its inside (green: 0 on the rim, 1 a millimetre in) is drawn `lift` metres nearer the camera, along the line
+// of sight: that changes what it is in front of, not where it is seen.
+material {
+    name : lidshade,
+    shadingModel : unlit,
+    blending : transparent,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0, color ],
+    parameters : [
+        { type : float, name : upper },         // how dark right under the upper lid (0..1)
+        { type : float, name : upperReach },    // millimetres over which it falls to a third
+        { type : float, name : lower },
+        { type : float, name : lowerReach },
+        { type : float, name : lift }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 eye = getWorldFromViewMatrix()[3].xyz;
+        material.worldPosition.xyz += normalize(eye - material.worldPosition.xyz) * (materialParams.lift * material.color.g);
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 d = max(getUV0(), vec2(0.0));
+        float dark = materialParams.upper * exp(-d.x / materialParams.upperReach)
+                   + materialParams.lower * exp(-d.y / materialParams.lowerReach);
+        material.baseColor = vec4(0.0, 0.0, 0.0, clamp(dark, 0.0, 0.9) * getColor().r);
+    }
+}

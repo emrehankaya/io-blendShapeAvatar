@@ -87,6 +87,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "skin") in >> skinRoughness >> thickness >> sssColor[0] >> sssColor[1] >> sssColor[2] >> sssPower >> aoStrength;
         else if (key == "iris") in >> irisTexture >> irisSide >> irisRadius;
         else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
+        else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
         else if (key == "part") {
             Part p;
             in >> p.name >> p.material >> p.offset >> p.count >> p.color[0] >> p.color[1] >> p.color[2] >> p.roughness >> p.texture >> p.texW >> p.texH;
@@ -119,6 +120,12 @@ struct Renderer::Impl {
     float yaw = 0;
     size_t shapeCount = 0;
     utils::Entity avatarEntity;
+    // The eyelashes and the lids' shadow: a second mesh, tied to this avatar's lids when it is loaded (see lashes).
+    utils::Entity lashEntity;
+    bool hasLashes = false;
+    std::vector<uint8_t> lashData;
+    std::map<std::string, Material*> lashMaterials;
+    std::vector<float> lashPositions;
     std::vector<MaterialInstance*> mouthInstances, instances;
     std::vector<bool> mouthIsTeeth;         // per mouth instance: teeth (lit as soon as the lips part) or gums and tongue
     std::vector<Material*> materialList;
@@ -252,6 +259,122 @@ struct Renderer::Impl {
             }
         return out;
     }
+
+    // The eyelashes and the lids' shadow (tools/export_lashes.py; lashes.txt and lashes.u8 beside the other
+    // drawing data, lash.filamat and lidshade.filamat beside the other materials). They are the template's own
+    // cards and shell with the template's own blendshapes; what is worked out here is where they stand on this
+    // avatar: every vertex is a weighted sum of vertices of this avatar's lids and eyeballs plus an offset, the
+    // lashes' offsets scaled by the width of this eye. Without the files the avatar is drawn as before.
+    void lashes(const std::string& shared, const std::string& materialDir, MorphTargetBuffer*& morphOut) {
+        std::ifstream text(shared + "/lashes.txt");
+        std::ifstream lashMat(materialDir + "/lash.filamat"), shadeMat(materialDir + "/lidshade.filamat");
+        if (!text || !lashMat || !shadeMat) return;
+        size_t n = 0, indexCount = 0, shapes = 0, k = 0, texW = 0, texH = 0;
+        struct Range { std::string material; size_t offset, count; };
+        struct Scale { size_t first, count; int a, b; float apart; };
+        std::vector<Range> ranges;
+        std::vector<Scale> scales;
+        std::string line;
+        while (std::getline(text, line)) {
+            std::istringstream in(line);
+            std::string key;
+            in >> key;
+            if (key == "mesh") in >> n >> indexCount >> shapes >> k;
+            else if (key == "texture") in >> texW >> texH;
+            else if (key == "part") { Range r; in >> r.material >> r.offset >> r.count; ranges.push_back(r); }
+            else if (key == "scale") { Scale c; in >> c.first >> c.count >> c.a >> c.b >> c.apart; scales.push_back(c); }
+        }
+        lashData = readFile(shared + "/lashes.u8");
+        const size_t offsetsAt = 0, anchorsAt = offsetsAt + n * 12, weightsAt = anchorsAt + n * k * 4, uvsAt = weightsAt + n * k * 4,
+                     coloursAt = uvsAt + n * 8, indicesAt = coloursAt + n * 4, deltasAt = indicesAt + indexCount * 4,
+                     strandsAt = deltasAt + shapes * n * 12;
+        if (!n || shapes != shapeCount || lashData.size() != strandsAt + texW * texH)
+            throw std::runtime_error("lashes.u8 does not match lashes.txt or the avatar's blendshapes");
+        const float* offsets = (const float*) (lashData.data() + offsetsAt);
+        const int32_t* anchors = (const int32_t*) (lashData.data() + anchorsAt);
+        const float* weights = (const float*) (lashData.data() + weightsAt);
+        const float* rest = (const float*) positions.data();
+        const size_t drawn = (size_t) job.vertexCount;
+        std::vector<float> scale(n, 1.0f);
+        for (const Scale& c : scales) {
+            if (c.a < 0 || c.b < 0 || (size_t) c.a >= drawn || (size_t) c.b >= drawn || c.apart <= 0) continue;
+            float d[3] = {rest[3 * c.a] - rest[3 * c.b], rest[3 * c.a + 1] - rest[3 * c.b + 1], rest[3 * c.a + 2] - rest[3 * c.b + 2]};
+            float ratio = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / c.apart;
+            ratio = std::fmin(std::fmax(ratio, 0.7f), 1.4f);
+            for (size_t i = c.first; i < c.first + c.count && i < n; i++) scale[i] = ratio;
+        }
+        lashPositions.assign(n * 3, 0.0f);
+        for (size_t i = 0; i < n; i++) {
+            for (int d = 0; d < 3; d++) lashPositions[3 * i + d] = scale[i] * offsets[3 * i + d];
+            for (size_t j = 0; j < k; j++) {
+                int a = anchors[i * k + j];
+                if (a < 0 || (size_t) a >= drawn) throw std::runtime_error("lashes.u8 names a vertex this avatar does not have");
+                for (int d = 0; d < 3; d++) lashPositions[3 * i + d] += weights[i * k + j] * rest[3 * a + d];
+            }
+        }
+
+        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(3)
+                .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                .attribute(VertexAttribute::UV0, 1, VertexBuffer::AttributeType::FLOAT2)
+                .attribute(VertexAttribute::COLOR, 2, VertexBuffer::AttributeType::UBYTE4).normalized(VertexAttribute::COLOR)
+                .build(*engine);
+        vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(lashPositions.data(), lashPositions.size() * sizeof(float)));
+        vb->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(lashData.data() + uvsAt, n * 8));
+        vb->setBufferAt(*engine, 2, VertexBuffer::BufferDescriptor(lashData.data() + coloursAt, n * 4));
+        IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) indexCount).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(lashData.data() + indicesAt, indexCount * 4));
+        MorphTargetBuffer* morph = MorphTargetBuffer::Builder().vertexCount(n).count(shapes).withPositions(true).withTangents(false).build(*engine);
+        for (size_t s = 0; s < shapes; s++)
+            morph->setPositionsAt(*engine, s, (const float3*) (lashData.data() + deltasAt + s * n * 12), n);
+        morphOut = morph;
+
+        Texture* strands = Texture::Builder().width((uint32_t) texW).height((uint32_t) texH).levels(0xff)
+                .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::R8)
+                .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
+        strands->setImage(*engine, 0, Texture::PixelBufferDescriptor(lashData.data() + strandsAt, texW * texH, Texture::Format::R, Texture::Type::UBYTE));
+        strands->generateMipmaps(*engine);
+        TextureSampler along(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR);
+        along.setWrapModeS(TextureSampler::WrapMode::REPEAT);                 // the layers are shifted along the lid
+        along.setWrapModeT(TextureSampler::WrapMode::CLAMP_TO_EDGE);
+        along.setAnisotropy(8);
+
+        std::vector<MaterialInstance*> made;
+        for (const Range& r : ranges) {
+            const char* name = r.material == "lash" ? "lash" : "lidshade";
+            if (!packages.count(name)) {
+                packages[name] = readFile(materialDir + "/" + name + ".filamat");
+                Material* m = Material::Builder().package(packages[name].data(), packages[name].size()).build(*engine);
+                if (!m) throw std::runtime_error(std::string("material '") + name + "' was not built for this platform");
+                materialList.push_back(m);
+                lashMaterials[name] = m;
+            }
+            MaterialInstance* mi = lashMaterials[name]->createInstance(name);
+            if (r.material == "lash") {
+                mi->setParameter("strands", strands, along);
+                mi->setParameter("baseColor", RgbType::sRGB, float3{0.06f, 0.042f, 0.035f});
+            } else {
+                mi->setParameter("upper", 0.42f);
+                mi->setParameter("upperReach", 1.5f);
+                mi->setParameter("lower", 0.10f);
+                mi->setParameter("lowerReach", 0.7f);
+                mi->setParameter("lift", 0.0015f);
+            }
+            made.push_back(mi);
+            instances.push_back(mi);
+        }
+        lashEntity = utils::EntityManager::get().create();
+        RenderableManager::Builder rb(ranges.size());
+        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(false).receiveShadows(false).morphing(morph);
+        for (size_t i = 0; i < ranges.size(); i++) {
+            // The shadow first, the lashes over it.
+            rb.geometry(i, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, ranges[i].offset, ranges[i].count)
+              .material(i, made[i]).morphing(0, i, 0).blendOrder(i, ranges[i].material == "lash" ? 1 : 0);
+        }
+        rb.build(*engine, lashEntity);
+        scene->addEntity(lashEntity);
+        hasLashes = true;
+    }
+
     // How much of the outside light reaches each vertex of the mouth's inside, written into its colour's green
     // (red is ambient occlusion): 1 for the front teeth, which stand right behind the lips and are lit as soon as
     // the lips part, falling to 0 at the back teeth and the throat, which stay dark until the mouth is wide open.
@@ -412,6 +535,10 @@ Renderer::~Renderer() {
         if (s.loaded) {
             s.scene->remove(s.avatarEntity);
             s.engine->destroy(s.avatarEntity);
+        }
+        if (s.hasLashes) {
+            s.scene->remove(s.lashEntity);
+            s.engine->destroy(s.lashEntity);
         }
         for (auto* mi : s.instances) s.engine->destroy(mi);
         for (auto* m : s.materialList) s.engine->destroy(m);
@@ -625,6 +752,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         }
         rb.build(*engine, s.avatarEntity);
         s.scene->addEntity(s.avatarEntity);
+        MorphTargetBuffer* lashMorph = nullptr;
+        if (job.lashes) s.lashes(shared, job.materials, lashMorph);
         s.loaded = true;
         s.placeCamera();
         std::vector<float> zero(s.shapeCount, 0.0f);
@@ -644,6 +773,7 @@ void Renderer::setWeights(const float* weights, size_t count) {
     if (s.closeIndex >= 0) w[(size_t) s.closeIndex] += s.lipDose;      // the lips at rest are shut (see lipSeal)
     auto& rm = s.engine->getRenderableManager();
     rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
+    if (s.hasLashes) rm.setMorphWeights(rm.getInstance(s.lashEntity), w.data(), w.size());
     s.lastWeights = w;
     // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
     // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a

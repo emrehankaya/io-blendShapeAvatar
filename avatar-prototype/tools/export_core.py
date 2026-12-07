@@ -1,7 +1,8 @@
 """Writes what the C++ fitting core (core/) needs, and reference results to test it against.
 
     export_core.py template                 -> assets/core/template_ict.pack and assets/core/render_ict/
-                                               (once per template)
+                                               (once per template; also the lashes and the lids' shadow,
+                                               tools/export_lashes.py)
     export_core.py scenes                   -> assets/core/scenes/ (lighting presets for the phone)
     export_core.py fixture <capture> <out>  -> <out>/input.pack + <out>/expected.pack
     export_core.py texture <capture> <out>  -> <out>/texture_input.pack + texture_expected.pack
@@ -252,6 +253,8 @@ def export_fixture(capture: Path, out: Path) -> None:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "template":
         print("wrote", export_template())
+        import export_lashes                    # needs the pack just written (which vertices are drawn)
+        export_lashes.main()
     elif len(sys.argv) == 4 and sys.argv[1] == "fixture":
         export_fixture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
     elif len(sys.argv) >= 2 and sys.argv[1] == "scenes":

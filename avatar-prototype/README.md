@@ -461,9 +461,9 @@ bağlar; `Sources/FilamentBridge.{h,mm}` Swift'e açar.
 ```bash
 # Bir kez: Filament'in iOS paketi (32 MB) assets/filament-ios/ altına açılır:
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-ios.tgz
-.venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi)
+.venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi; kirpikler dahil)
 .venv/bin/python tools/export_core.py scenes       # assets/core/scenes/ (üç sahne: ayar metni + ışık + 512 px arka plan)
-for m in skin eye mouth; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/
 
 ./core/build.sh && ./core/build/avatar_cli assets/core/template_ict.pack out/core_fixture/ad/texture_input.pack "$PWD/assets/core/render_ict" "$PWD/out/core_fixture/ad/avatar"
@@ -537,13 +537,64 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
     renginden bir iris boyar ve göz akını 0,80 / 0,78 / 0,76 alır.
   - **Sınırı:** telefonun ön kamerası irisin liflerini çözmüyor (iris 12 MP fotoğrafta yaklaşık 140
     piksel, kamera tarafından yumuşatılmış). Fotoğraftan gelen, irisin rengi, koyuluğunun merkezden
-    kenara değişimi, boyu ve göz akının o ışıktaki rengidir; lifler boyanır. Kirpikler ve üst
-    kapağın göze düşürdüğü gölge hâlâ yok.
+    kenara değişimi, boyu ve göz akının o ışıktaki rengidir; lifler boyanır. (Kirpikler ve üst
+    kapağın göze düşürdüğü gölge 7 Aralık'ta eklendi; aşağıda "Kirpikler ve kapak gölgesi".)
   - C++ ile Python aynı resmi veriyor (fark 0/255, üç örnekte); telefonda okuma milisaniyeler sürüyor
     (avatar üretimi 4,1–4,2 sn olarak kaldı).
 - **Nötr dudak kapatma** telefonda avatar yazılırken yapılmıyor (`close_neutral_lips` yalnızca Mac'te);
   4 Aralık'tan beri çizici aynı düzeltmeyi çizerken uyguluyor (aşağıda "Dinlenirken dudaklar").
 - Arka plan 1024 yerine 512 px.
+
+### Kirpikler ve kapak gölgesi (7 Aralık 2026)
+
+Avatarın gözleri çıplaktı: kapak kenarı keskin bir çizgiyle bitiyor, göz akı kapağın altına kadar aynı
+parlaklıkta kalıyordu. İkisi de şablonun (ICT-FaceKit, MIT) içinde hazır duruyordu ve o güne dek
+gizliydi; yeni bir model, indirme ya da dış hizmet yok.
+
+- **Kirpikler** (`M_EyeLashes`): göz başına altı kart (üst kapak boyunca üç kat, alt kapak boyunca üç
+  kat; her biri 19 × 6 nokta, üsttekiler 8–10 mm, alttakiler 5–7 mm). Kartların kök sırası şablonda
+  kapak kenarındaki cilt noktalarıyla tam çakışıyor (0,00 mm). Kartlara, kökten uca incelen, hafifçe
+  eğilen, bir kısmı uçta birleşen kırkar kıl çizilmiş bir örtü dokusu (1024 × 256, tek kanal) konur;
+  göz köşelerine doğru kıllar kısalır, kökte yumuşak koyu bir çizgi kalır. Alt kirpikler %55 güçte.
+- **Kapak gölgesi** (`M_EyeOcclusion`): göz açıklığına gerilmiş, göz küresinin hemen önünde duran bir
+  kabuk; kenarı iki kapağın kenar noktalarıyla çakışıyor (0,06 mm). Resim taşımaz: her noktasına üst
+  ve alt kapak kenarına uzaklığı (şablonda, mm) yazılır, malzeme bundan bir kararma hesaplar. Üst
+  kapağın hemen altında %42, 1,5 mm'de bunun üçte biri; alt kapak boyunca %10; göz köşelerine 4 mm
+  kala söner (ilk denemede göz pınarında koyu bir leke çıkıyordu).
+- **Kişiye nasıl oturuyor.** Avatar dosyaları yalnızca çizilen eski noktaları tutar ve bu değişmedi.
+  Yeni her nokta, avatarın zaten sahip olduğu noktalara bağlanır:
+  `yer = Σ ağırlık × (avatarın noktası) + ölçek × fark`. Bir kirpik noktası, kökünün durduğu kapak
+  noktasına (ağırlık 1) bağlıdır, fark kirpiğin kendisidir ve o gözün genişliğinin şablondakine
+  (27,3 mm) oranıyla ölçeklenir. Kabuğun noktaları en yakın dört kapak ve göz küresi noktasına,
+  yakın olan daha ağır olacak biçimde bağlıdır. Toplamı çizici avatarı yüklerken yapar
+  (`avatar_renderer.cpp`, `Impl::lashes`); **daha önce üretilmiş avatarlar da, yeniden üretilmeden,
+  kirpiklerini alır** (telefondaki 17 avatarın küçük resimleri yeniden çizildi).
+- **Hareket.** Blendshape farkları şablonun kendisinindir (bir göz kırpma üst kirpikleri 17 mm
+  indirir); kökler kapakla aynı farkı taşıdığı için kirpik kapaktan ayrılmaz, gölge de göz
+  kapanırken kapağın altında kalır.
+- **Çizim.** İkinci bir ağ (1672 nokta, 2672 üçgen, iki malzeme: `lash.mat`, `lidshade.mat`), ikisi
+  de saydam ve ışıksız: kirpik her ışıkta neredeyse siyahtır ve bir kartın, kılı doğru aydınlatacak
+  bir yüzey yönü yoktur. Kabuk şablonda yer yer göz küresine değiyor (en az 0,0 mm, ortanca 0,7 mm);
+  içi, bakış doğrusu boyunca kameraya 1,5 mm yaklaştırılarak çizilir. Bu, noktanın ekranda nerede
+  göründüğünü değil yalnızca neyin önünde olduğunu değiştirir.
+- **Dosyalar:** `tools/export_lashes.py` → `assets/core/render_ict/lashes.txt` + `lashes.u8`
+  (1,5 MB; `export_core.py template` de çağırır). Dosyalar ya da iki malzeme yoksa avatar eskisi gibi
+  çizilir; iş dosyasında `lashes 0` satırı da onları kapatır (karşılaştırma için).
+
+**Bakılanlar.** Mac'te beş avatar (iPhone'da, A56'da ve Mac'te üretilmiş olanlar), üç sahne,
+altı poz (dinlenme, 25° dönük, yarım ve tam kapalı göz, aşağı bakış,
+açık göz): kirpikler her birinde kapak kenarında, kapalı gözde kapakla birlikte iniyor
+(`out/lashes/*_eyes.jpg`, `*_face.jpg`). iPhone 13'te kamerasız çizim (`-thumbs <oturum>`,
+`tmp/draw_check.png`) Mac'tekiyle aynı görünüyor; çizim hızı `-fps` ile 63–69 kare/sn (önce 63–75).
+Sınama (`[files] lashes`): bağlar şablonun kendisine uygulanınca noktalar şablondaki yerlerine
+0,0000005 mm içinde düşüyor; bir avatarda kirpikli ve kirpiksiz çizim arasındaki fark resmin
+%0,3'ü ve yalnızca göz şeridinde.
+
+**Sınırlar.** Kirpiklerin rengi sabit koyu kahve, boyu ve sıklığı şablonun; kişinin fotoğrafından
+okunmuyor. Dar açılmış gözde gölge göz akının büyük bölümünü kaplıyor (ilk ayar %62 idi ve gözü
+fazla kararttığı için %42'ye indirildi). Yarı kapalı gözde üst kirpikler göz açıklığının alt
+kısmının önüne düşüyor (kartların eğriliği şablonun). **Ekranda canlı yüzle ya da konuşurken henüz
+bakılmadı; Android'de derleniyor, telefonda denenmedi.**
 
 ### Telefonda sesle sürüş (3 Aralık 2026)
 
@@ -1129,7 +1180,7 @@ Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köp
 # Bir kez: Filament'in Android yerel paketi (87 MB) assets/filament-android/ altına açılır:
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-android-native.tgz
 A=android-app/app/src/main/assets
-for m in skin eye mouth; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
 cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
 
@@ -1638,6 +1689,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[files]` Oturtma: C++ ile Python (`out/core_fixture`) | köşe başına 0,1 mm | 0,05 mm |
 | `[files]` Gözler: C++ kafasında her göz küresinin yatay dönmesi | 0,05° | 0,0000006° |
 | `[files]` Dudaklar: çizicinin dinlenme aralığı ölçümü ve eklediği `mouthClose`, Python'la | 0,01 mm; 0,0005 | 0,000004 mm; 0,00000004 |
+| `[files]` Kirpikler: bağlar şablona uygulanınca şablondaki yer; avatarda yalnızca göz şeridi değişir | 0,01 mm; resmin %3'ü, satırların %22–52'si | 0,0000005 mm; %0,3, %35–40 |
 | `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
 | `[files]` Göz resmi: fotoğraftan okunan iris ve göz akı rengi, C++ ile Python; ayrıca iris yarıçapı 4,8–7,2 mm, gözbebeği koyu, göz akı 215/255'ten parlak değil | resim 1/255; renk 0,01/255; yarıçap 0,0001 | 0; 0,0001; 0,0000008 |
 | `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |

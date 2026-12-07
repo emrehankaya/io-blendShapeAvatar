@@ -398,6 +398,65 @@ def live_lip_seal(report: Report):
                            abs(seal[name] / measured[name] - 1), 0.15)
 
 
+@check("files", "lashes: tied back to the template they stand where the template has them; on an avatar they change the eyes only")
+def lashes(report: Report):
+    import subprocess
+    static = ROOT / "assets/core/render_ict"
+    if not (static / "lashes.u8").exists():
+        raise Skip("no lashes in assets/core/render_ict (tools/export_lashes.py writes them)")
+    from avatarproto.export_scn import TO_SCN
+    from avatarproto.pack import read_pack
+    from avatarproto.templates import get_template
+    head = {line.split()[0]: line.split()[1:] for line in (static / "lashes.txt").read_text().splitlines() if not line.startswith(("part", "scale"))}
+    n, index_count, shapes, k = (int(x) for x in head["mesh"])
+    blob = (static / "lashes.u8").read_bytes()
+    offsets = np.frombuffer(blob, "<f4", n * 3, 0).reshape(n, 3)
+    anchors = np.frombuffer(blob, "<i4", n * k, n * 12).reshape(n, k)
+    weights = np.frombuffer(blob, "<f4", n * k, n * 12 + n * k * 4).reshape(n, k)
+    indices = np.frombuffer(blob, "<u4", index_count, n * 12 + n * k * 8 + n * 8 + n * 4)
+    tpl = get_template("ict")
+    src_v = read_pack(ROOT / "assets/core/template_ict.pack")["render_src_v"]
+    rest = tpl.points[src_v] @ TO_SCN.T
+    placed = offsets + np.einsum("vk,vkd->vd", weights.astype(np.float64), rest[anchors])
+    # Every vertex written is a vertex of the template's lashes or lid shell, each once.
+    parts = np.isin(tpl.tri_subset, [tpl.subset_id("M_EyeLashes"), tpl.subset_id("M_EyeOcclusion")])
+    wanted = tpl.points[np.unique(tpl.tris[parts])] @ TO_SCN.T
+    report.equal("vertices:", n, len(wanted))
+    report.equal("triangles:", index_count // 3, int(parts.sum()))
+    report.equal("blendshapes:", shapes, len(tpl.blend_names))
+    from scipy.spatial import cKDTree
+    report.at_most("tied to the template itself, furthest from the template's own lashes and shell:", float(cKDTree(wanted).query(placed)[0].max()) * 1000, 0.01, " mm")
+    report.at_most("largest index:", int(indices.max()), n - 1)
+    report.at_most("weights of a vertex, furthest from summing to 1:", float(np.abs(weights.sum(1) - 1).max()), 1e-5)
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    from render_device_avatar import job_text
+    from avatarproto import filament_scene as fs
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job"))
+    if not avatars:
+        raise Skip("no avatar written by the core in out/core_fixture/*/avatar")
+    fs.build()
+    side = 400
+    for avatar in avatars:
+        shots = []
+        for on in (0, 1):
+            job, out = avatar / "_lashes.job", avatar / "_lashes.rgba"
+            job.write_text(f"lashes {on}\n" + job_text(avatar, "ev", side, [(0.0, {}), (25.0, {"eyeBlinkLeft": 1.0, "eyeBlinkRight": 1.0})]))
+            done = subprocess.run([str(fs.BINARY), str(job), str(out)], capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Failure("drawing failed: " + (done.stdout + done.stderr)[-300:])
+            shots.append(np.fromfile(out, dtype=np.uint8).reshape(2, side, side, 4)[..., :3].astype(np.int32))
+            job.unlink(); out.unlink()
+        for frame, pose in enumerate(("resting", "eyes shut, head turned")):
+            changed = np.abs(shots[1][frame] - shots[0][frame]).max(-1) > 12
+            rows = np.nonzero(changed.any(1))[0]
+            report.at_least(f"{avatar.parent.name}, {pose}: pixels the lashes and the shadow change:", int(changed.sum()), 150)
+            report.at_most(f"{avatar.parent.name}, {pose}: share of the picture they change:", float(changed.mean()), 0.03)
+            if len(rows):
+                report.at_least(f"{avatar.parent.name}, {pose}: highest changed row, as a share of the height:", rows[0] / side, 0.22)
+                report.at_most(f"{avatar.parent.name}, {pose}: lowest changed row, as a share of the height:", rows[-1] / side, 0.52)
+
+
 @check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")
 def lip_seal(report: Report):
     import render_device_avatar

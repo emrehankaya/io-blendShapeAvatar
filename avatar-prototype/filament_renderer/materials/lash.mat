@@ -1,0 +1,23 @@
+// Eyelashes: the template's cards along the lids' edges, with hairs painted on them (tools/export_lashes.py).
+// The texture says how much of a point lashes cover (red; row 0 is the root), the vertex colour's red how
+// strongly this card shows (the lower lashes less). Not lit: lashes are nearly black in any light, and a card
+// has no normal that would light a hair properly.
+material {
+    name : lash,
+    shadingModel : unlit,
+    blending : transparent,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0, color ],
+    parameters : [
+        { type : sampler2d, name : strands },
+        { type : float3, name : baseColor }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float cover = texture(materialParams_strands, getUV0()).r * getColor().r;
+        material.baseColor = vec4(materialParams.baseColor * cover, cover);
+    }
+}
