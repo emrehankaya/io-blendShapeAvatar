@@ -133,6 +133,60 @@ int main(int argc, char** argv) {
                     ++failures;
                 }
             }
+            // Brows. The tracker gives one value for both inner brows; an avatar with a shape for each side must get it on
+            // the side whose outer brow is up, and on both when the outer brows are level. Gains multiply what is left
+            // after the rest is taken off. Mirrored: the person's left is the avatar's right.
+            {
+                const char* brow_shapes[] = {"browInnerUp", "browInnerUpLeft", "browInnerUpRight", "browOuterUpLeft", "browOuterUpRight", "browDownLeft", "jawOpen"};
+                c = avc_controller_create_face(brow_shapes, 7, &speech);
+                const char* given[] = {"browInnerUp", "browOuterUp_L", "browOuterUp_R", "browDown_R", "jawOpen"};
+                const float gains[] = {2.0f, 1.5f, 1.5f, 1.25f};
+                const float rests[] = {0.2f, 0.0f, 0.0f, 0.2f, 0.0f};
+                avc_controller_set_live_gains(c, AVC_FACE_LIVE, given, gains, 4, 1);
+                avc_controller_set_live_rest(c, AVC_FACE_LIVE, given, rests, 5, 1);
+                // fed: inner, the person's left outer, right outer, right down, jaw; expected: merged, inner left, inner right, outer left, outer right, down left, jaw
+                const float cases[][12] = {
+                    {0.6f, 0.0f, 0.0f, 0.2f, 0.3f,   0, 1.0f, 1.0f, 0, 0, 0, 0.3f},                            // both inner brows, outer level
+                    {0.6f, 0.85f, 0.05f, 0.2f, 0.0f, 0, 0.2f, 1.0f, 0.075f, 1.275f, 0, 0},                     // the person's left brow: the avatar's right
+                    {0.6f, 0.05f, 0.85f, 0.6f, 0.0f, 0, 1.0f, 0.2f, 1.275f, 0.075f, 0.625f, 0},                // the person's right brow, and that side's brow down
+                    {0.2f, 0.4f, 0.4f, 0.2f, 1.0f,   0, 0, 0, 0.6f, 0.6f, 0, 1.0f},                            // inner at rest
+                };
+                std::vector<float> brow_row(7);
+                double now = 0, worst = 0;
+                for (const auto& one : cases) {
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        avc_controller_set_live(c, AVC_FACE_LIVE, given, one, 5, 1);
+                        avc_controller_evaluate(c, now, brow_row.data());
+                    }
+                    for (int k = 0; k < 7; ++k) worst = std::max(worst, double(std::fabs(brow_row[size_t(k)] - one[5 + k])));
+                }
+                avc_controller_free(c);
+                // An avatar with one shape for both inner brows gets the value there, with its gain; and without gains nothing changes.
+                const char* plain_shapes[] = {"browInnerUp", "browOuterUpLeft"};
+                c = avc_controller_create_face(plain_shapes, 2, &speech);
+                avc_controller_set_live_gains(c, AVC_FACE_LIVE, given, gains, 4, 1);
+                const float fed[] = {0.5f, 0.0f, 0.8f, 0.0f, 0.0f};
+                for (int i = 0; i < 90; ++i) {
+                    now += 1 / 60.0;
+                    avc_controller_set_live(c, AVC_FACE_LIVE, given, fed, 5, 1);
+                    avc_controller_evaluate(c, now, brow_row.data());
+                }
+                worst = std::max({worst, double(std::fabs(brow_row[0] - 1.0f)), double(std::fabs(brow_row[1] - 1.2f))});
+                avc_controller_set_live_gains(c, AVC_FACE_LIVE, nullptr, nullptr, 0, 1);
+                for (int i = 0; i < 90; ++i) {
+                    now += 1 / 60.0;
+                    avc_controller_set_live(c, AVC_FACE_LIVE, given, fed, 5, 1);
+                    avc_controller_evaluate(c, now, brow_row.data());
+                }
+                worst = std::max({worst, double(std::fabs(brow_row[0] - 0.5f)), double(std::fabs(brow_row[1] - 0.8f))});
+                avc_controller_free(c);
+                std::printf("live layer's brows (one inner value shared between the sides, gains): largest difference from the expected weights %.3g\n", worst);
+                if (worst > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the live layer's brows are not as expected (%.3g)\n", worst);
+                    ++failures;
+                }
+            }
             out["live_times"] = avc::make_f32({uint32_t(live_times.size())}, live_times.data());
             out["live_activity"] = avc::make_f32({uint32_t(live_times.size())}, live_activity.data());
             out["live_weights"] = avc::make_f32({uint32_t(live_times.size()), uint32_t(names.size())}, live_weights.data());

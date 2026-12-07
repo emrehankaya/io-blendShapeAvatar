@@ -33,7 +33,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
 | Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
-| Canlı ayna | çalışıyor, telefonda denendi (ARKit) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
+| Canlı ayna | çalışıyor, telefonda denendi (ARKit); 7 Aralık: kaşlar ARKit'in kastettiği kadar hareket ediyor ve tek kaş ayrı kalkıyor (ölçüldü ve sınandı, **canlı yüzle henüz denenmedi**) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
 | Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
 | Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
 | Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod derlemeye bağlandı, **telefonda denenmedi** | aynı kod; C++ ile Python birebir aynı |

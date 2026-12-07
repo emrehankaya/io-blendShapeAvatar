@@ -29,6 +29,8 @@ struct Layer {
     mutable bool fresh = false;         // fed since the last evaluate
     mutable double fed_at = -1e9, seen_at = -1e9;
     std::vector<float> rest;            // Live: the tracker's value for each shape while the person's face rests
+    std::vector<float> gain;            // Live: what a shape's value is multiplied by after its rest is taken off
+    float inner_rest = 0, inner_gain = 1;   // the same two for the tracker's one value for both inner brows
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
 };
 
@@ -54,6 +56,7 @@ struct avc_controller {
     std::map<std::string, int> index;
     std::vector<Layer> layers;
     int blink_left = -1, blink_right = -1;
+    int inner_left = -1, inner_right = -1, outer_left = -1, outer_right = -1;      // the brows' shapes, where the avatar has them
 
     int count() const { return int(names.size()); }
     Layer* layer(int i, Layer::Kind kind) {
@@ -76,6 +79,10 @@ avc_controller* avc_controller_create(const char* const* shape_names, int shape_
     }
     c->blink_left = avc_controller_shape_index(c, "eyeBlinkLeft");
     c->blink_right = avc_controller_shape_index(c, "eyeBlinkRight");
+    c->inner_left = avc_controller_shape_index(c, "browInnerUpLeft");
+    c->inner_right = avc_controller_shape_index(c, "browInnerUpRight");
+    c->outer_left = avc_controller_shape_index(c, "browOuterUpLeft");
+    c->outer_right = avc_controller_shape_index(c, "browOuterUpRight");
     return c;
 }
 
@@ -161,6 +168,7 @@ int avc_controller_add_live(avc_controller* controller, int blend, double smooth
     l.values.assign(size_t(controller->count()), 0.0f);
     l.shown.assign(size_t(controller->count()), 0.0f);
     l.rest.assign(size_t(controller->count()), 0.0f);
+    l.gain.assign(size_t(controller->count()), 1.0f);
     return i;
 }
 
@@ -168,12 +176,32 @@ void avc_controller_set_live_rest(avc_controller* controller, int layer, const c
     Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
     if (!l) return;
     std::fill(l->rest.begin(), l->rest.end(), 0.0f);
+    l->inner_rest = 0;
     if (!names || !values) return;
     for (int k = 0; k < count; ++k) {
         if (!names[k]) continue;
-        auto it = controller->index.find(avatar_name(names[k], mirror != 0));
+        std::string name = avatar_name(names[k], mirror != 0);
         // A face that was not at rest when it was measured must not take most of a shape's range away.
-        if (it != controller->index.end()) l->rest[size_t(it->second)] = std::min(std::max(values[k], 0.0f), 0.6f);
+        float rest = std::min(std::max(values[k], 0.0f), 0.6f);
+        if (name == "browInnerUp") l->inner_rest = rest;
+        auto it = controller->index.find(name);
+        if (it != controller->index.end()) l->rest[size_t(it->second)] = rest;
+    }
+}
+
+void avc_controller_set_live_gains(avc_controller* controller, int layer, const char* const* names, const float* gains, int count, int mirror) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    std::fill(l->gain.begin(), l->gain.end(), 1.0f);
+    l->inner_gain = 1;
+    if (!names || !gains) return;
+    for (int k = 0; k < count; ++k) {
+        if (!names[k]) continue;
+        std::string name = avatar_name(names[k], mirror != 0);
+        float gain = std::max(gains[k], 0.0f);
+        if (name == "browInnerUp") l->inner_gain = gain;
+        auto it = controller->index.find(name);
+        if (it != controller->index.end()) l->gain[size_t(it->second)] = gain;
     }
 }
 
@@ -181,13 +209,31 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
     Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
     if (!l || !names || !values) return;
     std::fill(l->values.begin(), l->values.end(), 0.0f);
+    // From the value at rest (0) to the tracker's full value (1).
+    auto from_rest = [](float value, float rest) { return rest > 0 ? std::max((value - rest) / (1 - rest), 0.0f) : value; };
+    const bool two_inner_brows = controller->inner_left >= 0 && controller->inner_right >= 0;
+    float inner = -1, outer_left = 0, outer_right = 0;          // one value for both inner brows; the outer brows, before their gain
+    bool sides_given = false;
     for (int k = 0; k < count; ++k) {
         if (!names[k]) continue;
-        auto it = controller->index.find(avatar_name(names[k], mirror != 0));
+        std::string name = avatar_name(names[k], mirror != 0);
+        if (two_inner_brows && name == "browInnerUp") {
+            inner = from_rest(values[k], l->inner_rest) * l->inner_gain;
+            continue;
+        }
+        auto it = controller->index.find(name);
         if (it == controller->index.end()) continue;
-        // From the value at rest (0) to the tracker's full value (1).
-        float rest = l->rest[size_t(it->second)];
-        l->values[size_t(it->second)] = rest > 0 ? std::max((values[k] - rest) / (1 - rest), 0.0f) : values[k];
+        float value = from_rest(values[k], l->rest[size_t(it->second)]);
+        if (it->second == controller->inner_left || it->second == controller->inner_right) sides_given = true;
+        if (it->second == controller->outer_left) outer_left = value;
+        if (it->second == controller->outer_right) outer_right = value;
+        l->values[size_t(it->second)] = value * l->gain[size_t(it->second)];
+    }
+    if (inner >= 0 && !sides_given) {
+        // The tracker cannot tell which inner brow went up; the outer brows can. The higher side gets all of it.
+        float top = std::max(outer_left, outer_right) + 0.15f;
+        l->values[size_t(controller->inner_left)] = inner * std::min((outer_left + 0.15f) / top, 1.0f);
+        l->values[size_t(controller->inner_right)] = inner * std::min((outer_right + 0.15f) / top, 1.0f);
     }
     l->fresh = true;
 }

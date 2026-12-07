@@ -246,6 +246,9 @@ def controller(report: Report):
     report.equal("frames appended a few at a time, difference from the whole clip:", float(appended.group(1)) if appended else -1.0, 0.0)
     rest = re.search(r"live layer with a measured rest: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer counting from a measured rest: difference from the expected weights", float(rest.group(1)) if rest else 1.0, 1e-4)
+    brows = re.search(r"live layer's brows .*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
+    report.at_most("live layer's brows (one inner value shared by the outer brows, gains): difference from the expected weights",
+                   float(brows.group(1)) if brows else 1.0, 1e-4)
 
 
 @check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")
@@ -343,6 +346,25 @@ def eyes(report: Report):
         report.at_most(f"{fixture.name}: the pupil is darker than the iris around it by a factor of",
                        float(got[side // 2, side // 2, :3].mean() / max(got[side // 2, side // 2 + side // 5, :3].mean(), 1.0)), 0.6)
         report.at_most(f"{fixture.name}: the picture's corner is the white's colour, to", float(np.abs(got[0, 0, :3] - r["white"]).max()), 0.51, " of 255")
+
+
+@check("files", "live gains: the iPhone's brow gains are what ARKit's own mesh and the avatar's shapes give")
+def live_gains(report: Report):
+    import eval_live_shapes
+    folder = ROOT / "out/live/arkit_shapes"
+    if not (folder / "meshes.f32").exists():
+        raise Skip("no ARKit shape meshes in out/live/arkit_shapes (write them on an iPhone with -arkitshapes and copy the folder here)")
+    need(ROOT / "assets/core/render_ict/deltas.f32")
+    measured = eval_live_shapes.peak_ratios(folder)
+    swift = (ROOT / "ios-capture/Sources/LiveFace.swift").read_text()
+    table = re.search(r"static let avatarGains: \[String: Float\] = \[(.*?)\]", swift, re.S)
+    if not table:
+        raise Failure("LiveFace.avatarGains not found")
+    gains = {name: float(value) for name, value in re.findall(r'"(\w+)": ([0-9.]+)', table.group(1))}
+    report.equal("shapes with a gain:", sorted(gains), ["browDown_L", "browDown_R", "browInnerUp", "browOuterUp_L", "browOuterUp_R"])
+    for name, gain in sorted(gains.items()):
+        avatar = name.replace("_L", "Left").replace("_R", "Right")
+        report.at_most(f"{name}: gain {gain} against the measured {measured[avatar]:.3f}, off by a share of", abs(gain / measured[avatar] - 1), 0.03)
 
 
 @check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")

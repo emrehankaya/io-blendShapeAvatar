@@ -1,3 +1,4 @@
+import ARKit
 import SwiftUI
 
 @main
@@ -12,6 +13,13 @@ struct TrueDepthCaptureApp: App {
         // `... -- -speech <bundled clip name>` runs audio -> mel -> model -> shaping for a clip without the
         // UI, prints the timings and writes the scores to Documents/speech_<clip>.json for checking on the Mac.
         // With `-coreml` it uses the previous path (the main app's mel code + Core ML) and writes speech_<clip>_coreml.json.
+        // -arkitshapes: what ARKit means by each of its blendshape values, as geometry: its own face mesh at rest
+        // and with each shape alone at 1 (and the jaw at a half, to see whether it is a straight line). No camera
+        // and no tracking session: the mesh is worked out from the values. Written to Documents/arkit_shapes.
+        if CommandLine.arguments.contains("-arkitshapes") {
+            Self.writeARKitShapes()
+            exit(0)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "-speech"), i + 1 < CommandLine.arguments.count {
             Self.printSpeech(clip: CommandLine.arguments[i + 1])
             exit(0)
@@ -94,6 +102,49 @@ struct TrueDepthCaptureApp: App {
             }
         }
         done.wait()
+    }
+
+    private static func writeARKitShapes() {
+        let all: [ARFaceAnchor.BlendShapeLocation] = [
+            .browDownLeft, .browDownRight, .browInnerUp, .browOuterUpLeft, .browOuterUpRight, .cheekPuff, .cheekSquintLeft, .cheekSquintRight,
+            .eyeBlinkLeft, .eyeBlinkRight, .eyeLookDownLeft, .eyeLookDownRight, .eyeLookInLeft, .eyeLookInRight, .eyeLookOutLeft, .eyeLookOutRight,
+            .eyeLookUpLeft, .eyeLookUpRight, .eyeSquintLeft, .eyeSquintRight, .eyeWideLeft, .eyeWideRight, .jawForward, .jawLeft, .jawOpen, .jawRight,
+            .mouthClose, .mouthDimpleLeft, .mouthDimpleRight, .mouthFrownLeft, .mouthFrownRight, .mouthFunnel, .mouthLeft, .mouthLowerDownLeft,
+            .mouthLowerDownRight, .mouthPressLeft, .mouthPressRight, .mouthPucker, .mouthRight, .mouthRollLower, .mouthRollUpper, .mouthShrugLower,
+            .mouthShrugUpper, .mouthSmileLeft, .mouthSmileRight, .mouthStretchLeft, .mouthStretchRight, .mouthUpperUpLeft, .mouthUpperUpRight,
+            .noseSneerLeft, .noseSneerRight, .tongueOut]
+        // Each row: one pose. Rest first, every shape alone at 1, then a few poses of several shapes together.
+        var poses: [(name: String, values: [ARFaceAnchor.BlendShapeLocation: NSNumber])] = [("rest", [:])]
+        poses += all.map { ($0.rawValue, [$0: 1]) }
+        poses += [("jawOpen@0.5", [.jawOpen: 0.5]), ("jawOpen@0.25", [.jawOpen: 0.25]),
+                  ("jawOpen+mouthClose", [.jawOpen: 1, .mouthClose: 1]), ("jawOpen+mouthClose@0.3", [.jawOpen: 0.3, .mouthClose: 0.3]),
+                  ("browInnerUp+browOuterUp_L", [.browInnerUp: 1, .browOuterUpLeft: 1])]
+        var rows: [Float] = []
+        var names: [String] = []
+        var vertexCount = 0
+        var triangles: [Int16] = []
+        for pose in poses {
+            guard let geometry = ARFaceGeometry(blendShapes: pose.values) else {
+                print("ARKITSHAPES this device gives no face mesh for blendshape values (\(pose.name))")
+                return
+            }
+            vertexCount = geometry.vertices.count
+            if triangles.isEmpty { triangles = geometry.triangleIndices }
+            names.append(pose.name)
+            for v in geometry.vertices { rows.append(contentsOf: [v.x, v.y, v.z]) }
+        }
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("arkit_shapes")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let meta: [String: Any] = ["poses": names, "vertices": vertexCount, "triangles": triangles.count / 3,
+                                       "layout": "meshes.f32: per pose, x y z of every vertex, metres, ARKit's face axes (x to the face's left, y up, z out of the face); triangles.i16: three vertex numbers each"]
+            try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]).write(to: folder.appendingPathComponent("meta.json"))
+            try rows.withUnsafeBufferPointer { Data(buffer: $0) }.write(to: folder.appendingPathComponent("meshes.f32"))
+            try triangles.withUnsafeBufferPointer { Data(buffer: $0) }.write(to: folder.appendingPathComponent("triangles.i16"))
+            print("ARKITSHAPES wrote \(names.count) poses of \(vertexCount) vertices to Documents/arkit_shapes")
+        } catch {
+            print("ARKITSHAPES could not be saved: \(error.localizedDescription)")
+        }
     }
 
     private static func printExport(_ arguments: [String]) {

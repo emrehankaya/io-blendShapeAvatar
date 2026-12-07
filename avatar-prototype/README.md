@@ -793,13 +793,49 @@ yolda 0,5, tamda 1, ayna tarafı doğru) ve `tests/run.py` bunu sınır 0,0001 i
 ölçümün çalıştığı konsoldan görüldü. **Avatarın artık rahat durup durmadığı ve ağzın az açılınca
 ne kadar açıldığı telefonda henüz denenmedi.**
 
-**Canlı kipte açık kalanlar (4 Aralık):**
+**ARKit'in bir değerle ne kastettiği: kaşlar ve çene (7 Aralık).** Kaşların yalnızca birlikte
+kalkıp birlikte indiği ve ağzın fazla açıldığı bildirilmişti. Kamera açmadan ölçüldü: ARKit, verilen
+blendshape değerleri için kendi yüz ağını üretebiliyor (`ARFaceGeometry(blendShapes:)`); uygulama
+`-arkitshapes` ile dinlenme ağını ve her şeklin tek başına 1 olduğu ağı `Documents/arkit_shapes`'e
+yazıyor, `tools/eval_live_shapes.py` bunları avatarın aynı addaki şekilleriyle karşılaştırıyor
+(ARKit'in ağı değerlerinde tam doğrusal: 0,5'teki çene 1'dekinin yarısı, fark 0,000 mm).
 
-- Kaşların yalnızca birlikte kalkıp birlikte indiği bildirildi. Dinlenme ölçümü çatık duruşu
-  gidermeli; tek kaşın ayrı hareket edip etmediği, ARKit'in `browOuterUp_L/R` için ayrı değer verip
-  vermediğine bağlı ve henüz ölçülmedi (bunun için "Hareketi kaydet" kaydı gerekiyor).
-- Ağzın açılma miktarı kişininkiyle milimetre olarak karşılaştırılmadı; şablonun şekilleri ARKit'in
-  kendi yüzündekinden daha çok açıyor olabilir.
+| | ARKit'in ağı | Avatar | Avatar / ARKit |
+|---|---|---|---|
+| `browInnerUp`: cildin en çok hareketi | 12,3 mm | 6,3 mm | 0,52 |
+| `browOuterUp_L/R` | 12,6 mm | 8,6 mm | 0,68 |
+| `browDown_L/R` | 9,5 mm | 6,5 mm | 0,68 |
+| `jawOpen`: dudakların orta hatta açılması | 40,4 mm | 32,5 mm | 0,80 |
+| `mouthClose`'un `jawOpen`'ı kapatma oranı | 1,01 | 1,20 | |
+| `mouthFunnel`: dudak açılması | 9,2 mm | 13,6 mm | 1,48 |
+
+- **Kaşlar, iki neden.** (1) Avatarın kaş şekilleri, ARKit'in aynı değerle kastettiğinin yarısı ile
+  üçte ikisi kadar hareket ediyordu. (2) ARKit iç kaşı iki taraf için **tek** değer olarak ölçer
+  (`browInnerUp`); tek kaşını kaldıran kişi "iki iç kaş + bir dış kaş" olarak bildirilir ve avatar
+  iki kaşını birden kaldırıyordu.
+- **Düzeltme, ortak kontrol kodunda** (`core/src/control.cpp`): canlı katmana değer başına kazanç
+  (`avc_controller_set_live_gains`; dinlenme değeri çıkarıldıktan sonra çarpılır) ve iç kaşın
+  paylaştırılması: izleyici tek `browInnerUp` veriyor, avatarda `browInnerUpLeft/Right` varsa değer,
+  dış kaşı daha yukarıda olan tarafa tam, öbür tarafa `(onun dış kaşı + 0,15) / (yüksek olan + 0,15)`
+  oranında verilir; dış kaşlar eşitken iki tarafa da tam gider (iki kaşı birden kaldırmak değişmez;
+  şablonda birleşik şekil sol + sağın toplamıdır, fark 0,0000005 mm). iPhone'un kazançları ölçümden:
+  `browInnerUp` 1,95, `browOuterUp` 1,46, `browDown` 1,46 (`LiveFace.avatarGains`; `tests/run.py`
+  bunları ölçümle %3 içinde karşılaştırır). Paylaştırma Android'de de geçerli (MediaPipe de tek değer
+  verir); Android'e kazanç verilmedi, çünkü MediaPipe'ın değerleri ölçülmedi.
+- **Çene: eşleme abartmıyor.** Aynı `jawOpen` değeri için avatarın dudakları ARKit'in ağındakinin
+  0,8'i kadar açılıyor; değiştirilmedi. 4 Aralık'ta düzeltilen iki şey ağzı olduğundan açık
+  gösteriyordu: dinlenirken 1,8 mm aralık ve izleyicinin dinlenen yüz için 0 vermemesi. Bu ikisinden
+  sonra hâlâ fazla açılıyorsa neden ARKit'in bu kişi için verdiği değerlerdir; bunu görmek için
+  "Hareketi kaydet" kaydı gerekir (kayıt ARKit'in değerlerini ve yüz ağını birlikte tutar).
+- **Sınırı:** kazançlar ARKit'in *kendi genel yüzündeki* harekete göredir, kişinin yüzündeki gerçek
+  harekete göre değil. Tek kaş paylaştırması bir varsayımdır: ARKit hangi iç kaşın kalktığını ölçmez.
+  Canlı yüzle henüz denenmedi (kamerayı kullanıcı açar).
+
+**Canlı kipte açık kalanlar:**
+
+- Öbür şekillerde de ARKit ile avatar arasında fark var (`mouthPress` 0,39; `mouthLowerDown` 0,60;
+  `noseSneer` 1,97; `mouthLeft/Right` 1,45; tablo `tools/eval_live_shapes.py` çıktısında); bunlara
+  kazanç verilmedi, çünkü görünür bir şikâyet yok ve en çok hareket eden nokta iki ağda aynı yerde değil.
 - Android'de dinlenme ölçümü yok (MediaPipe ile izleme; kontrol katmanındaki işlev ortak).
 
 ### Parça parça gelen ses: akış (4 Aralık 2026)
@@ -1447,6 +1483,8 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[repo]` Akış: parça parça verilen klip, toplu işlemeyle aynı kareler (12 klip × 3 parçalama) | fark tam 0; hiçbir kare öngörülen gecikmeden uzun beklemez | 0 |
 | `[repo]` WAV: 8/16/24/32 bit, kayan noktalı, tek ve çift kanal | okunan örnekler yazılanla tam aynı | aynı |
 | `[repo]` Kontrol: klip + göz kırpma, canlı katman, ayna yönü, eklenen kareler | beklenen ağırlıktan 0,00002; eklenenle bütün arasında fark 0 | 0,000002; 0 |
+| `[repo]` Canlı katmanda kaşlar: tek iç kaş değerinin dış kaşlara göre paylaşılması, kazançlar | beklenen ağırlıktan 0,0001 | 0,0000001 |
+| `[files]` Canlı kazançlar: uygulamadaki kaş kazançları, ARKit ağı / avatar şekli ölçümüyle (`out/live/arkit_shapes`) | %3 | %0,7 |
 | `[repo]` Ayar dosyası: eşleme başvuruya uygun; dört tür hatalı dosya reddedilir | 0,00001; dördü de hata verir | 0,0000004; dördü de |
 | `[files]` Oturtma: C++ ile Python (`out/core_fixture`) | köşe başına 0,1 mm | 0,05 mm |
 | `[files]` Gözler: C++ kafasında her göz küresinin yatay dönmesi | 0,05° | 0,0000006° |

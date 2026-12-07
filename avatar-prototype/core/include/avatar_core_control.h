@@ -77,6 +77,18 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
 // counts from its rest: (value - rest) / (1 - rest), not below 0, so that rest is 0 and full is still 1.
 // Same names and mirror as set_live. A rest above 0.6 is taken as 0.6. count 0 forgets the rest.
 void avc_controller_set_live_rest(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror);
+// How strongly the avatar answers the tracker, per value: what set_live is given (after its rest is taken off)
+// is multiplied by the gain before it becomes the shape's weight; a weight may then pass 1. For a tracker whose
+// value 1 means more or less movement than the avatar's shape makes at weight 1 (ARKit's brows move its own
+// face mesh up to twice as far as this rig's brow shapes move the avatar: tools/eval_live_shapes.py).
+// Same names and mirror as set_live; values not named keep a gain of 1. count 0 puts every gain back to 1.
+void avc_controller_set_live_gains(avc_controller* controller, int layer, const char* const* names, const float* gains, int count, int mirror);
+// One value for both inner brows. ARKit and MediaPipe measure "browInnerUp" once for the two sides, so a person
+// who raises one brow is reported as raising both inner brows and one outer brow. When the tracker gives
+// "browInnerUp", does not give the two sides separately, and the avatar has browInnerUpLeft and browInnerUpRight,
+// set_live shares the value between the sides by how far each side's outer brow is up: the side whose outer brow
+// is higher gets all of it, the other (its + 0.15) / (the higher one's + 0.15) of it. Both get all of it when
+// the outer brows are level, so raising both brows is unchanged.
 // 0..1: how much the live layer counts right now (0 when it is not being fed).
 float avc_controller_live_activity(const avc_controller* controller, int layer);
 

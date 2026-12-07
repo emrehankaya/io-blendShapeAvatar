@@ -62,6 +62,15 @@ final class FaceController {
         avc_controller_set_live_rest(handle, Int32(AVC_FACE_LIVE), pointers, values, Int32(values.count), mirror ? 1 : 0)
     }
 
+    /// How strongly the avatar answers each of the tracker's values (same names and mirror as setLive); 1 where none is given.
+    func setLiveGains(_ gains: [String: Float], mirror: Bool) {
+        let names = Array(gains.keys)
+        let strings = names.map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        let pointers = strings.map { UnsafePointer<CChar>($0) }
+        avc_controller_set_live_gains(handle, Int32(AVC_FACE_LIVE), pointers, names.map { gains[$0] ?? 1 }, Int32(names.count), mirror ? 1 : 0)
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

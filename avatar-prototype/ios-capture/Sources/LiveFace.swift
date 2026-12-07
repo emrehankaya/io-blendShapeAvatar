@@ -11,6 +11,13 @@ import SwiftUI
 final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     static var supported: Bool { ARFaceTrackingConfiguration.isSupported }
 
+    /// How much further ARKit's own face mesh moves for a value of 1 than the avatar's shape of that name moves the
+    /// avatar at weight 1 (largest movement of the skin, ARKit / avatar), where the two differ enough to see:
+    /// the brows. Measured with `-arkitshapes` and tools/eval_live_shapes.py (ARKit 12.3 / 12.6 / 9.5 mm against
+    /// the avatar's 6.3 / 8.6 / 6.5 mm). Without it the avatar's brows do about half of what the person's do.
+    static let avatarGains: [String: Float] = ["browInnerUp": 1.95, "browOuterUp_L": 1.46, "browOuterUp_R": 1.46,
+                                               "browDown_L": 1.46, "browDown_R": 1.46]
+
     let session = ARSession()
     @Published private(set) var tracking = false        // a face is being followed right now
     @Published private(set) var problem: String?
