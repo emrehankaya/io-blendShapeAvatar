@@ -143,24 +143,30 @@ class FaceGuide(context: Context) {
         /**
          * The advice for a step (0 front, 1 one side, 2 the other side). firstSide is the sign of the
          * yaw the first side shot was taken at (null if unknown): the second side has to be the other one.
+         *
+         * holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
+         * measurement that wavers about a limit does not stop the count (as on the iPhone, where people found the
+         * side shots hard to get; the limits themselves are this detector's own and have not been tried on a face).
          */
-        fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null): GuideAdvice {
+        fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, holding: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable
             val r = reading ?: return GuideAdvice.NoFace
-            if (r.height < 0.26) return GuideAdvice.Adjust("Biraz yaklaşın")
-            if (r.height > 0.56) return GuideAdvice.Adjust("Biraz uzaklaşın")
-            if (r.centerX !in 0.25..0.75 || r.centerY !in 0.35..0.75) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
-            if (r.pitch > 18) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
-            if (r.pitch < -15) return GuideAdvice.Adjust("Telefonu biraz indirin")
-            if (abs(r.roll) > 15) return GuideAdvice.Adjust("Başınızı dik tutun")
-            if (step == 0) return if (abs(r.yaw) > 8) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
+            val give = if (holding) 1.0 else 0.0
+            if (r.height < 0.26 - 0.02 * give) return GuideAdvice.Adjust("Biraz yaklaşın")
+            if (r.height > 0.56 + 0.03 * give) return GuideAdvice.Adjust("Biraz uzaklaşın")
+            val edge = 0.04 * give
+            if (r.centerX !in (0.25 - edge)..(0.75 + edge) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
+            if (r.pitch > 18 + 5 * give) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
+            if (r.pitch < -15 - 5 * give) return GuideAdvice.Adjust("Telefonu biraz indirin")
+            if (abs(r.roll) > 15 + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
+            if (step == 0) return if (abs(r.yaw) > 8 + 3 * give) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
             var turned = abs(r.yaw)                         // how far towards the side this step asks for
             if (step == 2 && firstSide != null) {
                 turned = -r.yaw * firstSide
                 if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
             }
-            if (turned < 28) return GuideAdvice.Adjust("Biraz daha çevirin")
-            if (turned > 50) return GuideAdvice.Adjust("Biraz geri dönün")
+            if (turned < 28 - 5 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
+            if (turned > 50 + 5 * give) return GuideAdvice.Adjust("Biraz geri dönün")
             return GuideAdvice.Good
         }
     }

@@ -179,7 +179,8 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
 
     private val taken get() = shots.size
     private val done get() = taken >= VIEWS
-    private val advice get() = FaceGuide.advice(minOf(taken, VIEWS - 1), reading, guide.available && ready, firstSide)
+    private val advice get() = FaceGuide.advice(minOf(taken, VIEWS - 1), reading, guide.available && ready, firstSide, holdBegan != 0L)
+    private var lastRight = 0L                  // when the pose was last right and still
 
     /** The side of the ring a yaw points to: positive yaw is the face turned to the right of the screen. */
     private fun side(sign: Double) = if (sign > 0) ScanOverlay.Part.RIGHT else ScanOverlay.Part.LEFT
@@ -222,11 +223,18 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
         previous = fresh
         reading = fresh
         val now = System.nanoTime()
-        if (!done && ready && !capturing && now >= restUntil && advice is GuideAdvice.Good && fresh != null && before != null && FaceGuide.steady(fresh, before)) {
-            if (holdBegan == 0L) holdBegan = now
-            held = minOf((now - holdBegan) / (HOLD_SECONDS * 1e9), 1.0).toFloat()
+        val free = !done && ready && !capturing && now >= restUntil
+        if (free && advice is GuideAdvice.Good && fresh != null && before != null && FaceGuide.steady(fresh, before)) {
+            lastRight = now
+            if (holdBegan == 0L) {
+                holdBegan = now
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)       // felt with the head turned away: "stay like this"
+            }
+            // The side views are harder to hold, and the person cannot watch the screen as well with the head turned.
+            held = minOf((now - holdBegan) / ((if (taken == 0) HOLD_SECONDS else HOLD_SECONDS_SIDE) * 1e9), 1.0).toFloat()
             if (held >= 1f) shoot()
-        } else {
+        } else if (!free || holdBegan == 0L || now - lastRight > GRACE_NANOS) {
+            // One odd measurement in the middle of a hold does not start the count over; a pose that stays wrong does.
             holdBegan = 0L
             held = 0f
         }
@@ -402,5 +410,7 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
     private companion object {
         const val VIEWS = 3
         const val HOLD_SECONDS = 0.9
+        const val HOLD_SECONDS_SIDE = 0.7
+        const val GRACE_NANOS = 350_000_000L
     }
 }

@@ -87,33 +87,56 @@ final class FaceGuide: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     }
 
     /// How still the face must be between two readings (an eighth of a second apart) to count as holding the pose.
+    ///
+    /// The limits are above what the detector does by itself. With a head that does not move at all (ARKit's own
+    /// measurement of the same pictures: turn steady to 0.4 degrees) its numbers still step, from one picture to the
+    /// next, by up to 2.5 degrees of turn, 4.6 of pitch and 7.8 of roll, 0.027 of the face's height and 0.022 of its
+    /// place; more so with the head turned. The first limits (4 degrees for every angle, 0.03 for the height) were
+    /// inside that, so the count before a side shot kept starting over although the person stood still.
     static func steady(_ a: FaceReading, _ b: FaceReading) -> Bool {
-        abs(a.yaw - b.yaw) < 4 && abs(a.pitch - b.pitch) < 4 && abs(a.roll - b.roll) < 4 && abs(a.height - b.height) < 0.03
-            && abs(a.centerX - b.centerX) < 0.04 && abs(a.centerY - b.centerY) < 0.04
+        abs(a.yaw - b.yaw) < 5 && abs(a.pitch - b.pitch) < 8 && abs(a.roll - b.roll) < 12 && abs(a.height - b.height) < 0.05
+            && abs(a.centerX - b.centerX) < 0.05 && abs(a.centerY - b.centerY) < 0.05
     }
 
-    /// The advice for a step (0 front, 1 one side, 2 the other side). firstSide is the sign of the yaw
+    /// The advice for a step (0 front, 1 one side, 2 the other side). firstSide is the sign of the turn
     /// the first side shot was taken at (nil if unknown): the second side has to be the opposite one.
     /// Which side comes first is not checked, so nothing here depends on which way the detector counts as positive.
-    static func advice(step: Int, reading: FaceReading?, available: Bool, firstSide: Double? = nil) -> GuideAdvice {
+    ///
+    /// frontYaw: what the detector read as the turn when the front photo was taken; turns are counted from there.
+    /// It reads a face that looks straight at the phone as turned by 1 to 5 degrees, nearly always to the same
+    /// side, so that the other side needed a turn some 9 degrees larger (35 degrees of the head, against 26).
+    /// holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
+    /// reading that wavers about a limit does not stop the count.
+    ///
+    /// The side steps allow for what turning the head does to the detector's box, as seen in 30 saved side photos:
+    /// it moves towards the side the face points to (centre at 0.32 to 0.66 of the width), gets smaller (down to
+    /// 0.27 of the height) and is read as tilted (up to 20 degrees for a head held upright).
+    static func advice(step: Int, reading: FaceReading?, available: Bool, firstSide: Double? = nil,
+                       frontYaw: Double = 0, holding: Bool = false) -> GuideAdvice {
         guard available else { return .unavailable }
         guard let r = reading else { return .noFace }
-        if r.height < 0.24 { return .adjust("Biraz yaklaşın") }
-        if r.height > 0.50 { return .adjust("Biraz uzaklaşın") }
-        if !(0.30...0.70).contains(r.centerX) || !(0.28...0.62).contains(r.centerY) { return .adjust("Yüzünüzü ortalayın") }
-        if r.pitch > 18 { return .adjust("Telefonu göz hizasına kaldırın") }
-        if r.pitch < -15 { return .adjust("Telefonu biraz indirin") }
-        if abs(r.roll) > 15 { return .adjust("Başınızı dik tutun") }
+        let side = step > 0
+        let give = holding ? 1.0 : 0.0
+        if r.height < (side ? 0.20 : 0.24) - 0.02 * give { return .adjust("Biraz yaklaşın") }
+        if r.height > 0.50 + 0.03 * give { return .adjust("Biraz uzaklaşın") }
+        let across = (side ? 0.22 : 0.30) - 0.04 * give, down = 0.28 - 0.04 * give
+        if !(across...(1 - across)).contains(r.centerX) || !(down...(0.62 + 0.04 * give)).contains(r.centerY) { return .adjust("Yüzünüzü ortalayın") }
+        if r.pitch > 18 + 5 * give { return .adjust("Telefonu göz hizasına kaldırın") }
+        if r.pitch < -15 - 5 * give { return .adjust("Telefonu biraz indirin") }
+        if abs(r.roll) > (side ? 25 : 15) + 5 * give { return .adjust("Başınızı dik tutun") }
         if step == 0 {
-            return abs(r.yaw) > 8 ? .adjust("Kameraya düz bakın") : .good
+            return abs(r.yaw) > 8 + 3 * give ? .adjust("Kameraya düz bakın") : .good
         }
-        var turned = abs(r.yaw)                         // how far towards the side this step asks for
+        let yaw = r.yaw - frontYaw
+        var turned = abs(yaw)                           // how far towards the side this step asks for
         if step == 2, let firstSide {
-            turned = -r.yaw * firstSide
+            turned = -yaw * firstSide
             if turned < -8 { return .adjust("Öbür yana çevirin") }
         }
-        if turned < 22 { return .adjust("Biraz daha çevirin") }
-        if turned > 45 { return .adjust("Biraz geri dönün") }
+        // The detector reads a turn as about three quarters of what it is (against ARKit, on the same pictures):
+        // 20 here is a head turned by 27 degrees, and 16, once the pose is being held, by 22.
+        if turned < 20 - 4 * give { return .adjust("Biraz daha çevirin") }
+        if turned > 45 + 5 * give { return .adjust("Biraz geri dönün") }
         return .good
     }
 }

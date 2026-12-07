@@ -97,16 +97,24 @@ struct CaptureScreen: View {
     @State private var holdBegan: Date?
     @State private var previous: FaceReading?
     @State private var firstSide: Double?       // sign of the yaw at the first side shot (+ = the person's left)
+    @State private var frontYaw = 0.0           // what the detector read as the turn at the front shot; turns count from there
+    @State private var lastRight: Date?         // when the pose was last right and still
     @State private var restUntil = Date.distantPast
 
-    private static let holdSeconds = 0.9
+    /// How long the pose has to be held: a little shorter for the side views, which are harder to hold and
+    /// which the person cannot watch as well with their head turned.
+    private var holdSeconds: Double { taken == 0 ? 0.9 : 0.7 }
+    /// A reading that is not right does not start the count over unless the pose stays wrong this long: the
+    /// detector's numbers jump now and then by themselves (see FaceGuide.steady).
+    private static let graceSeconds = 0.35
     private static let viewCount = 3
 
     private var taken: Int { camera.shots.count }
     private var done: Bool { taken >= Self.viewCount }
     private var reading: FaceReading? { camera.guide.reading }
     private var advice: GuideAdvice {
-        FaceGuide.advice(step: min(taken, Self.viewCount - 1), reading: reading, available: camera.guide.available, firstSide: firstSide)
+        FaceGuide.advice(step: min(taken, Self.viewCount - 1), reading: reading, available: camera.guide.available, firstSide: firstSide,
+                         frontYaw: frontYaw, holding: holdBegan != nil)
     }
 
     /// The side of the ring a yaw points to. The preview is a mirror, so the person's left (positive
@@ -127,15 +135,15 @@ struct CaptureScreen: View {
         guard !done, held > 0 else { return nil }
         if taken == 0 { return .front }
         if taken == 2 { return side(-(firstSide ?? 1)) }
-        return side(reading?.yaw ?? 1)
+        return side((reading?.yaw ?? 1) - frontYaw)
     }
 
     /// How nearly the head points to each view that is still to be taken (for waking that part of the ring).
     private var leaning: [ScanRing.Part: Double] {
         guard !done else { return [:] }
-        let yaw = reading?.yaw
-        if taken == 0 { return [.front: yaw.map { 1 - min(abs($0) / 20, 1) } ?? 0] }
-        func toward(_ sign: Double) -> Double { yaw.map { min(max($0 * sign / 22, 0), 1) } ?? 0 }
+        if taken == 0 { return [.front: reading.map { 1 - min(abs($0.yaw) / 20, 1) } ?? 0] }
+        let yaw = reading.map { $0.yaw - frontYaw }
+        func toward(_ sign: Double) -> Double { yaw.map { min(max($0 * sign / 20, 0), 1) } ?? 0 }
         if taken == 1 { return [.left: toward(1), .right: toward(-1)] }
         let wanted = -(firstSide ?? 1)
         return [side(wanted): toward(wanted)]
@@ -163,23 +171,36 @@ struct CaptureScreen: View {
     private func follow(_ reading: FaceReading?) {
         defer { previous = reading }
         let now = Date()
-        guard !done, camera.ready, !camera.isCapturing, now >= restUntil, advice == .good,
-              let reading, let previous, FaceGuide.steady(reading, previous) else {
-            holdBegan = nil
-            if held != 0 { withAnimation(.easeOut(duration: 0.15)) { held = 0 } }
+        guard !done, camera.ready, !camera.isCapturing, now >= restUntil else {
+            stopHold()
             return
         }
+        guard advice == .good, let reading, let previous, FaceGuide.steady(reading, previous) else {
+            // One odd reading in the middle of a hold: wait for the next before starting over.
+            if holdBegan == nil || now.timeIntervalSince(lastRight ?? .distantPast) > Self.graceSeconds { stopHold() }
+            return
+        }
+        lastRight = now
+        if holdBegan == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }      // felt with the head turned away: "stay like this"
         let began = holdBegan ?? now
         holdBegan = began
-        let fraction = min(now.timeIntervalSince(began) / Self.holdSeconds, 1)
+        let fraction = min(now.timeIntervalSince(began) / holdSeconds, 1)
         withAnimation(.linear(duration: 0.12)) { held = fraction }
         if fraction >= 1 { shoot() }
     }
 
+    private func stopHold() {
+        holdBegan = nil
+        lastRight = nil
+        if held != 0 { withAnimation(.easeOut(duration: 0.15)) { held = 0 } }
+    }
+
     private func shoot() {
         guard !done, camera.ready, !camera.isCapturing else { return }
+        // The front shot settles what the detector calls straight ahead (a few degrees at most are believed).
+        if taken == 0 { frontYaw = min(max(reading?.yaw ?? 0, -8), 8) }
         // The first side shot settles which side that was; the last one is then the other side.
-        if taken == 1, firstSide == nil, let yaw = reading?.yaw, abs(yaw) > 8 { firstSide = yaw > 0 ? 1 : -1 }
+        if taken == 1, firstSide == nil, let yaw = reading?.yaw, abs(yaw - frontYaw) > 8 { firstSide = yaw > frontYaw ? 1 : -1 }
         let label: String
         switch taken {
         case 0: label = "on"
@@ -187,6 +208,7 @@ struct CaptureScreen: View {
         default: label = (firstSide ?? 1) > 0 ? "sag" : "sol"
         }
         holdBegan = nil
+        lastRight = nil
         restUntil = Date().addingTimeInterval(1.2)      // time to see the part fill and start turning
         camera.capture(label: label)                    // file names as before: 01_on, 02_sol, 03_sag
     }
@@ -330,6 +352,7 @@ struct CaptureScreen: View {
                         camera.discardSession()
                         camera.newSession()
                         firstSide = nil
+                        frontYaw = 0
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 }
@@ -345,7 +368,9 @@ struct CaptureScreen: View {
                     }
                     .disabled(!camera.ready || camera.isCapturing)
                     .opacity(camera.ready ? 1 : 0.35)
-                    Text(camera.guide.available ? "Poz uygun olunca fotoğraf kendiliğinden çekilir" : "Bu cihazda canlı ölçüm yok")
+                    Text(camera.guide.available ? "Poz uygun olunca telefon hafifçe titrer; öylece durun, fotoğraf kendiliğinden çekilir" : "Bu cihazda canlı ölçüm yok")
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.5))
                 }

@@ -217,8 +217,10 @@ tek bir öneriye çevrilir ("Biraz yaklaşın", "Telefonu göz hizasına kaldır
 çevirin" …).
 
 **Otomatik çekim.** Öneri "uygun" olduğunda ve yüz ardışık ölçümler arasında yerinde
-durduğunda (açılar 4°'den, yüz büyüklüğü 0,03'ten, konum 0,04'ten az değişiyorsa) bir sayaç
-başlar; 0,9 saniye dolunca fotoğraf çekilir. Hareket edilirse ya da poz bozulursa sayaç
+durduğunda (sapma 5°'den, öne eğim 8°'den, yana eğim 12°'den, yüz büyüklüğü ve konum 0,05'ten
+az değişiyorsa) bir sayaç başlar ve telefon hafifçe titrer ("böyle durun"); ön çekimde 0,9,
+yan çekimlerde 0,7 saniye dolunca fotoğraf çekilir. Sayaç sürerken bütün sınırlar biraz
+gevşer ve tek bir aykırı okuma sayacı sıfırlamaz: poz 0,35 saniyeden uzun bozuk kalırsa
 sıfırlanır. Her çekimden sonra 1,2 saniye beklenir. Yan adımlarda hangi yana dönüldüğü
 denetlenmez: ilk yan çekimde dönülen yön kaydedilir, ikinci yan çekim için öbür yön istenir;
 böylece algılayıcının hangi yönü artı saydığına bağlı hiçbir şey kalmadı. Yuvarlak düğme her
@@ -241,10 +243,33 @@ Halkanın altı durumu ayrı çizdirilip bakıldı. Kullanıcı 4 Aralık'ta iPh
 - **iPhone 13'te canlı:** uygulama kamerayla açıldığında günlükte saniyede bir `GUIDE` satırı
   çıkar. 4 Aralık'ta kameraya bakan bir yüz için `yaw -1 pitch 8 roll 2 height 0.33` okundu;
   bu, aynı kişinin ön fotoğrafındaki değerlerle (0,5°, 10°, 0,34) uyumlu.
-- **Canlı denenmeyenler:** otomatik çekimin kendisi (bekleme süresi ve "sabit durma"
-  eşikleri gerçek bir yüzle denenmedi; fazla sıkıysa fotoğraf geç çekilir ya da hiç
-  çekilmez, o durumda yuvarlak düğme kullanılır) ve eşiklerin başka kişilerde, başka ışıkta
-  ne kadar isabetli olduğu.
+- **Baş çevrilirken çekim zorlanıyordu (7 Aralık).** Kullanıcı, insanların özellikle başını
+  sağa sola çevirirken fotoğrafı çektirmekte çok zorlandığını bildirdi. Aynı algılayıcı Mac'te
+  44 kayıtlı çekim fotoğrafına ve bir canlı kaydın 205 kamera görüntüsüne (ARKit'in baş
+  açılarıyla birlikte) uygulandı; dört neden çıktı:
+  - *Algılayıcının kendi oynaması eşiklerden büyüktü.* Baş hiç kıpırdamazken (ARKit: sapma
+    0,4° içinde sabit) iki okuma arasında yana eğim 7,8°'ye, öne eğim 4,6°'ya, sapma 2,5°'ye,
+    yüz büyüklüğü 0,027'ye kadar oynuyor. "Sabit" sayılmak için her açıda 4°'den az oynama
+    isteniyordu; sayaç duran bir yüzde de sıfırlanıp duruyordu. Kayıttaki 204 ardışık okuma
+    çiftinin 152'si eski kurala, 195'i yenisine göre "sabit".
+  - *Algılayıcı bir yanı eksik okuyor.* Okuduğu sapma ≈ 0,73 × gerçek dönüş + 3,3°: düz bakan
+    yüzü 1–5° dönük sayıyor, hep aynı yana. Okunan 22° eşiği bir yanda başın 26°, öbür yanda
+    35° çevrilmesi demekti. Artık dönüş, ön fotoğraf çekilirken okunan sapmadan sayılıyor
+    (en çok ±8°) ve eşik 20 (baş ≈ 27°), sayaç sürerken 16 (≈ 22°).
+  - *Baş dönünce yüz kutusu kayıyor, küçülüyor ve eğik okunuyor.* Kayıtlı yan fotoğraflarda
+    kutunun ortası karenin 0,32–0,66'sında, yüksekliği 0,27'ye kadar, yana eğim dik duran
+    başta −19°'ye kadar. Yan adımlarda sınırlar buna göre: orta 0,22–0,78, yükseklik en az
+    0,20, yana eğim 25°. Kayıtlı 30 yan ve ek fotoğrafta "başınızı dik tutun" artık hiç çıkmıyor
+    (önce 2).
+  - *Sınırda gidip gelen okuma sayacı sıfırlıyordu.* Yukarıdaki gevşeme payı ve 0,35 saniyelik
+    hoşgörü bunun için.
+
+  Kişi başı dönükken ekranı iyi göremediği için sayaç başlarken telefon titrer; alttaki yazı
+  da bunu söyler. **Yeni kurallar kayıtlı okumalarla denendi, kamera karşısında bir yüzle
+  henüz denenmedi.** Android'e yalnızca algılayıcıdan bağımsız kısımlar taşındı (hoşgörü,
+  gevşeme payı, yan çekimde 0,7 saniye, titreşim); MediaPipe'ın oynaması ölçülmedi, oradaki
+  eşikler olduğu gibi duruyor ve hiçbiri telefonda denenmedi.
+- **Canlı denenmeyenler:** eşiklerin başka kişilerde, başka ışıkta ne kadar isabetli olduğu.
 
 ```bash
 # Kamerayla açıp yönlendirme değerlerini izlemek (telefon kilitli olmamalı):
