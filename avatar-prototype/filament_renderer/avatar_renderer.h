@@ -115,6 +115,17 @@ public:
     // faces the camera, 0 when it is turned away or the shape moves nothing. Returns the number of shapes written.
     size_t anchors(float* out, size_t shapes) const;
 
+    // How many frames may be on their way to the screen at once; 0 (as it starts): no limit. Frames asked for
+    // faster than the GPU finishes them queue up, and a long queue shows every frame late (measured on a
+    // Galaxy A56: 0.4 s). With a limit, draw() first waits until all but `frames` of the earlier ones have
+    // been handed to the GPU, so the picture stays that close behind the weights it was given.
+    void setFramesAhead(int frames);
+
+    // How late the picture is, for the latest frame for which it is known, in seconds counted from the draw()
+    // that asked for it: until the renderer's own thread took it up (started), had sent it (sent), the GPU
+    // had finished it (finished) and the display showed it (shown). Negative where the system does not say.
+    void lateness(double& started, double& sent, double& finished, double& shown) const;
+
     // One frame to the surface. Filament may advise skipping a frame when the GPU is behind; with
     // force = false the frame is then skipped (returns false), with force = true it is drawn anyway
     // and the display's own pace holds the caller back.

@@ -3,12 +3,12 @@
 #include <filament/Camera.h>
 #include <filament/ColorGrading.h>
 #include <filament/Engine.h>
+#include <filament/Fence.h>
 #include <filament/IndexBuffer.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
-#include <filament/MorphTargetBuffer.h>
 #include <filament/Options.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
@@ -38,6 +38,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <deque>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -135,6 +136,48 @@ struct Renderer::Impl {
     std::vector<uint8_t> lashData;
     std::map<std::string, Material*> lashMaterials;
     std::vector<float> lashPositions;
+    // Blendshapes are applied here, on the processor, and the moved vertices handed to the graphics chip each time
+    // the weights change. Filament can apply them itself (a morph target buffer), but then every shape with a weight
+    // is looked up once per vertex in every pass, shadows included, and a face tracker or the speech model gives
+    // nearly every shape a small weight: on a Galaxy A56 that was close to half of the whole frame (46 frames a
+    // second with the shapes, 83 without). Per shape: the vertices it moves and how far (most shapes move a part of
+    // the face only).
+    struct Moves { std::vector<uint32_t> vertex; std::vector<float> by; };
+    std::vector<Moves> avatarMoves, lashMoves;
+    VertexBuffer* avatarVertices = nullptr;
+    VertexBuffer* lashVertices = nullptr;
+    bool moved = false;         // the vertices have been handed over at least once
+
+    static std::vector<Moves> movesOf(const float* deltas, size_t shapes, size_t n) {
+        std::vector<Moves> out(shapes);
+        for (size_t k = 0; k < shapes; k++) {
+            const float* d = deltas + k * n * 3;
+            for (size_t i = 0; i < n; i++) {
+                if (d[3 * i] == 0 && d[3 * i + 1] == 0 && d[3 * i + 2] == 0) continue;
+                out[k].vertex.push_back((uint32_t) i);
+                out[k].by.insert(out[k].by.end(), d + 3 * i, d + 3 * i + 3);
+            }
+        }
+        return out;
+    }
+
+    // rest (x, y, z per vertex) moved by the shapes' weights, into the vertex buffer's positions.
+    void move(VertexBuffer* vertices, const float* rest, size_t n, const std::vector<Moves>& moves, const std::vector<float>& weights) {
+        auto* moved = new std::vector<float>(rest, rest + n * 3);
+        float* p = moved->data();
+        for (size_t k = 0; k < moves.size() && k < weights.size(); k++) {
+            const float w = weights[k];
+            if (w == 0) continue;
+            const Moves& m = moves[k];
+            const float* by = m.by.data();
+            for (size_t j = 0; j < m.vertex.size(); j++) {
+                float* at = p + 3 * (size_t) m.vertex[j];
+                at[0] += w * by[3 * j]; at[1] += w * by[3 * j + 1]; at[2] += w * by[3 * j + 2];
+            }
+        }
+        vertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(moved->data(), moved->size() * sizeof(float),
+            [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, moved));
+    }
     std::vector<MaterialInstance*> mouthInstances, instances;
     std::vector<bool> mouthIsTeeth;         // per mouth instance: teeth (lit as soon as the lips part) or gums and tongue
     std::vector<Material*> materialList;
@@ -145,6 +188,8 @@ struct Renderer::Impl {
     std::map<std::string, std::vector<uint8_t>> packages;
     PBRNeutralToneMapper neutral; AgxToneMapper agx; ACESToneMapper aces; FilmicToneMapper filmic; LinearToneMapper linear;
     int framesDrawn = 0;
+    int framesAhead = 0;                    // most frames on their way at once (0: no limit); see setFramesAhead
+    std::deque<Fence*> onTheirWay;          // one per frame asked for and not yet waited for
     std::vector<int> anchorVertex;          // per blendshape: the skin vertex it stands for, or -1
     std::vector<float> lastWeights;
     float irisRadius = 0.6f;                // how far out on the eye's disc the iris ends (see eyeCoordinates)
@@ -274,7 +319,7 @@ struct Renderer::Impl {
     // cards and shell with the template's own blendshapes; what is worked out here is where they stand on this
     // avatar: every vertex is a weighted sum of vertices of this avatar's lids and eyeballs plus an offset, the
     // lashes' offsets scaled by the width of this eye. Without the files the avatar is drawn as before.
-    void lashes(const std::string& shared, const std::string& materialDir, MorphTargetBuffer*& morphOut) {
+    void lashes(const std::string& shared, const std::string& materialDir) {
         std::ifstream text(shared + "/lashes.txt");
         std::ifstream lashMat(materialDir + "/lash.filamat"), shadeMat(materialDir + "/lidshade.filamat");
         if (!text || !lashMat || !shadeMat) return;
@@ -332,10 +377,8 @@ struct Renderer::Impl {
         vb->setBufferAt(*engine, 2, VertexBuffer::BufferDescriptor(lashData.data() + coloursAt, n * 4));
         IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) indexCount).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
         ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(lashData.data() + indicesAt, indexCount * 4));
-        MorphTargetBuffer* morph = MorphTargetBuffer::Builder().vertexCount(n).count(shapes).withPositions(true).withTangents(false).build(*engine);
-        for (size_t s = 0; s < shapes; s++)
-            morph->setPositionsAt(*engine, s, (const float3*) (lashData.data() + deltasAt + s * n * 12), n);
-        morphOut = morph;
+        lashVertices = vb;
+        lashMoves = movesOf((const float*) (lashData.data() + deltasAt), shapes, n);
 
         Texture* strands = Texture::Builder().width((uint32_t) texW).height((uint32_t) texH).levels(0xff)
                 .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::R8)
@@ -373,11 +416,11 @@ struct Renderer::Impl {
         }
         lashEntity = utils::EntityManager::get().create();
         RenderableManager::Builder rb(ranges.size());
-        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(false).receiveShadows(false).morphing(morph);
+        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(false).receiveShadows(false);
         for (size_t i = 0; i < ranges.size(); i++) {
             // The shadow first, the lashes over it.
             rb.geometry(i, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, ranges[i].offset, ranges[i].count)
-              .material(i, made[i]).morphing(0, i, 0).blendOrder(i, ranges[i].material == "lash" ? 1 : 0);
+              .material(i, made[i]).blendOrder(i, ranges[i].material == "lash" ? 1 : 0);
         }
         rb.build(*engine, lashEntity);
         scene->addEntity(lashEntity);
@@ -549,6 +592,7 @@ Renderer::~Renderer() {
             s.scene->remove(s.lashEntity);
             s.engine->destroy(s.lashEntity);
         }
+        for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
         for (auto* mi : s.instances) s.engine->destroy(mi);
         for (auto* m : s.materialList) s.engine->destroy(m);
         Engine::destroy(&s.engine);
@@ -665,11 +709,9 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 .bufferType(IndexBuffer::IndexType::UINT).build(*engine);
         ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(s.indices.data(), s.indices.size()));
 
-        // Blendshapes: one morph target per shape, stored as position offsets.
-        MorphTargetBuffer* morph = MorphTargetBuffer::Builder().vertexCount(n).count(s.shapeCount)
-                .withPositions(true).withTangents(false).build(*engine);
-        for (size_t k = 0; k < s.shapeCount; k++)
-            morph->setPositionsAt(*engine, k, (const float3*) (s.deltas.data() + k * n * 12), n);
+        // Blendshapes: applied on the processor when the weights are set (see Moves).
+        s.avatarVertices = vb;
+        s.avatarMoves = Impl::movesOf((const float*) s.deltas.data(), s.shapeCount, n);
 
         // ---- materials ------------------------------------------------------------------------
         std::map<std::string, Material*> mats;
@@ -754,15 +796,15 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
 
         s.avatarEntity = em.create();
         RenderableManager::Builder rb(job.parts.size());
-        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(true).receiveShadows(true).morphing(morph);
+        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(true).receiveShadows(true);
         for (size_t i = 0; i < job.parts.size(); i++) {
             rb.geometry(i, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, job.parts[i].offset, job.parts[i].count)
-              .material(i, instances[i]).morphing(0, i, 0);
+              .material(i, instances[i]);
         }
         rb.build(*engine, s.avatarEntity);
         s.scene->addEntity(s.avatarEntity);
-        MorphTargetBuffer* lashMorph = nullptr;
-        if (job.lashes) s.lashes(shared, job.materials, lashMorph);
+        if (job.lashes) s.lashes(shared, job.materials);
+        s.moved = false;
         s.loaded = true;
         s.placeCamera();
         std::vector<float> zero(s.shapeCount, 0.0f);
@@ -780,9 +822,11 @@ void Renderer::setWeights(const float* weights, size_t count) {
     std::vector<float> w(s.shapeCount, 0.0f);
     for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
     if (s.closeIndex >= 0) w[(size_t) s.closeIndex] += s.lipDose;      // the lips at rest are shut (see lipSeal)
-    auto& rm = s.engine->getRenderableManager();
-    rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
-    if (s.hasLashes) rm.setMorphWeights(rm.getInstance(s.lashEntity), w.data(), w.size());
+    if (w != s.lastWeights || !s.moved) {
+        s.move(s.avatarVertices, (const float*) s.positions.data(), (size_t) s.job.vertexCount, s.avatarMoves, w);
+        if (s.hasLashes) s.move(s.lashVertices, s.lashPositions.data(), s.lashPositions.size() / 3, s.lashMoves, w);
+        s.moved = true;
+    }
     s.lastWeights = w;
     // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
     // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a
@@ -851,12 +895,43 @@ size_t Renderer::anchors(float* out, size_t shapes) const {
     return count;
 }
 
+void Renderer::setFramesAhead(int frames) {
+    Impl& s = *impl;
+    s.framesAhead = std::max(frames, 0);
+    if (s.framesAhead == 0) {
+        for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
+        s.onTheirWay.clear();
+    }
+}
+
+void Renderer::lateness(double& started, double& sent, double& finished, double& shown) const {
+    started = sent = finished = shown = -1;
+    for (const auto& frame : impl->renderer->getFrameInfoHistory(8)) {      // latest first
+        if (frame.beginFrame <= 0 || frame.backendEndFrame <= 0) continue;  // not through yet
+        auto since = [&](int64_t t) { return t > 0 ? double(t - frame.beginFrame) * 1e-9 : -1.0; };
+        started = since(frame.backendBeginFrame);
+        sent = since(frame.backendEndFrame);
+        finished = since(frame.gpuFrameComplete);
+        shown = since(frame.displayPresent);
+        return;
+    }
+}
+
 bool Renderer::draw(bool force) {
     Impl& s = *impl;
     if (!s.loaded) return false;
+    // No more than framesAhead frames on their way: wait for the older ones to have been handed to the GPU
+    // (a quarter of a second at most each, so that a stalled surface cannot hold the caller for ever).
+    while (s.framesAhead > 0 && s.onTheirWay.size() >= size_t(s.framesAhead)) {
+        Fence* fence = s.onTheirWay.front();
+        s.onTheirWay.pop_front();
+        fence->wait(Fence::Mode::FLUSH, 250'000'000ull);
+        s.engine->destroy(fence);
+    }
     if (!s.renderer->beginFrame(s.swapChain) && !force) return false;
     s.renderer->render(s.view);
     s.renderer->endFrame();
+    if (s.framesAhead > 0) s.onTheirWay.push_back(s.engine->createFence());
     s.framesDrawn++;
     return true;
 }
