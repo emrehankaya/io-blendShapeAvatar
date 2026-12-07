@@ -2013,6 +2013,11 @@ swift tools/scenekit_play.swift out/kisi/avatar.scn take.json out/kisi/frames
 .venv/bin/python tools/fsmview.py ~/Downloads/fsmview_trainset --sheet     # ön / sol / sağ kamerayı seçer
 .venv/bin/python tools/eval_fsmview.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"
 .venv/bin/python tools/eval_ceiling.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"   # sonucu ne sınırlıyor?
+
+# Birden çok kişinin iPhone çekiminde (klasörde kişi başına bir oturum): oturtmanın görmediği derinliğe
+# uzaklık; sonra her kişinin avatarı, altı pozda çizimi ve rig ölçüleri
+.venv/bin/python tools/eval_no_david.py out/people8/sessions --out out/people8/no_david
+.venv/bin/python tools/eval_people.py out/people8/sessions --out out/people8/avatars
 ```
 
 ## Nasıl çalışır
@@ -2259,6 +2264,87 @@ bir derlemede `-process <oturum> -normals` ile karşılaştırma yapılabilir. M
 Android değişmedi; ikisi de normalleri kullanmaya devam ediyor. Yeni hâliyle üretilen avatar
 telefonda elle henüz denenmedi.
 
+### Sekiz kişiyle iPhone çekimleri (`tools/eval_people.py`, 7 Aralık 2026)
+
+İş planı "10 kişiden 8'i elle düzeltme gerektirmeyen bir avatar alsın" diyor; bugüne dek kendi
+çekimlerimizle doğrulama tek kişiyleydi. 3–7 Aralık'ta iPhone 13 uygulamasıyla sekiz ayrı kişi
+çekildi: kişi başına üç fotoğraf, TrueDepth derinliği ve telefonun o an ürettiği kafa ile doku.
+Kişiler burada K1…K8 diye anılır; fotoğraflar, adlar ve üretilen avatarlar depoda değildir
+(`out/people8/`, git dışında).
+
+Bu kişilerin taraması yok, yani gerçek şekilleri bilinmiyor. Tarama gerektirmeyen ölçüler toplandı:
+
+- `tools/eval_no_david.py`: oturtulmuş yüzün, oturtmanın görmediği bir çekimin derinlik haritasına
+  uzaklığı (her çekim sırayla dışarıda bırakılır).
+- `tools/eval_people.py` (yeni): avatarı çekimden telefondaki ortak C++ koduyla yeniden üretir
+  (`core/build/capture_cli`; normalsiz, iPhone'un 4 Aralık'tan beri yaptığı gibi), kişinin ön
+  fotoğrafının yanında altı pozda çizer (dinlenen, soldan, sağdan, göz kapalı, gülümseme, konuşma)
+  ve oturtulmuş kafada rig'i milimetreyle ölçer: göz kapakları dinlenirken ve `eyeBlink` 1 iken ne
+  kadar aralık, iç dudaklar dinlenirken ne kadar aralık ve çizicinin onları kapatmak için eklediği
+  `mouthClose`, `jawOpen`'ın ağzı ne kadar açtığı; telefonun kendi kafası ile burada üretilen
+  arasındaki uzaklık; bir yanağın öbüründen ne kadar sarı olduğu (CIELAB b*; yan yana 2 birim
+  seçilebilir), ön fotoğrafta ve dokuda.
+
+| | Görülmemiş derinliğe uzaklık | Ortalama yüzden uzaklık (katsayı rms) | Kapak aralığı, dinlenirken → `eyeBlink` 1 (sol / sağ, mm) | İç dudak aralığı → eklenen `mouthClose` | Telefonun kafası ile buradaki (ortalama / %95) | Yanaklar arası b* farkı (ön fotoğraf / doku) |
+|---|---|---|---|---|---|---|
+| K1 | 2,05 mm | 0,65 | 8,2 → −1,3 / 8,2 → −1,2 | 0,31 mm → 0,013 | 0,24 / 0,62 mm (N) | 1 / 3 |
+| K2 | 1,63 mm | 0,66 | 7,7 → −2,1 / 8,3 → −0,8 | 2,05 mm → 0,058 | 0,04 / 0,10 mm | 31 / 26 |
+| K3 | 2,18 mm | 0,71 | 7,4 → −2,2 / 7,9 → −1,5 | 0,73 mm → 0,024 | 0,05 / 0,12 mm | 17 / 15 |
+| K4 | 1,18 mm | 0,55 | 8,2 → −1,4 / 8,2 → −1,2 | 0,76 mm → 0,025 | 0,17 / 0,45 mm (N) | 8 / 11 |
+| K5 | 1,87 mm | 0,59 | 9,3 → −0,3 / 9,0 → −0,2 | 1,05 mm → 0,032 | 0,07 / 0,18 mm | 21 / 20 |
+| K6 | 2,28 mm | 1,02 | 7,7 → −1,4 / 8,5 → −0,7 | 0,65 mm → 0,022 | 0,21 / 0,60 mm (N) | 6 / 10 |
+| K7 | 1,55 mm | 0,79 | 7,5 → −2,2 / 8,4 → −1,0 | 0,51 mm → 0,018 | 0,06 / 0,17 mm | 19 / 16 |
+| K8 | 1,66 mm | 0,69 | 8,2 → −1,5 / 9,0 → 0,0 | 0,43 mm → 0,016 | 0,15 / 0,40 mm (N) | 22 / 22 |
+
+(N): o oturumda telefon henüz tahmin edilmiş normalleri kullanıyordu (3–4 Aralık çekimleri).
+Kapak aralığında eksi sayı, üst kapağın alt kapağı o kadar geçtiğini gösterir.
+
+**Şekil ve rig (ölçüm):**
+
+- Görülmemiş derinliğe uzaklık ortalama 1,80 mm (ortanca 1,77; kişiler arasında 1,18–2,28). Önceki
+  14 çekimde 1,66 mm idi; aynı düzey. En uzak kişi K6, ortalama yüzden en uzak olan da o.
+- Aynı sekiz kişide üç yol: DAViD normalleriyle 1,80 mm, normalsiz 1,80 mm, derinlikten normalle
+  1,78 mm; normalsiz yol 8 kişinin 4'ünde DAViD'den iyi. 4 Aralık'ta DAViD'i iPhone'dan çıkarma
+  kararını sekiz kişi de destekliyor.
+- Göz kırpma sekiz kişinin sekizinde gözü kapatıyor. Şeklin yolu sabit (şablonun 9,5 mm'lik
+  aralığını 0,1–0,3 mm'ye indirir); oturtulmuş yüzlerde aralık 7,4–9,3 mm olduğu için üst kapak alt
+  kapağı 0–2,2 mm geçiyor. 448 piksellik çizimlerde göze batmıyor; düzeltilmedi.
+- Dudaklar dinlenirken 0,3–2,1 mm aralık çıkıyor; çizici 0,013–0,058 `mouthClose` ekleyerek
+  kapatıyor ve dinlenen pozda sekiz ağız da kapalı çiziliyor. `jawOpen` 1 iken ağız 31,9–32,8 mm açılıyor.
+- Telefonun ürettiği kafa ile aynı çekimden Mac'te üretilen: telefonun da normalsiz çalıştığı dört
+  kişide ortalama 0,04–0,07 mm (%95: 0,10–0,18 mm); normalleri kullandığı dört kişide 0,15–0,24 mm
+  (%95: 0,40–0,62 mm; "Derinlik varken DAViD gerekli mi?" bölümündeki 0,18 / 0,46 mm ile aynı düzey).
+  Kalan 0,04–0,07 mm'nin nedeni ayrıştırılmadı.
+
+**Gözle (çizimlere bakılarak; değerlendirme Claude'un, kullanıcı çizimlere henüz bakmadı):**
+
+- Sekiz kişinin sekizinde yüz tanınıyor; sakal, bıyık, kaş ve ruj dokuya geçmiş.
+- **Yüze düşen saç cilt dokusuna geçiyor.** K6'da alına ve yüzün iki yanına inen saç telleri koyu
+  çizgiler olarak ciltte duruyor (açık kusur); K7'de şakakta, yandan bakınca görülen bir saç izi var;
+  K3'te alnın üstünde perçemin gölgesi (hafif). Cilt maskesi bu telleri ayıklamıyor.
+- **Doku çekim ışığını taşıyor.** Sekiz kişinin beşinde ön fotoğrafta bir yanak öbüründen 15 b*
+  birimden çok daha sarı (K2'de 31) ve doku bunu taşıyor (aynı beş kişide 15–26); çizimde yüzün bir
+  yanı sıcak, öbür yanı mavimsi görünüyor. Fark fotoğrafın kendisinde olduğuna göre kaynağı çekimin
+  yapıldığı yerin ışığı (bir yandan sıcak, öbür yandan soğuk), üç çekimin birbirini tutmaması değil.
+  Avatar hangi sahnede çizilirse çizilsin bu fark kalır.
+- **Baş dönükken açık ağzın köşesinde buruşuk beyaz bir leke** (konuşma pozu: `jawOpen` 0,45, baş
+  14° dönük), sekiz kişide de. Dişler mora boyanıp çizilerek doğrulandı: yan ve arka dişler. Dudaklar
+  15 mm aralıkken çizici ağzın içini %72 aydınlatıyor; gerçek ağızda yanağın gölgesinde kalan dişler
+  parlak çıkıyor. Kişiye değil rig'e ve çiziciye ait; önden bakışta iki köşede küçük kalıyor. Düzeltilmedi.
+- Alındaki doku sınırı ve kel baş sekiz kişide de görülüyor (bilinen sınırlar; saç ertelendi).
+
+**Ölçüte göre.** Şekil ve rig sekiz kişinin sekizinde düzeltme gerektirmiyor. Doku yüzünden iki
+kişi (K6, K7) elle düzeltme ya da saç toplanarak yeniden çekim ister: 8'de 6 (%75), ölçütün (%80)
+hemen altında. İki kusurun nedeni aynı (yüze düşen saç). Bu yargı gözle ve Claude'un; ölçütün
+sağlanıp sağlanmadığına kullanıcı karar vermedi. Karşılaştırma sayfası: `out/people8/avatars/people.jpg`.
+
+**Sınırlar:** Tarama yok; "uzaklık" derinlik sensörüne göre ve zor bir ölçü (üç haritadan yalnızca
+ikisi kullanılır). Sekiz kişinin hepsi aynı telefonla (iPhone 13) ve, ışığa bakılırsa, çoğu aynı
+yerde çekildi; gözlüklü kimse yok. Android'le çekilmiş çok kişili veri yok. Göz kapağı ve dudak
+ölçüleri rig'in kendi şekilleriyle, kafanın üstünde yapıldı; ekranda gözle ayrıca bakılmadı.
+Saç izini sayıya dökme denemesi (dokuda çevresinden koyu tellerin oranı) kişileri ayırmadı, araca
+konmadı.
+
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 
 Soru: sonucu ne sınırlıyor ve daha ne kadar iyileşebilir? Aynı kişiler ve aynı puan;
@@ -2340,7 +2426,10 @@ yapıyor; yani aktarım tutarlı, yukarıdaki gözlemler modelin çıktısına v
 
 ## Bilinen sınırlar
 
-- **Benzerlik yalnızca sentetik veride ölçüldü.** Gerçek fotoğrafla tek kişi denendi; sonuç gözle değerlendirildi.
+- **Benzerlik gerçek şekli bilinen veride ölçüldü** (sentetik kişiler ve FaceScape taramaları). Kendi çekimlerimizde
+  sekiz kişi var, taramaları yok: orada derinliğe uzaklık ölçüldü ve sonuca gözle bakıldı ("Sekiz kişiyle iPhone çekimleri").
+- **Yüze düşen saç cilt dokusuna geçiyor** (sekiz kişinin ikisinde görünür kusur); **doku çekim ışığını taşıyor**
+  (bir yanı sıcak, öbür yanı soğuk ışık alan yüz öyle kalır); **baş dönükken açık ağzın köşesinde yan dişler parlak çıkıyor.**
 - **Göz çevresi koyu çıkıyor:** Fotoğraftaki göz çukuru gölgesi ve kaşlar şablonun göz kapaklarına biniyor;
   avatarın gözleri fotoğraftakinden daha açık duruyor.
 - **Doku birleşim izi:** Yandan bakışta fotoğraftan gelen yüz ile şablondan gelen cilt arasındaki sınır görülüyor.

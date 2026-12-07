@@ -59,8 +59,10 @@ yüzün taramaya ortalama uzaklığı:
 | Yüz noktaları + normaller (iki telefonun ortak tabanı) | 0,97 mm |
 | + derinlik + yüzey düzeltmesi (TrueDepth'li iPhone) | 0,35 mm |
 
-Milimetreler 63 mm göz bebeği aralığı varsayımına dayanır. Kendi çekimlerimizle ölçüm tek
-kişiyle sınırlı. Ayrıntılar ve sınırlar: [ADR-001](docs/adr/0001-gercek-kisiden-avatar-yontemi.md).
+Milimetreler 63 mm göz bebeği aralığı varsayımına dayanır. Kendi çekimlerimizde (sekiz kişi,
+iPhone 13, 7 Aralık) tarama yok; orada yüz, oturtmanın görmediği bir derinlik haritasından ortalama
+1,80 mm uzakta (kişiler arasında 1,18–2,28; üç haritadan yalnızca ikisi kullanıldığı için zor bir
+ölçü, yukarıdaki sayılarla karşılaştırılmaz). Ayrıntılar ve sınırlar: [ADR-001](docs/adr/0001-gercek-kisiden-avatar-yontemi.md).
 
 ## Depo düzeni
 
@@ -116,8 +118,16 @@ ayrıntılı belgede yazılı:
 ## Bilinen sınırlar
 
 - Saç yok; avatar şablonun kel başıyla çizilir.
-- Kendi çekimlerimizle doğrulama tek kişiyle yapıldı; iş planındaki "10 kişiden 8'i elle
-  düzeltme gerektirmesin" ölçütü sınanmadı.
+- Kendi çekimlerimizle doğrulama sekiz kişiyle yapıldı (iPhone 13; `avatar-prototype/README.md`,
+  "Sekiz kişiyle iPhone çekimleri"). Şekil ve rig sekizinde de düzeltme gerektirmedi (göz kırpma
+  gözü kapatıyor, dinlenen ağız kapalı). Yüzüne saç düşen iki kişide saç cilt dokusuna geçti:
+  iş planındaki "10 kişiden 8'i elle düzeltme gerektirmesin" ölçütü gözle 8'de 6'da kalıyor.
+  Değerlendirme çizimlere bakılarak yapıldı ve Claude'a ait; kullanıcı henüz karar vermedi.
+  Android'le çekilmiş çok kişili veri yok.
+- Doku çekim ışığını taşıyor: bir yanı sıcak, öbür yanı soğuk ışık alan yüz her sahnede öyle
+  görünür (sekiz kişinin beşinde belirgin).
+- Baş dönükken açık ağzın köşesinde yan dişler parlak, buruşuk bir leke gibi görünüyor (rig ve
+  çiziciye ait, sekiz kişide de).
 - Android'de yüz, derinlik sensörü olmadığı için iPhone'dakinden daha az ayrıntılı
   (0,97 mm'ye karşı 0,35 mm) ve avatar üretimi daha yavaş.
 - Canlı aynada baş yalnızca sağa–sola döner; şablonda dil şekli yok.
