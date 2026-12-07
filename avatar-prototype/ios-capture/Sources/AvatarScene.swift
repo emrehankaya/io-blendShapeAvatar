@@ -183,6 +183,7 @@ final class AvatarMetalView: UIView {
     /// `-perf` and `-drawlog`: print once a second how late a frame reaches the screen (DRAW lines).
     static let logsLateness = CommandLine.arguments.contains("-perf") || CommandLine.arguments.contains("-drawlog")
     private var latenessSecond = -1
+    private var drawnThisSecond = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -294,13 +295,15 @@ final class AvatarMetalView: UIView {
         let turn = min(max(live?.yaw ?? 0, -40), 40)
         renderer.setYaw(Float(12 * sin(t * 0.4)) * (1 - followed) + turn * followed)
         let drawn = renderer.draw()
+        if drawn { drawnThisSecond += 1 }
         if AvatarMetalView.logsLateness, Int(t) != latenessSecond {       // once a second: how far behind its weights the picture is
             latenessSecond = Int(t)
             var late = [Double](repeating: -1, count: 4)
             renderer.lateness(into: &late)
             let ms = late.map { $0 < 0 ? -1 : $0 * 1000 }      // -1: the system does not say (iOS does not report when a frame is shown)
-            print(String(format: "DRAW a frame is taken up %.0f ms after it is asked for, sent after %.0f, finished by the GPU after %.0f, shown after %.0f",
-                         ms[0], ms[1], ms[2], ms[3]))
+            print(String(format: "DRAW a frame is taken up %.0f ms after it is asked for, sent after %.0f, finished by the GPU after %.0f, shown after %.0f; %d pictures of the avatar in the last second",
+                         ms[0], ms[1], ms[2], ms[3], drawnThisSecond))
+            drawnThisSecond = 0
         }
         if overlay != .none {
             // Where each blendshape acts, in the picture just drawn (same weights, same camera).

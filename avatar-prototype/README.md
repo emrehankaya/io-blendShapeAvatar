@@ -1810,8 +1810,15 @@ ağırlıkları Mac'le aynı, 8,27 sn'lik video 5,10 sn'de hazır, dosyadaki kar
 255'te 0,8–1,3 farkla aynı. Videonun konuşan üç karesine gözle bakıldı (ağız açılıyor, kirpikler
 yerinde). Yani iPhone'da görüntü ve hız değişmedi; A56'daki kazanç orada yok, çünkü iPhone'un ekran
 kartı şekilleri zaten ucuza topluyordu. Görülmeyenler: hareketli bir karenin eski sürümle piksel
-karşılaştırması (yalnızca dinlenen yüz karşılaştırıldı; hareketli kareler Mac'te karşılaştırılmıştı),
-ekrandaki avatara gözle bakılması ve canlı ayna (kamera açılmadı).
+karşılaştırması (yalnızca dinlenen yüz karşılaştırıldı; hareketli kareler Mac'te karşılaştırılmıştı)
+ve ekrandaki avatara gözle bakılması.
+
+Canlı ayna da yeni çiziciyle denendi (kullanıcının onayıyla kamera açıldı, `-open speak -live -drawlog`,
+kayıt yapılmadı): 152 sn boyunca ortalama 59,8 kare/sn çizim, en düşük saniye 48 (55'in altında tek
+saniye), ekran kartı kareyi istekten ortanca 17 ms sonra bitiriyor (en çok 21 ms). İzleyicinin
+değerleri bu sürede çene 0,86'ya, göz kırpma 0,96'ya, gülümseme 0,93'e çıktı, baş −20°…50° döndü;
+yani ARKit ile işlemcideki şekil toplama birlikte çalışırken hız düşmüyor. Avatarın yüzü doğru
+izleyip izlemediği bu denemede ölçülmedi (kayıt yok); kullanıcının gözle değerlendirmesi beklendi.
 
 **MediaPipe'ın vermedikleri.** İki kayıtta `cheekPuff` hiç yükselmedi (en çok 0,002); dudak büzme
 (`mouthPucker`, `mouthFunnel`) ve ağzın yana kayması ARKit'e göre zayıf geliyor. Düzeltilmedi.

@@ -128,8 +128,8 @@ ayrıntılı belgede yazılı:
   değiştirilemedi): ayna ortalama 38,5–38,8 kare/sn çiziyor, kamerasız yaklaşık 84.
 - Android'de canlı aynayı ölçen MediaPipe yanak şişirmeyi hiç, dudak büzmeyi ve ağzın yana kaymasını
   zayıf veriyor; göz kapağı için kazanç eklendi, bunlar için eklenmedi.
-- Blendshape'lerin işlemcide uygulanması iPhone 13'te kamerasız denendi (hız ve görüntü aynı); canlı
-  ayna yeni çiziciyle iPhone'da denenmedi. Android'de ses kulakla dinlenmedi, paylaşma düğmelerine
+- Blendshape'lerin işlemcide uygulanması iPhone 13'te denendi (hız ve görüntü aynı; canlı aynada
+  kamera açıkken de 59,8 kare/sn). Android'de ses kulakla dinlenmedi, paylaşma düğmelerine
   basılmadı; aynada tek göz kırpınca açık kalan göz avatarda gerçekte olduğundan fazla kısılabiliyor.
 
 ## Kullanılan açık kaynak bileşenler
