@@ -125,8 +125,8 @@ ayrıntılı belgede yazılı:
   ulaşmadığı cilde geçiş yumuşatıldı): saç izleri gitti, bir kişide alında tek bir ince tel kaldı
   (8'de 7, biri sınırda). İş planındaki "10 kişiden 8'i elle düzeltme gerektirmesin" ölçütüne göre
   bu değerlendirme çizimlere bakılarak yapıldı ve Claude'a ait; kullanıcı henüz karar vermedi.
-  Düzeltme Galaxy A56'da çalıştırıldı, iPhone'da yalnızca derlendi. Android'le çekilmiş çok kişili
-  veri yok.
+  Düzeltme Galaxy A56'da ve iPhone 13'te kayıtlı çekimlerle çalıştırıldı (iPhone'un dokusu Mac'inkiyle
+  aynı, süre değişmedi). Android'le çekilmiş çok kişili veri yok.
 - Doku çekim ışığını taşıyor: bir yanı sıcak, öbür yanı soğuk ışık alan yüz her sahnede öyle
   görünür (sekiz kişinin beşinde belirgin).
 - Baş dönükken açık ağzın köşesinde yan dişler parlak, buruşuk bir leke gibi görünüyor (rig ve

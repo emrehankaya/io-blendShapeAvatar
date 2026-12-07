@@ -2368,9 +2368,13 @@ gözle ve Claude'un):
   C++ ile Python aynı sonucu veriyor (iki sınama çekiminde ortalama fark 0,00 / 255); 18 otomatik
   sınama geçti.
 - Telefonda: Galaxy A56'da kayıtlı bir çekimle (`--es process`, kamera açılmadan) çalıştırıldı,
-  avatar 18,7 sn'de oluştu, alın sınırı ekranda görünmüyor. iPhone uygulaması derlendi; telefon o
-  sırada bağlı olmadığı için orada **çalıştırılmadı**. Telefonlardaki eski avatarlar yeniden
-  üretilmedikçe eski dokularıyla kalır.
+  avatar 18,7 sn'de oluştu, alın sınırı ekranda görünmüyor. iPhone 13'te K6 ve K7'nin telefonda
+  duran çekimleri yeniden işlendi (`-process <oturum>`, kamera açılmadan): doku pişirme 2,2–2,3 sn
+  (önce 2,3 sn), çekimden avatara 4,3–4,8 sn; fotoğraftan alınan pay 0,253 ve 0,285 (Mac'te 0,253 ve
+  0,286). Telefonun ürettiği doku Mac'in aynı çekimden ürettiğinden ortalama 0,4–0,6 / 255 ayrılıyor
+  (texellerin %0,2–0,5'i 8'den çok; düzeltmeden önceki dokudan %14–18'i), saç izi yok. Telefonla
+  birlikte 21 otomatik sınamanın 21'i geçti. iPhone'un ekranındaki çizime bakılmadı (yalnızca doku
+  dosyası). Telefonlardaki eski avatarlar yeniden üretilmedikçe eski dokularıyla kalır.
 
 **Ölçüte göre.** Şekil ve rig sekiz kişinin sekizinde düzeltme gerektirmiyor. İlk üretimde doku
 yüzünden iki kişi (K6, K7) elle düzeltme isterdi: 8'de 6 (%75), ölçütün (%80) hemen altında.
