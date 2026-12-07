@@ -18,6 +18,16 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     static let avatarGains: [String: Float] = ["browInnerUp": 1.95, "browOuterUp_L": 1.46, "browOuterUp_R": 1.46,
                                                "browDown_L": 1.46, "browDown_R": 1.46]
 
+    /// Shapes that part the avatar's lips although the same value does not part the lips of ARKit's own face mesh
+    /// (or parts them less): how much mouthClose undoes the difference, per unit of the value. With the mouth shut
+    /// ARKit reports a little of each, and the avatar's lips stood 1 to 2.4 mm apart. Measured with `-arkitshapes`
+    /// and tools/eval_live_shapes.py (lip_seal); it differs by a few hundredths from one avatar to the next.
+    static let avatarLipSeal: [String: Float] = ["mouthFunnel": 0.11, "noseSneer_L": 0.08, "noseSneer_R": 0.08,
+                                                 "mouthRollUpper": 0.17, "jawForward": 0.04]
+    /// The most mouthClose that may add up to: about 1.5 mm of lips. It is for a mouth that is shut; a mouth that
+    /// bares its teeth has much more of the same shapes and must not be shut by them.
+    static let avatarLipSealMost: Float = 0.04
+
     let session = ARSession()
     @Published private(set) var tracking = false        // a face is being followed right now
     @Published private(set) var problem: String?
@@ -56,7 +66,6 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         rest = values
         restStamp &+= 1
         restCalm = calmIndices.reduce(0) { $0 + values[$1] }
-        brows.takeRest()
         let shown = ["jawOpen", "mouthClose", "browDown_L", "browInnerUp", "browOuterUp_L", "eyeWide_L", "mouthLowerDown_L", "mouthUpperUp_L"]
         print("LIVE rest \(why): " + shown.compactMap { name in names.firstIndex(of: name).map { String(format: "%@ %.2f", name, rest[$0]) } }.joined(separator: ", "))
     }
@@ -72,6 +81,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     func measureRest() {
         restWanted = true
         restSamples = []
+        brows.reset()
         if tracking { measuringRest = true }
     }
     private var lastLog = 0.0
@@ -93,7 +103,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         var mesh: [Float] = []          // per kept mesh: seconds, then x, y, z of every vertex (metres, in the face's own axes)
         var meshWidth = 0
         var measurements = 0
-        var brows: [Float] = []         // per picture measured: seconds, the left brow's height, the right's, their heights at rest (0 until known)
+        var brows: [Float] = []         // per picture measured: seconds, the brows' four heights (LiveBrows.Heights), their four resting heights (0 until known)
         var browStamp = -1
         var pictures: [(seconds: Float, jpeg: Data)] = []      // the camera's picture, small, about five times a second
     }
@@ -140,8 +150,8 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
                            "columns": take.avatarWidth + 1, "layout": "seconds, then one weight per avatar name (mirrored)"],
                 "mesh": ["file": "mesh.f32", "rows": take.meshWidth > 0 ? take.mesh.count / (take.meshWidth + 1) : 0,
                          "columns": take.meshWidth + 1, "layout": "seconds, then x y z of every vertex of the tracker's face mesh, metres"],
-                "brows": ["file": "brows.f32", "rows": take.brows.count / 5, "columns": 5,
-                          "layout": "seconds, then the height of the person's left and right brow in the camera's picture (of the distance between the eyes), then the two heights at rest (0 until measured)"],
+                "brows": ["file": "brows.f32", "rows": take.brows.count / 9, "columns": 9,
+                          "layout": "seconds, then the heights in the camera's picture of the person's left brow (outer half, inner half) and right brow (outer, inner), of the distance between the eyes, then the same four at rest (0 until known)"],
                 "pictures": ["folder": "pictures", "seconds": take.pictures.map { Double($0.seconds) },
                              "layout": "p_0000.jpg ...: the camera's picture as the sensor gives it (lying on its side), 480 px wide"],
             ]
@@ -216,7 +226,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         }
         stamp &+= 1
         if !tracking { tracking = true }
-        if stamp % 2 == 0 { brows.offer(frame.capturedImage) }      // thirty times a second is plenty for the brows
+        if stamp % 2 == 0 { brows.offer(frame.capturedImage, frontal: abs(yaw) <= 12) }      // thirty times a second is plenty for the brows
         if restWanted {
             // Let the tracker settle for 0.6 s (its first values drift), then take the middle value of each shape over
             // 0.9 s, counting only the moments the face is turned to the phone (a turned head changes the tracker's values;
@@ -256,7 +266,9 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             take.raw.append(contentsOf: values)
             if brows.stamp != take.browStamp, let heights = brows.heights {
                 take.browStamp = brows.stamp
-                take.brows.append(contentsOf: [Float(CACurrentMediaTime() - take.began), heights.left, heights.right, brows.rest?.left ?? 0, brows.rest?.right ?? 0])
+                take.brows.append(Float(CACurrentMediaTime() - take.began))
+                take.brows.append(contentsOf: heights)
+                take.brows.append(contentsOf: brows.rest ?? [0, 0, 0, 0])
             }
             if take.measurements % 6 == 0 {             // the mesh about ten times a second
                 let vertices = face.geometry.vertices
@@ -281,9 +293,9 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         if now - lastLog >= 1 {         // once a second, for checking from a Mac (devicectl --console)
             lastLog = now
             let rise = brows.rise
-            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f, brows in the picture L %@ R %@",
+            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f, brows in the picture (L outer, inner, R outer, inner) %@",
                          byName["jawOpen"] ?? 0, byName["eyeBlink_L"] ?? 0, byName["eyeBlink_R"] ?? 0, byName["mouthSmile_L"] ?? 0, yaw,
-                         rise.map { String(format: "%+.3f", $0.left) } ?? "-", rise.map { String(format: "%+.3f", $0.right) } ?? "-"))
+                         rise.map { $0.map { String(format: "%+.3f", $0) }.joined(separator: " ") } ?? "-"))
         }
     }
 

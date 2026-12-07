@@ -858,21 +858,22 @@ gösterdi:
 
 Çözüm, kamera görüntüsünün kendisi:
 
-- **Ölçüm** (`avc_brow_heights`, ortak çekirdek): MediaPipe'ın 478 yüz noktasından, her kaşın
-  ortasının kendi gözünün köşe çizgisine olan yüksekliği; yüzün kendi "yukarı" yönünde ve üç boyutta
+- **Ölçüm** (`avc_brow_heights`, ortak çekirdek): MediaPipe'ın 478 yüz noktasından, her kaşın dış ve
+  iç yarısının (dörder nokta) kendi gözünün köşe çizgisine olan yüksekliği; yüzün kendi "yukarı" yönünde ve üç boyutta
   (burun altı–göz arası doğrultusu, göz çizgisine dik), göz arası uzaklığa bölünmüş. Üç boyutta
   ölçüldüğü için dönük başta az değişir (iki boyutta ölçülünce 18° dönüşte +0,07 yanlış yükselme
   çıkıyordu). Dinlenirken oynaması ±0,008.
 - **Kural** (`avc_controller_set_live_brows`, `core/src/control.cpp`): her tarafın dış ve iç kaşı
   `en büyük(ARKit değeri × o tarafın payı, görüntünün kendi değeri) × kazanç`. 0,015'in altındaki
   yükselme yok sayılır; pay, daha çok kalkan kaş için 1, onun beşte birinden az kalkan için 0'dır
-  (ikisi de kalkmamışsa 1); görüntünün kendi değeri yükselme 0,015'ten 0,14'e giderken 0'dan 1'e
-  çıkar (0,14: bu kayıtta tam kalkmış kaş). Görüntü bir şey demiyorsa (yüz bulunamadı) eski kural
-  geçerlidir.
+  (ikisi de kalkmamışsa 1); görüntünün kendi değeri yükselme 0,015'ten dış yarıda 0,115'e, iç yarıda
+  0,16'ya giderken 0'dan 1'e çıkar (bu kayıtta tam kalkmış kaş: 0,103 ve 0,149, ARKit 0,89 ve 0,94
+  derken). Dış kaş şekli dış yarılardan, iç kaş şekli iç yarılardan beslenir. Görüntü bir şey
+  demiyorsa (yüz bulunamadı) eski kural geçerlidir.
 - **iPhone** (`LiveBrows.swift`): ARKit'in verdiği kamera görüntüsü saniyede 30 kez, ana iş
   parçacığının dışında, dik çevrilip 480 piksele küçültülerek MediaPipe yüz işaretleyicisine
-  (uygulamada zaten var) verilir; görüntü başına 9–10 ms (iPhone 13). Dinlenme yüksekliği, ARKit'in
-  nötr ölçümüyle aynı saniyeden alınır.
+  (uygulamada zaten var) verilir; görüntü başına 9–12 ms (iPhone 13). Dinlenme yüksekliği tek bir
+  anda ölçülmez, oturumun kendisinden bulunur (aşağıda, "İkinci kayıt").
 - **Nötr ölçümü sağlamlaştı** (`LiveFace.swift`): ölçüm yalnızca yüz telefona dönükken (|dönüş| ≤ 12°)
   örnek toplar; sonrasında yüz bir saniye boyunca kıpırtısız ve telefona dönük durur ve o an,
   ölçülmüş nötrden belirgin biçimde sakinse (bakış ve göz kapağı dışındaki değerlerin toplamı 0,25
@@ -880,18 +881,19 @@ gösterdi:
   ölçümden (0,40) önce 0,16'ya, sonra 0,06'ya getiriyor (kişi kayıt boyunca yüzünü oynattığı için
   kıpırtısız ilk saniye 32. saniyede geliyor; olağan kullanımda çok daha erken gelir).
 
-Kayıttaki değerlerle kuralın verdiği (kazançtan önce; sol, sağ): iki kaş 0,89 / 0,95; yalnız sol
-0,87–0,95 / 0,01–0,09; yalnız sağ 0,00 / 0,52–0,64; ARKit'in görmediği sağ kaş 0,00 / 0,50.
+Kayıttaki değerlerle kuralın verdiği (kazançtan önce; sol dış, sol iç, sağ dış, sağ iç): iki kaş
+0,89 / 0,94 / 0,90 / 0,97; yalnız sol 1,00 / 0,78 / 0,00 / 0,16; yalnız sağ 0,00 / 0,00 / 0,79–0,81 /
+0,45–0,54; ARKit'in görmediği sağ kaş 0,00 / 0,00 / 0,73 / 0,30.
 
 Sınama: kural ve yükseklik ölçümü `speech_cli` içinde denetlenir (altı durum; uydurma bir yüz
 döndürülüp, eğilip, ölçeklenip ters çevrilince yükseklikler değişmemeli) ve `tests/run.py` ikisini de
 0,0001 sınırıyla tutar. Telefonda, kamerayı açmadan, `-browcheck <kayıt | latest>` aynı kodu kayıttaki
 görüntüler üzerinde çalıştırır: 205 görüntünün 205'inde yüz bulundu, yükseklikler Mac'te ölçülenle
-ortalama 0,0016 (en çok 0,011) farklı. **Canlı yüzle denendi (7 Aralık, iPhone 13): tek kaş
+ortalama 0,0016 (en çok 0,014) farklı. **Canlı yüzle denendi (7 Aralık, iPhone 13): tek kaş
 kaldırılınca avatarın yalnızca o kaşı kalkıyor.** Ağız kapalıyken dudakların durumu ve nötrün
 kendiliğinden düzelmesi bu denemede ayrıca bildirilmedi.
 
-Sınırları: "tam kalkmış kaş 0,14" tek kişiden ölçüldü; kaşı daha az ya da daha çok oynayan birinde
+Sınırları: "tam kalkmış kaş 0,115 / 0,16" tek kişiden ölçüldü; kaşı daha az ya da daha çok oynayan birinde
 tek kaş hareketi az ya da çok görünebilir. Baş dönükken ARKit'in duran kaşlara verdiği 0,4
 düzeltilmedi (görüntü yalnızca hangi kaşın kalktığını ve ARKit'in kaçırdığı kalkışı söyler; ARKit'in
 fazlasını geri almaz). Kaş çatma (`browDown`) hâlâ iki tarafa birlikte gider. Android'de bu ölçüm
@@ -912,14 +914,51 @@ sol kaş: 0,78'e 0,01), ama canlı yüzle hiç denenmedi.
 Avatarın ağzı gerçek ağızdan fazla açılmıyor; orta ve geniş açıklıkta biraz az açılıyor. Ağız
 kapalıyken ise avatarın dudakları ölçerde dinlenme hâline göre 1–2,4 mm aralanıyor; `jawOpen` değil
 (ağırlığı 0), `mouthFunnel` (0,5–1,4 mm; avatarın şekli ARKit'inkinden 1,5 kat fazla açıyor) ve
-`noseSneer` (0,5–1 mm) yüzünden. Düzeltilmedi; görünür olup olmadığı canlı denemede bakılacak.
+`noseSneer` (0,5–1 mm) yüzünden. Düzeltmesi aşağıda ("İkinci kayıt").
+
+**İkinci kayıt (7 Aralık): sağ kaş, kapalı ağız, dişler.** Canlı denemede tek kaş ayrı kalktı ama
+sağ kaşın soldan az kalktığı, ağız az açıkken de dişlerin gri göründüğü bildirildi; 21 saniyelik
+ikinci bir kayıt alındı.
+
+- **Sağ kaş: dinlenme yüksekliği yanlış ölçülüyordu.** Kişinin kaşlarının dinlenme yüksekliği iki
+  kayıtta da aynı çıkıyor (sol 0,306 ve 0,310; sağ 0,287 ve 0,288), ama ikinci oturumda başta bir
+  saniyede ölçülen değer 0,329 ve 0,325'ti: sağda 0,038, solda 0,023 fazla. Sağ kaşın kalkışının
+  üçte biri böyle yitiyordu. Artık dinlenme yüksekliği oturumun kendisinden bulunur
+  (`avc_resting_value`): son 45 saniyede, yüz telefona dönükken ölçülen yüksekliklerin alt beşte
+  üçünün en sık toplandığı değer (kaş çoğu zaman dinlenir; kaldırma üstte kalır ve dışarıda bırakılır,
+  çatma ve gülme kısa sürer). İki kayıtta doğru değerden en çok 0,021, çoğunlukla 0,01'den az
+  sapıyor. "Nötrle" bu geçmişi de sıfırlar.
+- **Sağ kaş, ikinci neden: kaş bir bütün olarak ölçülüyordu.** Tek kalkan kaş kavislenir: dış yarısı
+  iki kaş birlikte kalktığındaki kadar yükselir (sağda 0,095'e 0,105), iç yarısı yarısı kadar (0,08'e
+  0,154). On noktanın ortalaması bunu "yarım kalkmış kaş" diye okuyordu (0,52–0,64); dış ve iç yarı
+  ayrı ölçülünce dış kaş 0,79–0,81 alıyor. Sol kaş tek kalktığında dışı 1,00: bu kişinin sağ kaşı
+  tek başına gerçekten biraz az kalkıyor, avatar da öyle yapıyor.
+- **Kapalı ağızda dudak aralığı** (`avc_controller_set_live_seal`): avatarın bazı şekilleri dudakları,
+  aynı değerin ARKit'in kendi ağında araladığından fazla aralıyor (`noseSneer` 3 mm'ye 0;
+  `mouthFunnel` 13,6'ya 9,2; `mouthRollUpper` 1,7'ye −4,9; `jawForward` 1,3'e −0,3 mm). Canlı katman bu
+  şekillerin o anki değeriyle orantılı `mouthClose` ekler (`LiveFace.avatarLipSeal`:
+  `tools/eval_live_shapes.py lip_seal` ölçümünden), en çok 0,04 (yaklaşık 1,5 mm). Sınırın nedeni:
+  diş gösterilen pozda aynı şekiller çok yüksektir ve sınırsız pay dudakları 6 mm kapatıyordu. Kapalı
+  ağızda aralık 1,1–2,4 mm'den 0,4–1,3 mm'ye iniyor (ARKit'in kendi ağı aynı anlarda 0,1–0,7 mm).
+- **Dişler** (`filament_renderer`, üç platformda ortak): çizici ağzın içini tek bir karartma değeriyle
+  çarpıyordu ve bu değer dudak aralığıyla artıyordu (0,22'den 0,85'e, 19 mm'de tam); ağız az açıkken
+  ön dişler de ağzın dibi kadar karanlıktı, yani gri. Artık ağız içindeki her nokta ne kadar derinde
+  olduğunu bilir (en öndeki noktanın 12 mm gerisine kadar "ön", 40 mm'den sonra "dip"; köşe renginin
+  yeşil kanalında). Ağzın dibi eskisi gibi kararır; ön dişler dudaklar aralanır aralanmaz aydınlanır
+  (4 mm'de tam), diş eti ve dil ucu daha yavaş (12 mm'de tam). Kayıttaki pozlar Mac'te eski ve yeni
+  çizimle yan yana çizilip bakıldı; telefonda yeni malzemeyle çizim hızı 63–75 kare/sn.
+
+Sınama: `speech_cli` içinde dört yüksekliğin ölçümü, "kavisli kaş" durumu, dinlenme değerinin
+bulunması ve dudak kapatma payı (sınırıyla) denetlenir; `tests/run.py` ayrıca `LiveFace.avatarLipSeal`
+tablosunu `out/core_fixture` avatarlarındaki ölçümle %15 içinde karşılaştırır. Telefonda `-browcheck`
+dört yüksekliği Mac'tekiyle ortalama 0,0016 farkla veriyor. **Bu dört değişiklik canlı yüzle henüz
+denenmedi.**
 
 **Canlı kipte açık kalanlar:**
 
 - Öbür şekillerde de ARKit ile avatar arasında fark var (`mouthPress` 0,39; `mouthLowerDown` 0,60;
   `noseSneer` 1,97; `mouthLeft/Right` 1,45; tablo `tools/eval_live_shapes.py` çıktısında); bunlara
   kazanç verilmedi, çünkü görünür bir şikâyet yok ve en çok hareket eden nokta iki ağda aynı yerde değil.
-- Ağız kapalıyken dudakların 1–2,4 mm aralanması (`mouthFunnel`, `noseSneer`; yukarıdaki çene ölçümü).
 - Kaş çatmada iki tarafın ayrılması ve baş dönükken ARKit'in duran kaşlara verdiği değer.
 - Android'de dinlenme ölçümü ve görüntüden kaş ölçümü yok (MediaPipe ile izleme; kontrol katmanındaki işlevler ortak).
 

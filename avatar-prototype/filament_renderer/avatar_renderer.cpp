@@ -120,6 +120,7 @@ struct Renderer::Impl {
     size_t shapeCount = 0;
     utils::Entity avatarEntity;
     std::vector<MaterialInstance*> mouthInstances, instances;
+    std::vector<bool> mouthIsTeeth;         // per mouth instance: teeth (lit as soon as the lips part) or gums and tongue
     std::vector<Material*> materialList;
     // Everything the GPU objects point into must outlive them.
     std::vector<uint8_t> positions, normals, uvs, indices, deltas, colors, iblData, skyData;
@@ -251,6 +252,27 @@ struct Renderer::Impl {
             }
         return out;
     }
+    // How much of the outside light reaches each vertex of the mouth's inside, written into its colour's green
+    // (red is ambient occlusion): 1 for the front teeth, which stand right behind the lips and are lit as soon as
+    // the lips part, falling to 0 at the back teeth and the throat, which stay dark until the mouth is wide open.
+    // By how far a vertex is behind the frontmost point of the mouth's inside at rest: all within 12 mm
+    // (incisors and canines), none beyond 40 mm (molars).
+    void mouthDepth() {
+        const float* rest = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        float front = -1e30f;
+        for (const Part& p : job.parts)
+            if (p.material == "mouth")
+                for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) front = std::fmax(front, rest[3 * index[i] + 2]);
+        for (const Part& p : job.parts)
+            if (p.material == "mouth")
+                for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) {
+                    uint32_t v = index[i];
+                    float t = std::fmin(std::fmax(((front - rest[3 * v + 2]) * 1000.0f - 12.0f) / 28.0f, 0.0f), 1.0f);
+                    colors[4 * v + 1] = (uint8_t) std::lround(255 * (1 - t * t * (3 - 2 * t)));
+                }
+    }
+
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
     float lipGapMM = 0, lipDose = 0;
     std::vector<float> lipPerShape;         // mm each blendshape opens the inner lips per unit (empty when not measured)
@@ -491,6 +513,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
         s.eyeCoordinates();
+        s.mouthDepth();
 
         VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
@@ -586,7 +609,9 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 mi->setParameter("baseColor", RgbType::sRGB, color);
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("shade", 1.0f);
+                mi->setParameter("front", 1.0f);
                 s.mouthInstances.push_back(mi);
+                s.mouthIsTeeth.push_back(p.name.find("Teeth") != std::string::npos || p.name.find("teeth") != std::string::npos);
             }
             instances.push_back(mi);
         }
@@ -620,17 +645,31 @@ void Renderer::setWeights(const float* weights, size_t count) {
     auto& rm = s.engine->getRenderableManager();
     rm.setMorphWeights(rm.getInstance(s.avatarEntity), w.data(), w.size());
     s.lastWeights = w;
-    // The mouth interior is dark while the lips are nearly shut and brightens as they part: by how far the
-    // inner lips are apart in this pose where that is known (so that teeth bared by a smile are lit like teeth
-    // bared by the jaw), otherwise by the jaw alone. The two agree for a jaw that opens the lips 33 mm per unit.
+    // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
+    // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a
+    // jaw opens them 33 mm per unit) and on how deep in the mouth a point is (mouthDepth):
+    //   the back of the mouth is dark while the lips are nearly shut and brightens slowly, full at about 19 mm;
+    //   the front teeth are lit as soon as the lips part (full at 4 mm): a mouth opened a little shows white
+    //   teeth before a dark mouth, not grey teeth; the gums and the tongue's tip follow more slowly (full at 12 mm).
     float jaw = s.job.jawIndex >= 0 && (size_t) s.job.jawIndex < w.size() ? w[(size_t) s.job.jawIndex] : 0.0f;
-    float shade = std::fmin(0.85f, 0.22f + 1.1f * std::fmax(jaw, 0.0f));
+    float apart = 33.0f * std::fmax(jaw, 0.0f);
     if (!s.lipPerShape.empty()) {
-        float apart = s.lipGapMM;
+        apart = s.lipGapMM;
         for (size_t k = 0; k < w.size(); k++) apart += w[k] * s.lipPerShape[k];
-        shade = std::fmin(0.85f, 0.22f + 0.0335f * std::fmax(apart, 0.0f));
+        apart = std::fmax(apart, 0.0f);
     }
-    for (auto* mi : s.mouthInstances) mi->setParameter("shade", shade);
+    auto rise = [](float x, float from, float to) {
+        float t = std::fmin(std::fmax((x - from) / (to - from), 0.0f), 1.0f);
+        return t * t * (3 - 2 * t);
+    };
+    const float dark = 0.22f, lit = 0.85f;
+    float deep = std::fmin(lit, dark + 0.0335f * apart);
+    float teeth = std::fmax(deep, dark + (lit - dark) * rise(apart, 0.5f, 4.0f));
+    float gums = std::fmax(deep, dark + (lit - dark) * rise(apart, 2.0f, 12.0f));
+    for (size_t i = 0; i < s.mouthInstances.size(); i++) {
+        s.mouthInstances[i]->setParameter("shade", deep);
+        s.mouthInstances[i]->setParameter("front", i < s.mouthIsTeeth.size() && s.mouthIsTeeth[i] ? teeth : gums);
+    }
 }
 
 void Renderer::setYaw(float degrees) {

@@ -195,43 +195,47 @@ int main(int argc, char** argv) {
                 const char* given[] = {"browInnerUp", "browOuterUp_L", "browOuterUp_R"};
                 const float gains[] = {2.0f, 1.5f, 1.5f};
                 avc_controller_set_live_gains(c, AVC_FACE_LIVE, given, gains, 3, 1);
-                // fed: inner, the person's left outer, right outer; the picture: rise of the person's left brow, of the right, seen;
-                // expected: inner left, inner right, outer left, outer right (the avatar's, mirrored)
-                const float cases[][10] = {
-                    {0.6f, 0.6f, 0.6f,   0.065f, 0.015f, 1,   0, 1.2f, 0, 0.9f},                // the tracker says both, the picture the person's left
-                    {0.0f, 0.0f, 0.0f,   0.0f, 0.0775f, 1,    1.0f, 0, 0.75f, 0},               // the tracker saw nothing, the picture the person's right half up
-                    {0.8f, 0.7f, 0.7f,   0.10f, 0.09f, 1,     1.6f, 1.6f, 1.05f, 1.05f},        // both up
-                    {0.5f, 0.4f, 0.4f,   0.01f, -0.02f, 1,    1.0f, 1.0f, 0.6f, 0.6f},          // the picture sees no rise: as the tracker says
-                    {0.6f, 0.6f, 0.6f,   0.075f, 0.039f, 1,   0.6f, 1.2f, 0.45f, 0.9f},         // the right up 0.4 as far as the left: half a share
-                    {0.6f, 0.85f, 0.05f, 0.14f, 0.14f, 0,     0.24f, 1.2f, 0.075f, 1.275f},     // no picture: the outer brows decide, as before
+                // fed: inner, the person's left outer, right outer; the picture: rise of the person's left brow (outer half, inner
+                // half) and of the right, seen; expected: inner left, inner right, outer left, outer right (the avatar's, mirrored)
+                const float cases[][12] = {
+                    {0.6f, 0.6f, 0.6f,   0.065f, 0.0875f, 0.015f, 0.015f, 1,   0, 1.2f, 0, 0.9f},             // the tracker says both, the picture the person's left
+                    {0.0f, 0.0f, 0.0f,   0.0f, 0.0f, 0.065f, 0.0875f, 1,       1.0f, 0, 0.75f, 0},            // the tracker saw nothing, the picture the person's right half up
+                    {0.8f, 0.7f, 0.7f,   0.10f, 0.12f, 0.09f, 0.11f, 1,        1.6f, 1.6f, 1.125f, 1.275f},   // both up; the picture sees the outer halves higher than the tracker
+                    {0.5f, 0.4f, 0.4f,   0.01f, -0.02f, 0.0f, 0.01f, 1,        1.0f, 1.0f, 0.6f, 0.6f},       // the picture sees no rise: as the tracker says
+                    {0.6f, 0.6f, 0.6f,   0.075f, 0.075f, 0.039f, 0.039f, 1,    0.6f, 1.2f, 0.45f, 0.9f},      // the right up 0.4 as far as the left: half a share
+                    {0.0f, 0.0f, 0.0f,   0.0f, 0.0f, 0.115f, 0.01f, 1,         0, 0, 1.5f, 0},                // an arched brow: its outer half up, its inner half not
+                    {0.6f, 0.85f, 0.05f, 0.14f, 0.14f, 0.14f, 0.14f, 0,        0.24f, 1.2f, 0.075f, 1.275f},  // no picture: the outer brows decide, as before
                 };
                 std::vector<float> brow_row(4);
                 double now = 0, worst = 0;
                 for (const auto& one : cases) {
-                    avc_controller_set_live_brows(c, AVC_FACE_LIVE, one[3], one[4], int(one[5]), 1);
+                    avc_controller_set_live_brows(c, AVC_FACE_LIVE, one + 3, int(one[7]), 1);
                     for (int i = 0; i < 90; ++i) {
                         now += 1 / 60.0;
                         avc_controller_set_live(c, AVC_FACE_LIVE, given, one, 3, 1);
                         avc_controller_evaluate(c, now, brow_row.data());
                     }
-                    for (int k = 0; k < 4; ++k) worst = std::max(worst, double(std::fabs(brow_row[size_t(k)] - one[6 + k])));
+                    for (int k = 0; k < 4; ++k) worst = std::max(worst, double(std::fabs(brow_row[size_t(k)] - one[8 + k])));
                 }
                 avc_controller_free(c);
-                // How high the brows stand: a made-up face whose left brow is 0.4 and right brow 0.3 of the eyes' distance above
-                // the eyes, turned, tilted, scaled, moved and flipped (a picture's y points down): the heights must not change.
+                // How high the brows stand: a made-up face whose left brow is 0.35 (outer half) and 0.45 (inner half) of the eyes'
+                // distance above the eyes and whose right brow 0.25 and 0.35, turned, tilted, scaled, moved and flipped (a picture's
+                // y points down): the heights must not change.
                 std::vector<float> face(478 * 3, 0.0f);
                 auto put = [&](int i, float x, float y, float z) { face[size_t(3 * i)] = x; face[size_t(3 * i + 1)] = y; face[size_t(3 * i + 2)] = z; };
                 put(33, -45, 0, 0); put(133, -15, 0, 0); put(362, 15, 0, 0); put(263, 45, 0, 0);
                 put(168, 0, 5, 3); put(2, 0, -40, 3);
-                const int right[] = {70, 63, 105, 66, 107, 46, 53, 52, 65, 55}, left[] = {300, 293, 334, 296, 336, 276, 283, 282, 295, 285};
-                for (int k = 0; k < 10; ++k) {
-                    float d = float(k) - 4.5f;
-                    put(right[k], -30 + 3 * d, 18 + 0.5f * d, d);
-                    put(left[k], 30 + 3 * d, 24 - 0.5f * d, -d);
-                }
-                float heights[2] = {0, 0};
+                const int halves[4][4] = {{300, 293, 276, 283}, {296, 336, 295, 285}, {70, 63, 46, 53}, {66, 107, 65, 55}};
+                const float truth[4] = {0.35f, 0.45f, 0.25f, 0.35f};
+                for (int h = 0; h < 4; ++h)
+                    for (int k = 0; k < 4; ++k) {
+                        float d = float(k) - 1.5f;
+                        put(halves[h][k], (h < 2 ? 30.0f : -30.0f) + 3 * d, 60 * truth[h] + 0.5f * d, d);
+                    }
+                float heights[4] = {0, 0, 0, 0};
                 int bad = avc_brow_heights(face.data(), heights);
-                double off = std::max(std::fabs(heights[0] - 0.4), std::fabs(heights[1] - 0.3));
+                double off = 0;
+                for (int h = 0; h < 4; ++h) off = std::max(off, double(std::fabs(heights[h] - truth[h])));
                 const double yaw = 0.44, pitch = -0.26, roll = 0.17;
                 for (int i = 0; i < 478; ++i) {
                     double x = face[size_t(3 * i)], y = face[size_t(3 * i + 1)], z = face[size_t(3 * i + 2)];
@@ -241,7 +245,57 @@ int main(int argc, char** argv) {
                     put(i, float(3.7 * x3 + 210), float(-3.7 * y3 + 480), float(3.7 * z2 - 60));
                 }
                 bad += avc_brow_heights(face.data(), heights);
-                off = std::max({off, std::fabs(heights[0] - 0.4), std::fabs(heights[1] - 0.3)});
+                for (int h = 0; h < 4; ++h) off = std::max(off, double(std::fabs(heights[h] - truth[h])));
+                // Where a brow rests, from what it did: at 0.30 three fifths of the time, raised to 0.42 a quarter of it, pulled down
+                // to 0.25 for the rest. Raises held early on must not be taken for the rest either.
+                std::vector<float> seen_heights;
+                for (int i = 0; i < 12; ++i) seen_heights.push_back(0.42f);
+                for (int i = 0; i < 30; ++i) seen_heights.push_back(0.30f);
+                for (int i = 0; i < 8; ++i) seen_heights.push_back(0.25f);
+                off = std::max({off, double(std::fabs(avc_resting_value(seen_heights.data(), int(seen_heights.size())) - 0.30f)),
+                                double(std::fabs(avc_resting_value(seen_heights.data(), 0)))});
+                // Lips that part further than the tracker means: mouthClose is added per unit of the shapes named, after their
+                // rest and gain; mirrored names; forgotten again with count 0.
+                double seal_off = 0;
+                {
+                    const char* shapes[] = {"mouthClose", "mouthFunnel", "noseSneerLeft", "noseSneerRight", "jawOpen"};
+                    c = avc_controller_create_face(shapes, 5, &speech);
+                    const char* fed_names[] = {"mouthClose", "mouthFunnel", "noseSneer_L", "noseSneer_R", "jawOpen"};
+                    const char* sealed[] = {"mouthFunnel", "noseSneer_L"};
+                    const float per_unit[] = {0.1f, 0.2f}, rests[] = {0, 0.2f, 0, 0, 0}, fed[] = {0.05f, 0.6f, 0.5f, 0.9f, 0.3f};
+                    avc_controller_set_live_seal(c, AVC_FACE_LIVE, sealed, per_unit, 2, 1.0f, 1);
+                    avc_controller_set_live_rest(c, AVC_FACE_LIVE, fed_names, rests, 5, 1);
+                    std::vector<float> row(5);
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        avc_controller_set_live(c, AVC_FACE_LIVE, fed_names, fed, 5, 1);
+                        avc_controller_evaluate(c, now, row.data());
+                    }
+                    // funnel (0.6 - 0.2) / 0.8 = 0.5; the person's left sneer is the avatar's right: 0.5; mouthClose 0.05 + 0.1 * 0.5 + 0.2 * 0.5
+                    const float expected[] = {0.2f, 0.5f, 0.9f, 0.5f, 0.3f};
+                    for (int k = 0; k < 5; ++k) seal_off = std::max(seal_off, double(std::fabs(row[size_t(k)] - expected[k])));
+                    // No more than the most allowed: 0.15 would be added, 0.04 is.
+                    avc_controller_set_live_seal(c, AVC_FACE_LIVE, sealed, per_unit, 2, 0.04f, 1);
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        avc_controller_set_live(c, AVC_FACE_LIVE, fed_names, fed, 5, 1);
+                        avc_controller_evaluate(c, now, row.data());
+                    }
+                    seal_off = std::max(seal_off, double(std::fabs(row[0] - 0.09f)));
+                    avc_controller_set_live_seal(c, AVC_FACE_LIVE, nullptr, nullptr, 0, 0.04f, 1);
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        avc_controller_set_live(c, AVC_FACE_LIVE, fed_names, fed, 5, 1);
+                        avc_controller_evaluate(c, now, row.data());
+                    }
+                    seal_off = std::max(seal_off, double(std::fabs(row[0] - 0.05f)));
+                    avc_controller_free(c);
+                }
+                std::printf("live layer's lips shut where the avatar parts them further than the tracker means: largest difference from the expected weights %.3g\n", seal_off);
+                if (seal_off > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the live layer's lip seal is not as expected (%.3g)\n", seal_off);
+                    ++failures;
+                }
                 std::printf("live layer's brows from a picture: largest difference from the expected weights %.3g, "
                             "from the brows' heights on a turned face %.3g\n", worst, off);
                 if (worst > 1e-4 || off > 1e-4 || bad) {

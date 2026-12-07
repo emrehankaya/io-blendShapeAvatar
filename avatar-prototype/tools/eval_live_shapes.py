@@ -62,6 +62,42 @@ def peak_ratios(folder: Path) -> dict:
     return out
 
 
+def _lip_pair(points, jaw):
+    """The two vertices whose vertical distance is the lips' opening at the midline (as avatarproto/lips.py LipGauge):
+    points n x 3 (x left, y up, z out), jaw the jawOpen shape's offsets. Returns (upper, lower)."""
+    travel = np.linalg.norm(jaw, axis=1)
+    mid = np.where(np.abs(points[:, 0]) < 0.003)[0]
+    front = mid[points[mid, 2] > np.percentile(points[:, 2], 75)]
+    lower = front[travel[front] > 0.6 * travel[front].max()]
+    upper = front[travel[front] < 0.08 * travel[front].max()]
+    d = np.linalg.norm(points[lower][:, None] - points[upper][None], axis=2)
+    li, ui = np.unravel_index(d.argmin(), d.shape)
+    return upper[ui], lower[li]
+
+
+def lip_seal(folder: Path, avatar: Path) -> dict:
+    """Per shape that parts the avatar's lips at least 1 mm further per unit than the same value parts the lips of
+    ARKit's own mesh (the avatar's spelling): how much mouthClose undoes the difference, per unit of the shape.
+    With that much mouthClose added, the avatar's lips are as far apart as ARKit's for that value."""
+    arkit = load_arkit(folder)
+    names, deltas, parts, rest = load_avatar(avatar)
+    face = parts["M_Face"]
+    base = arkit["rest"]
+    au, al = _lip_pair(base, arkit["jawOpen"] - base)
+    vu, vl = _lip_pair(rest[face], deltas[names.index("jawOpen")][face])
+    opens = lambda k: float(deltas[k][face][vu, 1] - deltas[k][face][vl, 1]) * 1000
+    shut = -opens(names.index("mouthClose"))
+    out = {}
+    for k, name in enumerate(names):
+        a = arkit.get(arkit_name(name))
+        if a is None or name in ("mouthClose", "jawOpen"):
+            continue
+        extra = opens(k) - float((a - base)[au, 1] - (a - base)[al, 1]) * 1000
+        if extra >= 1.0:
+            out[name] = extra / shut
+    return out
+
+
 def main():
     arkit = load_arkit(Path(sys.argv[1]))
     names, deltas, parts, rest = load_avatar(Path(sys.argv[2]) if len(sys.argv) > 2 else None)

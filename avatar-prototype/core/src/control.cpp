@@ -32,8 +32,10 @@ struct Layer {
     std::vector<float> rest;            // Live: the tracker's value for each shape while the person's face rests
     std::vector<float> gain;            // Live: what a shape's value is multiplied by after its rest is taken off
     float inner_rest = 0, inner_gain = 1;   // the same two for the tracker's one value for both inner brows
+    std::vector<float> seal;            // Live: mouthClose to add per unit of a shape whose avatar version parts the lips too far
+    float seal_most = 0;                // and the most of it
     bool brows_seen = false;            // Live: a picture of the face says how far each brow is up
-    float brow_left = 0, brow_right = 0;    // that rise, for the avatar's left and right
+    float brow_rise[4] = {0, 0, 0, 0};  // that rise, for the avatar's left brow (outer half, inner half) and its right
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
 };
 
@@ -53,8 +55,10 @@ std::string avatar_name(std::string name, bool mirror) {
 }
 
 // The brows in a picture (avc_brow_heights), as a fraction of the distance between the eyes: a rise below
-// BROW_NONE is the measurement's own unrest, one of BROW_FULL a brow raised as far as it goes.
-const float BROW_NONE = 0.015f, BROW_FULL = 0.14f;
+// BROW_NONE is the measurement's own unrest; a brow raised as far as it goes rises by BROW_FULL_OUTER at its
+// outer half and BROW_FULL_INNER at its inner half (one person, both brows up: 0.103 and 0.149 where ARKit
+// said 0.89 and 0.94).
+const float BROW_NONE = 0.015f, BROW_FULL_OUTER = 0.115f, BROW_FULL_INNER = 0.16f;
 
 float smoothstep(float x) {
     x = std::min(std::max(x, 0.0f), 1.0f);
@@ -69,6 +73,7 @@ struct avc_controller {
     std::vector<Layer> layers;
     int blink_left = -1, blink_right = -1;
     int inner_left = -1, inner_right = -1, outer_left = -1, outer_right = -1;      // the brows' shapes, where the avatar has them
+    int mouth_close = -1;
 
     int count() const { return int(names.size()); }
     Layer* layer(int i, Layer::Kind kind) {
@@ -95,6 +100,7 @@ avc_controller* avc_controller_create(const char* const* shape_names, int shape_
     c->inner_right = avc_controller_shape_index(c, "browInnerUpRight");
     c->outer_left = avc_controller_shape_index(c, "browOuterUpLeft");
     c->outer_right = avc_controller_shape_index(c, "browOuterUpRight");
+    c->mouth_close = avc_controller_shape_index(c, "mouthClose");
     return c;
 }
 
@@ -181,6 +187,7 @@ int avc_controller_add_live(avc_controller* controller, int blend, double smooth
     l.shown.assign(size_t(controller->count()), 0.0f);
     l.rest.assign(size_t(controller->count()), 0.0f);
     l.gain.assign(size_t(controller->count()), 1.0f);
+    l.seal.assign(size_t(controller->count()), 0.0f);
     return i;
 }
 
@@ -217,6 +224,19 @@ void avc_controller_set_live_gains(avc_controller* controller, int layer, const 
     }
 }
 
+void avc_controller_set_live_seal(avc_controller* controller, int layer, const char* const* names, const float* close_per_unit, int count, float most, int mirror) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    std::fill(l->seal.begin(), l->seal.end(), 0.0f);
+    l->seal_most = std::max(most, 0.0f);
+    if (!names || !close_per_unit) return;
+    for (int k = 0; k < count; ++k) {
+        if (!names[k]) continue;
+        auto it = controller->index.find(avatar_name(names[k], mirror != 0));
+        if (it != controller->index.end() && it->second != controller->mouth_close) l->seal[size_t(it->second)] = std::max(close_per_unit[k], 0.0f);
+    }
+}
+
 void avc_controller_set_live(avc_controller* controller, int layer, const char* const* names, const float* values, int count, int mirror) {
     Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
     if (!l || !names || !values) return;
@@ -243,24 +263,32 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
     }
     if (l->brows_seen) {
         // The picture says which brow is up and how far; the tracker's value counts on the side that is up.
-        float left = std::max(l->brow_left - BROW_NONE, 0.0f), right = std::max(l->brow_right - BROW_NONE, 0.0f);
-        float top = std::max(left, right), seen = smoothstep(top / 0.03f);
-        auto share = [&](float rise) { return top > 0 ? 1 - seen * (1 - smoothstep(rise / top / 0.8f)) : 1.0f; };
-        auto own = [](float rise) { return std::min(rise / (BROW_FULL - BROW_NONE), 1.0f); };
-        if (controller->outer_left >= 0)
-            l->values[size_t(controller->outer_left)] = std::max(outer_left * share(left), own(left)) * l->gain[size_t(controller->outer_left)];
-        if (controller->outer_right >= 0)
-            l->values[size_t(controller->outer_right)] = std::max(outer_right * share(right), own(right)) * l->gain[size_t(controller->outer_right)];
+        // One pair of halves (the two outer, or the two inner): the tracker's values for the left and the right, and
+        // what each becomes.
+        auto pair = [&](float rise_left, float rise_right, float full, float tracked_left, float tracked_right, float& out_left, float& out_right) {
+            float left = std::max(rise_left - BROW_NONE, 0.0f), right = std::max(rise_right - BROW_NONE, 0.0f);
+            float top = std::max(left, right), seen = smoothstep(top / 0.03f);
+            auto share = [&](float rise) { return top > 0 ? 1 - seen * (1 - smoothstep(rise / top / 0.8f)) : 1.0f; };
+            auto own = [&](float rise) { return std::min(rise / (full - BROW_NONE), 1.0f); };
+            out_left = std::max(tracked_left * share(left), own(left));
+            out_right = std::max(tracked_right * share(right), own(right));
+        };
+        float left = 0, right = 0;
+        pair(l->brow_rise[0], l->brow_rise[2], BROW_FULL_OUTER, outer_left, outer_right, left, right);
+        if (controller->outer_left >= 0) l->values[size_t(controller->outer_left)] = left * l->gain[size_t(controller->outer_left)];
+        if (controller->outer_right >= 0) l->values[size_t(controller->outer_right)] = right * l->gain[size_t(controller->outer_right)];
         if (two_inner_brows) {
             size_t il = size_t(controller->inner_left), ir = size_t(controller->inner_right);
             if (sides_given) {      // back to before the gain
                 float gl = l->gain[il], gr = l->gain[ir];
-                l->values[il] = std::max((gl > 0 ? l->values[il] / gl : 0) * share(left), own(left)) * gl;
-                l->values[ir] = std::max((gr > 0 ? l->values[ir] / gr : 0) * share(right), own(right)) * gr;
+                pair(l->brow_rise[1], l->brow_rise[3], BROW_FULL_INNER, gl > 0 ? l->values[il] / gl : 0, gr > 0 ? l->values[ir] / gr : 0, left, right);
+                l->values[il] = left * gl;
+                l->values[ir] = right * gr;
             } else {
                 float both = std::max(inner, 0.0f);
-                l->values[il] = std::max(both * share(left), own(left)) * l->inner_gain;
-                l->values[ir] = std::max(both * share(right), own(right)) * l->inner_gain;
+                pair(l->brow_rise[1], l->brow_rise[3], BROW_FULL_INNER, both, both, left, right);
+                l->values[il] = left * l->inner_gain;
+                l->values[ir] = right * l->inner_gain;
             }
         }
     } else if (inner >= 0 && !sides_given) {
@@ -269,21 +297,46 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
         l->values[size_t(controller->inner_left)] = inner * l->inner_gain * std::min((outer_left + 0.15f) / top, 1.0f);
         l->values[size_t(controller->inner_right)] = inner * l->inner_gain * std::min((outer_right + 0.15f) / top, 1.0f);
     }
+    if (controller->mouth_close >= 0) {
+        // Shapes that part the avatar's lips further than the tracker means: shut the difference.
+        float close = 0;
+        for (size_t k = 0; k < l->values.size(); ++k) close += l->values[k] * l->seal[k];
+        l->values[size_t(controller->mouth_close)] += std::min(close, l->seal_most);
+    }
     l->fresh = true;
 }
 
-void avc_controller_set_live_brows(avc_controller* controller, int layer, float rise_left, float rise_right, int seen, int mirror) {
+void avc_controller_set_live_brows(avc_controller* controller, int layer, const float* rise, int seen, int mirror) {
     Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
     if (!l) return;
-    l->brows_seen = seen != 0 && std::isfinite(rise_left) && std::isfinite(rise_right);
-    l->brow_left = mirror ? rise_right : rise_left;
-    l->brow_right = mirror ? rise_left : rise_right;
+    l->brows_seen = seen != 0 && rise && std::isfinite(rise[0]) && std::isfinite(rise[1]) && std::isfinite(rise[2]) && std::isfinite(rise[3]);
+    if (!l->brows_seen) return;
+    for (int k = 0; k < 4; ++k) l->brow_rise[k] = rise[mirror ? (k + 2) % 4 : k];       // mirrored: the person's left is the avatar's right
 }
 
-int avc_brow_heights(const float* p, float heights[2]) {
+float avc_resting_value(const float* values, int count) {
+    if (!values || count <= 0) return 0;
+    std::vector<float> low(values, values + count);
+    std::sort(low.begin(), low.end());
+    low.resize(size_t(std::max(int(std::ceil(count * 0.6)), 1)));
+    // The stretch 0.016 wide that holds most of them (two pointers over the sorted values), then its mean.
+    const float width = 0.016f;
+    size_t best_from = 0, best_count = 0;
+    for (size_t from = 0, to = 0; from < low.size(); ++from) {
+        while (to < low.size() && low[to] - low[from] <= width) ++to;
+        if (to - from > best_count) { best_count = to - from; best_from = from; }
+    }
+    double sum = 0;
+    for (size_t i = best_from; i < best_from + best_count; ++i) sum += low[i];
+    return float(sum / double(best_count));
+}
+
+int avc_brow_heights(const float* p, float heights[4]) {
     if (!p || !heights) return 1;
     // MediaPipe's numbers. "Right" is the person's own right.
-    static const int brow_right[] = {70, 63, 105, 66, 107, 46, 53, 52, 65, 55}, brow_left[] = {300, 293, 334, 296, 336, 276, 283, 282, 295, 285};
+    // Each half: two points of the brow's upper edge and the two below them.
+    static const int right_outer[] = {70, 63, 46, 53}, right_inner[] = {66, 107, 65, 55};
+    static const int left_outer[] = {300, 293, 276, 283}, left_inner[] = {296, 336, 295, 285};
     auto at = [&](int i) { return std::array<double, 3>{p[3 * i], p[3 * i + 1], p[3 * i + 2]}; };
     auto middle = [&](const int* which, int n) {
         std::array<double, 3> m{0, 0, 0};
@@ -305,12 +358,14 @@ int avc_brow_heights(const float* p, float heights[2]) {
     if (!(length > 1e-6) || !std::isfinite(length)) return 1;
     for (double& a : up) a /= length;
     auto height = [&](const int* brow, const std::array<double, 3>& eye) {
-        auto b = middle(brow, 10);
+        auto b = middle(brow, 4);
         return float(((b[0] - eye[0]) * up[0] + (b[1] - eye[1]) * up[1] + (b[2] - eye[2]) * up[2]) / between);
     };
-    heights[0] = height(brow_left, el);
-    heights[1] = height(brow_right, er);
-    return std::isfinite(heights[0]) && std::isfinite(heights[1]) ? 0 : 1;
+    heights[0] = height(left_outer, el);
+    heights[1] = height(left_inner, el);
+    heights[2] = height(right_outer, er);
+    heights[3] = height(right_inner, er);
+    return std::isfinite(heights[0]) && std::isfinite(heights[1]) && std::isfinite(heights[2]) && std::isfinite(heights[3]) ? 0 : 1;
 }
 
 float avc_controller_live_activity(const avc_controller* controller, int layer) {

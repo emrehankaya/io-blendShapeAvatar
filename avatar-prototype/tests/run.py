@@ -253,8 +253,11 @@ def controller(report: Report):
                      r"from the brows' heights on a turned face ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer's brows from a picture (which brow is up, and a raise the tracker missed): difference from the expected weights",
                    float(seen.group(1)) if seen else 1.0, 1e-4)
-    report.at_most("the brows' heights on a made-up face, turned, tilted and flipped: difference from the true heights",
+    report.at_most("the brows' heights on a made-up face, turned, tilted and flipped, and where a brow rests: difference from the truth",
                    float(seen.group(2)) if seen else 1.0, 1e-4)
+    sealed = re.search(r"live layer's lips shut where .*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
+    report.at_most("live layer's lips shut where the avatar parts them further than the tracker means: difference from the expected weights",
+                   float(sealed.group(1)) if sealed else 1.0, 1e-4)
 
 
 @check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")
@@ -371,6 +374,28 @@ def live_gains(report: Report):
     for name, gain in sorted(gains.items()):
         avatar = name.replace("_L", "Left").replace("_R", "Right")
         report.at_most(f"{name}: gain {gain} against the measured {measured[avatar]:.3f}, off by a share of", abs(gain / measured[avatar] - 1), 0.03)
+
+
+@check("files", "live lips: the iPhone's lip seal is what ARKit's own mesh and the avatars' shapes give")
+def live_lip_seal(report: Report):
+    import eval_live_shapes
+    folder = ROOT / "out/live/arkit_shapes"
+    if not (folder / "meshes.f32").exists():
+        raise Skip("no ARKit shape meshes in out/live/arkit_shapes (write them on an iPhone with -arkitshapes and copy the folder here)")
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job"))
+    if not avatars:
+        raise Skip("no avatar written by the core in out/core_fixture/*/avatar")
+    swift = (ROOT / "ios-capture/Sources/LiveFace.swift").read_text()
+    table = re.search(r"static let avatarLipSeal: \[String: Float\] = \[(.*?)\]", swift, re.S)
+    if not table:
+        raise Failure("LiveFace.avatarLipSeal not found")
+    seal = {name.replace("_L", "Left").replace("_R", "Right"): float(value) for name, value in re.findall(r'"(\w+)": ([0-9.]+)', table.group(1))}
+    for avatar in avatars:
+        measured = eval_live_shapes.lip_seal(folder, avatar)
+        report.equal(f"{avatar.parent.name}: shapes that part the avatar's lips at least 1 mm further than ARKit's:", sorted(measured), sorted(seal))
+        for name in sorted(set(seal) & set(measured)):
+            report.at_most(f"{avatar.parent.name}: {name}: {seal[name]} of mouthClose per unit against the measured {measured[name]:.3f}, off by a share of",
+                           abs(seal[name] / measured[name] - 1), 0.15)
 
 
 @check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")

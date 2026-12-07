@@ -266,6 +266,7 @@ final class AvatarMetalView: UIView {
         if let live, live.restStamp != restStamp {       // the person's resting face was measured (anew)
             restStamp = live.restStamp
             controller.setLiveGains(LiveFace.avatarGains, mirror: true)
+            controller.setLiveSeal(LiveFace.avatarLipSeal, most: LiveFace.avatarLipSealMost, mirror: true)
             controller.setLiveRest(names: live.names, values: live.rest, mirror: true)
         }
         if let live, live.tracking, live.stamp != liveStamp {

@@ -83,6 +83,17 @@ void avc_controller_set_live_rest(avc_controller* controller, int layer, const c
 // face mesh up to twice as far as this rig's brow shapes move the avatar: tools/eval_live_shapes.py).
 // Same names and mirror as set_live; values not named keep a gain of 1. count 0 puts every gain back to 1.
 void avc_controller_set_live_gains(avc_controller* controller, int layer, const char* const* names, const float* gains, int count, int mirror);
+// Lips that part further than the tracker means. Some of the avatar's shapes part its lips although the same value
+// does not part the lips of the tracker's own face (this rig's noseSneer lifts the upper lip 3 mm per unit, ARKit's
+// does not; mouthFunnel parts the lips 13.6 mm where ARKit's parts them 9.2): with the person's mouth shut the
+// tracker reports a little of each, and the avatar's lips stand 1 to 2.4 mm apart. close_per_unit: per named value,
+// how much mouthClose undoes that per unit of the value (tools/eval_live_shapes.py lip_seal); set_live adds the
+// sum, weighted by the values it has just been given (rest taken off, gain applied), to the avatar's mouthClose,
+// but never more than `most`: this is for a mouth that is shut. A mouth that bares its teeth has a lot of the same
+// shapes, and there the sum would shut lips that are meant to be apart (6 mm in one recording); 0.04 of mouthClose
+// is about 1.5 mm of lips, enough for a shut mouth and nothing to an open one.
+// Same names and mirror as set_live. count 0 forgets them. Nothing happens on an avatar without mouthClose.
+void avc_controller_set_live_seal(avc_controller* controller, int layer, const char* const* names, const float* close_per_unit, int count, float most, int mirror);
 // One value for both inner brows. ARKit and MediaPipe measure "browInnerUp" once for the two sides, so a person
 // who raises one brow is reported as raising both inner brows and one outer brow. When the tracker gives
 // "browInnerUp", does not give the two sides separately, and the avatar has browInnerUpLeft and browInnerUpRight,
@@ -95,21 +106,29 @@ void avc_controller_set_live_gains(avc_controller* controller, int layer, const 
 // some one-brow raises altogether, and no arithmetic on its values can undo that. The picture can.
 //
 // avc_brow_heights: how high each brow stands above its own eye, from the 478 points of MediaPipe's face
-// landmarker given as x, y, z in one unit (pixels: x * width, y * height, z * width). heights[0] is the person's
-// own left brow, heights[1] the right: the distance from the line of that eye's corners to the middle of the brow,
-// along the face's own up (measured in three dimensions, so a turned or tilted head changes it little), as a
-// fraction of the distance between the eyes. Returns 0, or 1 when the points cannot be a face.
-int avc_brow_heights(const float* landmarks_xyz, float heights[2]);
-// How far each brow is above where it rests (avc_brow_heights now, less the same while the face rested), for
-// every set_live from now on; seen 0 = the picture says nothing (no face found, or not yet), and set_live does as
-// described above. With it, set_live gives each side
+// landmarker given as x, y, z in one unit (pixels: x * width, y * height, z * width). Each brow is measured in two
+// halves, because they move apart (a brow raised alone arches: its outer half goes as high as when both are
+// raised, its inner half about half as far). heights: the person's own left brow's outer half, its inner half,
+// the right brow's outer half, its inner half: the distance from the line of that eye's corners to the middle of
+// that half of the brow, along the face's own up (measured in three dimensions, so a turned or tilted head changes
+// it little), as a fraction of the distance between the eyes. Returns 0, or 1 when the points cannot be a face.
+int avc_brow_heights(const float* landmarks_xyz, float heights[4]);
+// Where a value rests, from what it has been lately: the value its lower three fifths crowd around most closely
+// (the mean of the densest stretch 0.016 wide). For a brow's height: brows rest most of the time; a raise is
+// among the upper values and is left out, a frown or a grin pulls the brow down only for a while. Measured once
+// at the start instead, the rest is whatever the brows happened to be doing then (in one session 0.04 too high for
+// one brow, a third of its whole rise). Returns 0 when count is 0.
+float avc_resting_value(const float* values, int count);
+// How far each half of each brow is above where it rests (avc_brow_heights now, less its resting height), in the
+// order of avc_brow_heights, for every set_live from now on; seen 0 = the picture says nothing (no face found,
+// or not yet), and set_live does as described above. With it, set_live gives each side
 //     max(the tracker's value * that side's share, the picture's own value) * gain
-// for the outer brow and for the inner brow (the avatar's two inner shapes, or the tracker's one value shared):
-// a rise below 0.015 counts as none; the share is 1 for the brow that is up further and falls to 0 for one that
-// is up less than a fifth as far (1 for both while neither is up); the picture's own value goes from 0 to 1 as
-// the rise goes from 0.015 to 0.14, which is about what a fully raised brow measures.
-// rise_left, rise_right: the person's own left and right; mirror as in set_live.
-void avc_controller_set_live_brows(avc_controller* controller, int layer, float rise_left, float rise_right, int seen, int mirror);
+// for the outer brow (from the outer halves) and for the inner brow (from the inner halves; the avatar's two
+// inner shapes, or the tracker's one value shared): a rise below 0.015 counts as none; the share is 1 for the
+// brow that is up further and falls to 0 for one that is up less than a fifth as far (1 for both while neither
+// is up); the picture's own value goes from 0 to 1 as the rise goes from 0.015 to 0.115 (outer) or 0.16 (inner),
+// which is about what a fully raised brow measures. mirror as in set_live.
+void avc_controller_set_live_brows(avc_controller* controller, int layer, const float* rise, int seen, int mirror);
 // 0..1: how much the live layer counts right now (0 when it is not being fed).
 float avc_controller_live_activity(const avc_controller* controller, int layer);
 
