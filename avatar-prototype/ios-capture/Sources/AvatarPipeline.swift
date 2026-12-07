@@ -62,6 +62,10 @@ final class AvatarPipeline {
         var skin: [Float] = []
         var skinWidth = 0
         var skinHeight = 0
+        // How surely each pixel is hair of the head (not a beard, not brows): kept out of the skin texture.
+        var hair: [Float] = []
+        var hairWidth = 0
+        var hairHeight = 0
     }
 
     private static let normalSide = 512          // the normal model's input and output size
@@ -171,6 +175,10 @@ final class AvatarPipeline {
                     shots[i].skin = Array(UnsafeBufferPointer(start: m.float32Data, count: m.width * m.height))
                     shots[i].skinWidth = m.width
                     shots[i].skinHeight = m.height
+                    let hair = masks[1]
+                    shots[i].hair = Array(UnsafeBufferPointer(start: hair.float32Data, count: hair.width * hair.height))
+                    shots[i].hairWidth = hair.width
+                    shots[i].hairHeight = hair.height
                 }
             }
             lap("Cilt maskesi (\(shots.count) çekim)")
@@ -275,9 +283,11 @@ final class AvatarPipeline {
                 return p
             }
             let skinBuffers = shots.map { pinned($0.skin) }
+            let hairBuffers = shots.map { pinned($0.hair) }
             defer {
                 pixelBuffers.forEach { $0.deallocate() }
                 skinBuffers.forEach { $0?.deallocate() }
+                hairBuffers.forEach { $0?.deallocate() }
             }
             var textureViews: [avc_texture_view] = []
             for (i, shot) in shots.enumerated() {
@@ -294,6 +304,11 @@ final class AvatarPipeline {
                     tv.skin_mask = UnsafePointer(skin)
                     tv.mw = Int32(shot.skinWidth)
                     tv.mh = Int32(shot.skinHeight)
+                }
+                if let hair = hairBuffers[i] {
+                    tv.hair_mask = UnsafePointer(hair)
+                    tv.hw = Int32(shot.hairWidth)
+                    tv.hh = Int32(shot.hairHeight)
                 }
                 textureViews.append(tv)
             }

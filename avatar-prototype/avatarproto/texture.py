@@ -109,19 +109,20 @@ def falloff_radius(landmarks: np.ndarray) -> int:
     return max(2, int(round(0.015 * float(np.ptp(landmarks[:, 1])))))
 
 
-def firm_mask(mask: np.ndarray, landmarks: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
-    """The facial-skin mask, drawn in and made firm. A segmentation model's mask is soft and a little wide where
-    hair lies over the face: used as it comes, strands over the forehead and the temples were baked into the skin
-    (their small weights still win where no photo has a larger one). Drawn in by 5 % of the face's height in the
-    photo, about 9 mm (`shape`: the photo's height and width; the mask may be smaller), then nothing below 0.5,
-    all from 0.9. With 3 % a strand beside the cheek still got through in two of eight people."""
+def clear_of_hair(hair: np.ndarray, landmarks: np.ndarray, shape: tuple[int, int], reach: float = 0.05) -> np.ndarray:
+    """How far a photo can be trusted beside the hair of the head: 0 on the hair and within `reach` of the face's
+    height of it, 1 away from it (`shape`: the photo's height and width; the mask may be smaller). `hair` is the
+    segmentation model's hair class, which marks the hair of the head and neither a beard nor the brows. The
+    facial-skin mask alone let hair into the skin: it is soft and a little wide where hair lies over the face, and
+    a strand's small weight still wins where no photo has a larger one. (Drawing the skin mask itself in removed
+    the hair, and the edge of every beard with it.)"""
     h, w = shape
-    mh, mw = mask.shape
-    reach = 0.05 * float(np.ptp(landmarks[:, 1]))
-    rx, ry = max(1, int(np.rint(reach * mw / w))), max(1, int(np.rint(reach * mh / h)))
-    least = cv2.erode(mask.astype(np.float32), np.ones((2 * ry + 1, 2 * rx + 1), np.uint8))
-    t = np.clip((least - 0.5) / 0.4, 0.0, 1.0)
-    return t * t * (3 - 2 * t)
+    hh, hw = hair.shape
+    far = reach * float(np.ptp(landmarks[:, 1]))
+    rx, ry = max(1, int(np.rint(far * hw / w))), max(1, int(np.rint(far * hh / h)))
+    most = cv2.dilate(hair.astype(np.float32), np.ones((2 * ry + 1, 2 * rx + 1), np.uint8))
+    t = np.clip((most - 0.1) / 0.4, 0.0, 1.0)
+    return 1 - t * t * (3 - 2 * t)
 
 
 def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
@@ -134,7 +135,7 @@ def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int = 2048,
-                 skin_masks: list[np.ndarray] | None = None, sharpness: float = 3.0,
+                 skin_masks: list[np.ndarray] | None = None, hair_masks: list[np.ndarray] | None = None, sharpness: float = 3.0,
                  face_points: np.ndarray | None = None, face_radius: float = 0.024, delight: bool = True,
                  near: float = 0.05, far: float = 5.0):
     """Returns (texture uint8 (S,S,3), per-texel coverage (S,S) in [0,1], share of skin texels taken from photos)."""
@@ -152,6 +153,7 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
         region = np.clip((face_radius - dist) / 0.01, 0.0, 1.0)
 
     colors, weights, frontal = [], [], []
+    hidden = np.zeros(len(pos))         # per texel: the weight the photos would have had there but for the hair
     for k, v in enumerate(views):
         cam = v.camera(near, far)
         depth_map = _linear_depth(render(template_items(tpl, points), cam).depth, near, far)
@@ -165,8 +167,13 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
         facing = np.clip(towards, 0.0, 1.0)
         wgt = np.where(inside & visible, facing ** sharpness, 0.0) * region
         wgt *= _sample(occlusion_falloff(depth_map, falloff_radius(v.obs.points)), uv, linear=False)
+        if hair_masks is not None:
+            m = clear_of_hair(hair_masks[k], v.obs.points, (h, w))
+            free = _sample(m, uv * (m.shape[1] / w, m.shape[0] / h))
+            hidden += wgt * (1 - free)
+            wgt *= free
         if skin_masks is not None:
-            m = firm_mask(skin_masks[k], v.obs.points, (h, w))
+            m = skin_masks[k].astype(np.float32)
             wgt *= _sample(m, uv * (m.shape[1] / w, m.shape[0] / h))
         sampled = _sample(v.image.astype(np.float32), uv)
         colors.append(remove_shading(sampled, nrm, wgt) if delight else sampled)
@@ -200,24 +207,34 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
             base = np.clip(base * (tone / np.maximum(base[good].mean(0), 1.0)), 0, 255)
     else:                                      # the template has no skin texture: use the person's average tone
         base = np.broadcast_to(tone.astype(np.float32), (size, size, 3)).copy()
-    # Outside what the photos cover the skin takes the colour of the covered skin nearest to it and goes over to
-    # the base farther away. (With the tone right up to the border the face's outline showed on every head: a
-    # forehead is lit differently from the median of the face.) The covered skin's mean colour around a place less
-    # the tone is added to the base, full at the border and gone about 4 cm from it; worked out at an eighth of the size.
-    if size % 8 == 0 and good.sum() > 1000:
+    # Where hair hid the face, the skin takes the colour of the covered skin nearest to it instead of the base: a
+    # forehead or a temple is lit differently from the median of the face, and a patch of the tone in the place of
+    # a strand would show as much as the strand did. The covered skin's mean colour around a place less the tone is
+    # added to the base, full where hair hid the face and gone about 1.5 cm from there (so the jaw, the neck and
+    # the ears are as they were). Worked out at an eighth of the size.
+    by_hair = np.zeros((size, size), np.float32)
+    if size % 8 == 0 and good.sum() > 1000 and hair_masks is not None:
         small = (size // 8, size // 8)
+        under = np.zeros((size, size), np.float32)          # how much of each texel hair hid
+        under[texel] = np.clip(hidden / 0.25, 0.0, 1.0)
+        under = np.clip(cv2.GaussianBlur(cv2.resize(under, small, interpolation=cv2.INTER_AREA), (0, 0), 8.0) / 0.25, 0, 1)
+        under = under * under * (3 - 2 * under)
+        by_hair = cv2.resize(under, (size, size), interpolation=cv2.INTER_LINEAR)     # 1 where hair hid the face, 0 away from there
         share = cv2.GaussianBlur(cv2.resize(good.astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 20.0)
         total = cv2.GaussianBlur(cv2.resize(photo * good[..., None], small, interpolation=cv2.INTER_AREA), (0, 0), 20.0)
         m = np.clip(share / 0.5, 0, 1)
-        m = (m * m * (3 - 2 * m))[..., None]
+        m = (m * m * (3 - 2 * m) * under)[..., None]
         beyond = m * (total / np.maximum(share, 1e-4)[..., None] - tone.astype(np.float32))
         base = base + cv2.resize(beyond.astype(np.float32), (size, size), interpolation=cv2.INTER_LINEAR)
     photo = _fill(photo, cover > 0.05, 6.0)
     alpha = cv2.GaussianBlur(np.clip((cover - 0.1) / 0.6, 0, 1), (0, 0), 28.0)     # wide, soft edge
-    # The soft edge lies inside what the photos cover: the blurred cover is one half at its border, and the photo
-    # fades in from there. (Used as it is, it left a step at the border, half photo and half tone.)
+    covered = np.clip(cover / 0.05, 0, 1)
+    # Where hair hid the face the soft edge lies inside what the photos cover: the blurred cover is one half at the
+    # border and the photo fades in from there, so the skin right beside the hair, the least sure of all, counts
+    # least. (Elsewhere the edge is as it was: half photo, half tone at the border.)
     inside = np.clip((alpha - 0.5) / 0.45, 0, 1)
-    alpha = np.minimum(inside * inside * (3 - 2 * inside), np.clip(cover / 0.05, 0, 1))[..., None]
+    alpha = np.minimum(alpha, covered)
+    alpha = (alpha + (np.minimum(inside * inside * (3 - 2 * inside), covered) - alpha) * by_hair)[..., None]
     out = alpha * photo + (1 - alpha) * base
     out = _fill(out, texel, 3.0)            # bleed over UV seams
     return np.clip(out, 0, 255).astype(np.uint8), cover, float((cover[texel] > 0.5).mean())

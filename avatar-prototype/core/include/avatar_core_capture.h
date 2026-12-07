@@ -8,6 +8,7 @@
 //   v{i}_landmarks          float32 [478,2]  MediaPipe face landmarks, pixels
 //   v{i}_image              uint8 [h,w,3|4]  the photo, red green blue first
 //   v{i}_skin_mask          float32 [mh,mw]  optional: how surely a pixel is facial skin
+//   v{i}_hair_mask          float32 [hh,hw]  optional: how surely a pixel is hair of the head (kept out of the skin texture)
 //   v{i}_normals, v{i}_normal_mask, v{i}_normal_rect   optional: surface normals (see avatar_core.h)
 //   v{i}_depth, v{i}_depth_K                           optional: measured depth
 // The same file can be copied to the Mac and run there (core/tools/capture_cli) to check a phone's result.

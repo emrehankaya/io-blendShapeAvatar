@@ -45,7 +45,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
 from avatarproto.capture import load_capture  # noqa: E402
 from avatarproto.fit import _LocalNormals  # noqa: E402
-from avatarproto.landmarks import skin_mask  # noqa: E402
+from avatarproto.landmarks import face_masks  # noqa: E402
 from avatarproto.lips import LipGauge  # noqa: E402
 from avatarproto.pack import read_pack, write_pack  # noqa: E402
 from avatarproto.templates import binding_cache, get_template, measurable  # noqa: E402
@@ -60,7 +60,7 @@ POSES = [("dinlenen", 0.0, {}), ("soldan", -32.0, {}), ("sağdan", 32.0, {}),
 
 
 def capture_pack(shots) -> dict:
-    """What the iPhone hands to the shared code: upright photos, face points, skin masks, depth maps."""
+    """What the iPhone hands to the shared code: upright photos, face points, skin and hair masks, depth maps."""
     pack = {"view_count": np.array([len(shots)], np.int32)}
     for i, s in enumerate(shots):
         p = f"v{i}_"
@@ -69,7 +69,9 @@ def capture_pack(shots) -> dict:
         pack[p + "K"] = np.array([s.K[0, 0], s.K[1, 1], s.K[0, 2], s.K[1, 2]], np.float32)
         pack[p + "landmarks"] = s.obs.points.astype(np.float32)
         pack[p + "image"] = np.ascontiguousarray(s.image)
-        pack[p + "skin_mask"] = skin_mask(s.image).astype(np.float32)
+        skin, hair = face_masks(s.image)
+        pack[p + "skin_mask"] = skin.astype(np.float32)
+        pack[p + "hair_mask"] = hair.astype(np.float32)
         if s.depth is not None:
             pack[p + "depth"] = np.nan_to_num(s.depth, nan=0.0).astype(np.float32)
             pack[p + "depth_K"] = np.array([s.depth_K[0, 0], s.depth_K[1, 1], s.depth_K[0, 2], s.depth_K[1, 2]], np.float32)

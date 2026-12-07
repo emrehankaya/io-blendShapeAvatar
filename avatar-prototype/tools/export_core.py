@@ -155,30 +155,32 @@ def export_texture(capture: Path, out: Path) -> None:
     """What texture baking gets (fitted head, photos, cameras, skin masks) and what Python bakes from it."""
     from avatarproto.capture import load_capture
     from avatarproto.fit import View, fit_identity, refine_surface_with_depth
-    from avatarproto.landmarks import skin_mask
+    from avatarproto.landmarks import face_masks
     from avatarproto.normals import estimate_normals
     from avatarproto.texture import bake_texture, without_eyeballs
     tpl = get_template("ict")
     binding = load_or_build_binding(tpl, binding_cache("ict"))
     out.mkdir(parents=True, exist_ok=True)
     shots = load_capture(capture)
-    views, masks = [], []
+    views, masks, hair = [], [], []
     for s in shots:
         n, valid = estimate_normals(s.image, s.obs)
-        m = skin_mask(s.image)
+        m, on_hair = face_masks(s.image)
         masks.append(m)
+        hair.append(on_hair)
         views.append(View(s.image, s.obs, s.fov_y_deg, intr=s.K, normals=n, normal_mask=valid * m, depth=s.depth, depth_K=s.depth_K))
     res = refine_surface_with_depth(tpl, binding, fit_identity(tpl, binding, views, normal_weight=2.0, depth_weight=1.0))
     arrays = {"view_count": np.array([len(views)]), "points": res.points}
-    for i, (v, m) in enumerate(zip(views, masks)):
+    for i, (v, m, on_hair) in enumerate(zip(views, masks, hair)):
         arrays[f"v{i}_image"] = v.image
         arrays[f"v{i}_K"] = np.array([v.K[0, 0], v.K[1, 1], v.K[0, 2], v.K[1, 2]])
         arrays[f"v{i}_R"] = v.R
         arrays[f"v{i}_t"] = v.t
         arrays[f"v{i}_landmarks"] = v.obs.points
         arrays[f"v{i}_skin_mask"] = m
+        arrays[f"v{i}_hair_mask"] = on_hair
     write_pack(out / "texture_input.pack", arrays)
-    texture, cover, coverage = bake_texture(tpl, res.points, [without_eyeballs(v) for v in views], skin_masks=masks,
+    texture, cover, coverage = bake_texture(tpl, res.points, [without_eyeballs(v) for v in views], skin_masks=masks, hair_masks=hair,
                                             face_points=binding.positions(tpl, res.points)[binding.valid])
     write_pack(out / "texture_expected.pack", {"texture": texture, "cover": cover, "coverage": np.array([coverage], dtype=np.float32)})
     print(f"wrote {out}/texture_input.pack and texture_expected.pack (coverage {coverage:.3f})")
@@ -192,7 +194,7 @@ def rebake_expected(out: Path) -> None:
     tpl = get_template("ict")
     binding = load_or_build_binding(tpl, binding_cache("ict"))
     pack = read_pack(out / "texture_input.pack")
-    views, masks = [], []
+    views, masks, hair = [], [], []
     for i in range(int(pack["view_count"][0])):
         image = pack[f"v{i}_image"]
         h, w = image.shape[:2]
@@ -202,8 +204,11 @@ def rebake_expected(out: Path) -> None:
         views.append(View(image, obs, float(np.degrees(2 * np.arctan(h / 2 / fy))), K=K,
                           R=pack[f"v{i}_R"].astype(np.float64), t=pack[f"v{i}_t"].astype(np.float64)))
         masks.append(pack[f"v{i}_skin_mask"])
+        if f"v{i}_hair_mask" in pack:
+            hair.append(pack[f"v{i}_hair_mask"])
     points = pack["points"].astype(np.float64)
     texture, cover, coverage = bake_texture(tpl, points, [without_eyeballs(v) for v in views], skin_masks=masks,
+                                            hair_masks=hair if len(hair) == len(masks) else None,
                                             face_points=binding.positions(tpl, points)[binding.valid])
     write_pack(out / "texture_expected.pack", {"texture": texture, "cover": cover, "coverage": np.array([coverage], dtype=np.float32)})
     print(f"wrote {out}/texture_expected.pack (coverage {coverage:.3f})")

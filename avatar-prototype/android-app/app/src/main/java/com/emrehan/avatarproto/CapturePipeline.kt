@@ -153,6 +153,13 @@ object CapturePipeline {
                         skinWidth = masks[3].width
                         skinHeight = masks[3].height
                         entries += Entry(p + "skin_mask", 0, intArrayOf(skinHeight, skinWidth), copy)
+                        // The hair of the head (not a beard, not brows): the shared code keeps it out of the skin texture.
+                        val hairSource = ByteBufferExtractor.extract(masks[1])
+                        hairSource.rewind()
+                        val hair = ByteBuffer.allocate(masks[1].width * masks[1].height * 4)
+                        hair.put(hairSource)
+                        hair.rewind()
+                        entries += Entry(p + "hair_mask", 0, intArrayOf(masks[1].height, masks[1].width), hair)
                     }
                 }
                 upright.recycle()

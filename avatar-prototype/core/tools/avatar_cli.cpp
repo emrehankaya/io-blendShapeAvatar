@@ -35,6 +35,10 @@ int main(int argc, char** argv) {
             v.landmarks = in.at(p + "landmarks").f32();
             const avc::Array& m = in.at(p + "skin_mask");
             v.skin_mask = m.f32(); v.mh = int(m.shape[0]); v.mw = int(m.shape[1]);
+            if (in.count(p + "hair_mask")) {
+                const avc::Array& hair = in.at(p + "hair_mask");
+                v.hair_mask = hair.f32(); v.hh = int(hair.shape[0]); v.hw = int(hair.shape[1]);
+            }
             views[i] = v;
         }
         const float* points = in.at("points").f32();

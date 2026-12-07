@@ -99,6 +99,12 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
                 v.mh = int(m.shape[0]);
                 v.mw = int(m.shape[1]);
             }
+            if (in.count(p + "hair_mask")) {
+                const avc::Array& hair = in.at(p + "hair_mask");
+                v.hair_mask = hair.f32();
+                v.hh = int(hair.shape[0]);
+                v.hw = int(hair.shape[1]);
+            }
             photos[i] = v;
         }
         if (avc_bake_texture(tpl, fit.points, photos.data(), count, nullptr, &texture, error, error_size) != 0) throw std::runtime_error(error);

@@ -24,6 +24,8 @@ typedef struct {
     const float* landmarks;      // AVC_LANDMARKS x 2, photo pixels (used to paint over the eye openings)
     const float* skin_mask;      // mh x mw, 0..1: how surely a pixel is facial skin; may be NULL
     int mw, mh;                  // the mask may be smaller than the photo; it is stretched over it
+    const float* hair_mask;      // hh x hw, 0..1: how surely a pixel is hair of the head (not a beard, not brows); may be NULL.
+    int hw, hh;                  // Nothing is taken from a photo on that hair or close beside it.
 } avc_texture_view;
 
 typedef struct {

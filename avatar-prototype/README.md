@@ -406,9 +406,9 @@ Uygulama paketi 330 MB.
 tarama, kamera başına görünürlük (yazılımsal derinlik tamponu), cilt maskesi, ışık çıkarma
 (küresel harmonik), pozlama eşleme, harmanlama ve dikiş doldurma. Mac'te aynı girdide
 Python sonucuyla piksel düzeyinde aynı (`tools/compare_texture.py`: ortalama fark 0,00,
-birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn. 7 Aralık'ta cilt maskesi
-sertleştirildi ve fotoğrafın ulaşmadığı cilde geçiş yumuşatıldı: "Sekiz kişiyle iPhone çekimleri"
-bölümündeki "Düzeltme: saç ve doku sınırı".
+birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn. 7 Aralık'ta başın saçı
+dokunun dışında tutuldu (bölütleyicinin saç sınıfıyla; doku 2,4–2,5 sn): "Sekiz kişiyle iPhone
+çekimleri" bölümündeki "Düzeltme: yalnızca saç".
 
 **Örtülme sınırında doku (4 Aralık).** Bir avatarın göz iç köşelerinde açık renkli ince bir yay ve
 altında basamaklı çapraz bir çizgi görüldü. Geometri sağlamdı (fotoğrafsız çizimde iz yok); kusur
@@ -2334,47 +2334,62 @@ Kapak aralığında eksi sayı, üst kapağın alt kapağı o kadar geçtiğini 
   15 mm aralıkken çizici ağzın içini %72 aydınlatıyor; gerçek ağızda yanağın gölgesinde kalan dişler
   parlak çıkıyor. Kişiye değil rig'e ve çiziciye ait; önden bakışta iki köşede küçük kalıyor. Düzeltilmedi.
 - Alındaki doku sınırı (fotoğraftan gelen cilt ile düz ten rengi arasındaki çizgi) sekiz kişide de
-  görülüyordu; aşağıdaki düzeltmeyle büyük ölçüde gitti. Kel baş duruyor (saç ertelendi).
+  görülüyordu; aşağıdaki düzeltme onu yalnızca saçın kestiği yerde yumuşattı. Kel baş duruyor
+  (saç ertelendi).
 
-**Düzeltme: saç ve doku sınırı (7 Aralık, `core/src/texture.cpp` ve `avatarproto/texture.py`).**
+**Düzeltme: yalnızca saç (7 Aralık, `core/src/texture.cpp` ve `avatarproto/texture.py`).**
 Neden: cilt maskesi (MediaPipe'ın yüz cildi olasılığı) saç sınırında yumuşak ve biraz geniş; doku
 ağırlığı bu olasılıkla çarpılıyordu, ama harmanlama ağırlıkları toplamına böldüğü için, başka bir
-fotoğrafın daha iyi görmediği yerde 0,2 ağırlıklı saç rengi de tam renk olarak dokuya giriyordu. Üç
-değişiklik, hepsi iki telefonun kullandığı ortak kodda:
+fotoğrafın daha iyi görmediği yerde 0,2 ağırlıklı saç rengi de tam renk olarak dokuya giriyordu.
 
-1. **Maske içeri çekilip sertleştirilir** (`firm_mask`): her fotoğrafta maske, yüz yüksekliğinin %5'i
-   (yaklaşık 9 mm) kadar içeri çekilir (o kutudaki en küçük değer), sonra 0,5'in altı sıfır, 0,9'un
-   üstü bir sayılır. %3 denendi: K6 ve K7'de yanağın yanında birer tel kalıyordu. Yalnızca
-   sertleştirmek (içeri çekmeden) saçı azaltıyor ama sınırda keskin bir basamak bırakıyordu.
-2. **Yumuşak kenar kaplamanın içinde kalır:** fotoğraf ile ten rengi arasındaki geçiş, bulanıklaştırılmış
-   kaplamanın sınırda aldığı değerden (yarım) başlar. Önceki hâlinde sınırda "yarı fotoğraf, yarı ten"
-   basamağı kalıyordu.
-3. **Fotoğrafın ulaşmadığı cilt, en yakın fotoğraflı cildin rengini sürdürür:** kaplanan cildin o
-   yöredeki ortalama rengi (dokunun sekizde biri boyutunda, geniş bir bulanıklıkla) sınırda tam alınır
-   ve yaklaşık 4 cm içinde kişinin ortanca ten rengine döner. Önce sınıra kadar düz ten rengi vardı;
-   alın, yüzün ortancasından farklı aydınlandığı için yüzün çevresi her kafada çizgi olarak görünüyordu.
+*İlk deneme geri alındı.* Aynı gün önce cilt maskesi her yerden yüz yüksekliğinin %5'i kadar içeri
+çekilip sertleştirildi (`9a43964`). Saç gitti, ama çene ve yanaktaki sakal da kırpıldı; kullanıcı
+karşılaştırma sayfasında bunu gördü ve "yalnızca saça odaklanmalıydık" dedi. O yol bırakıldı; cilt
+maskesi yine olduğu gibi kullanılıyor.
+
+*Şimdiki hâli.* Aynı bölütleyicinin (`selfie_multiclass`) ayrı bir **saç sınıfı** var: yalnızca
+başın saçını işaretliyor; sakalı, bıyığı ve kaşı işaretlemiyor (altı kişide bakıldı). Üç adım, hepsi
+iki telefonun kullandığı ortak kodda:
+
+1. **Saçın üstünden ve hemen yanından renk alınmaz** (`clear_of_hair`): her fotoğrafta saç olasılığı
+   yüz yüksekliğinin %5'i (yaklaşık 9 mm) kadar genişletilir (o kutudaki en büyük değer); 0,1'in altı
+   serbest, 0,5'in üstü kapalı sayılır ve fotoğrafın ağırlığı bununla çarpılır. %7 ve %9 denendi:
+   alındaki son tel biraz daha soluyor, ama perçemin altında kalan bir kaşın dış yarısı da gidiyordu.
+2. **Saçın örttüğü cilt, en yakın fotoğraflı cildin rengini sürdürür:** saçın sakladığı ağırlık texel
+   başına tutulur; yalnızca orada, kaplanan cildin o yöredeki ortalama rengi (dokunun sekizde biri
+   boyutunda, geniş bir bulanıklıkla) sınırda tam alınır ve kişinin ortanca ten rengine döner.
+3. **Yumuşak kenar yalnızca orada kaplamanın içinde kalır:** saçın kestiği sınırda fotoğraf ile ten
+   rengi arasındaki geçiş kaplamanın içinden başlar; yoksa alında fotoğraftan kalan bir "ada" yama
+   olarak görünüyordu.
+
+Saçın olmadığı her yerde (çene, yanak, boyun, kulak çevresi) pişirme öncekiyle aynıdır; saç maskesi
+verilmezse sonuç eski dokudan ortalama 0,003 / 255 ayrılıyor. Saç maskesi paket biçimine isteğe bağlı
+`v{i}_hair_mask` olarak eklendi; iPhone ve Android uygulamaları bölütleyicinin zaten ürettiği saç
+sınıfını veriyor (ek model ya da ek çalıştırma yok).
 
 Sonuç, aynı sekiz kişide (önce / sonra yan yana: `out/people8/before_after.jpg`; değerlendirme yine
 gözle ve Claude'un):
 
+- **Sakal korunuyor.** Yüzün alt yarısında (burundan çeneye) doku, saçı oraya inmeyen altı kişide (K1–K5, K8)
+  düzeltmeden öncekinden ortalama 0,3–1,3 / 255 ayrılıyor; 8'den çok ayrılan texel yok (%0,00).
+  Saçı yüzünün yanına inen K6 ve K7'de %5,1 ve %3,2 (saçın değdiği yerler).
 - K7'de ve K3'te saç izi kalmadı. K6'da alna ve yanlara inen teller gitti; alnın üstünde yatan tek
-  bir ince tel duruyor (maske onu cilt sayıyor, yüzün içinde; bu yolla ayıklanamaz).
-- Alındaki ve şakaklardaki doku sınırı sekiz kişide de belirgin biçimde azaldı; kulaklar ve boyun
-  hâlâ düz ten renginde.
-- Bedeli: fotoğraftan alınan cilt payı 0,33–0,40'tan 0,25–0,37'ye indi (en çok saçı yüzüne düşen
-  K6 ve K7'de: 0,33 → 0,25 ve 0,36 → 0,29). Kaşların dış ucu ve favoriler saçın altında kalıyorsa
-  dokuya girmiyor (K6'nın bir kaşının dış ucu kısaldı).
-- Doku süresi değişmedi: Mac'te 1,0–1,3 sn; Galaxy A56'da 4,6 sn (aynı gün önce 4,1–4,6 sn).
-  C++ ile Python aynı sonucu veriyor (iki sınama çekiminde ortalama fark 0,00 / 255); 18 otomatik
-  sınama geçti.
-- Telefonda: Galaxy A56'da kayıtlı bir çekimle (`--es process`, kamera açılmadan) çalıştırıldı,
-  avatar 18,7 sn'de oluştu, alın sınırı ekranda görünmüyor. iPhone 13'te K6 ve K7'nin telefonda
-  duran çekimleri yeniden işlendi (`-process <oturum>`, kamera açılmadan): doku pişirme 2,2–2,3 sn
-  (önce 2,3 sn), çekimden avatara 4,3–4,8 sn; fotoğraftan alınan pay 0,253 ve 0,285 (Mac'te 0,253 ve
-  0,286). Telefonun ürettiği doku Mac'in aynı çekimden ürettiğinden ortalama 0,4–0,6 / 255 ayrılıyor
-  (texellerin %0,2–0,5'i 8'den çok; düzeltmeden önceki dokudan %14–18'i), saç izi yok. Telefonla
-  birlikte 21 otomatik sınamanın 21'i geçti. iPhone'un ekranındaki çizime bakılmadı (yalnızca doku
-  dosyası). Telefonlardaki eski avatarlar yeniden üretilmedikçe eski dokularıyla kalır.
+  bir ince tel duruyor (bölütleyici onu saç değil cilt sayıyor). Kaşlar yerinde.
+- Fotoğraftan alınan cilt payı 0,33–0,40'tan 0,28–0,38'e indi (K1–K8: 0,361, 0,366, 0,345, 0,360,
+  0,365, 0,282, 0,316, 0,379; en çok K6 ve K7'de: 0,331 → 0,282 ve 0,357 → 0,316).
+- Alındaki doku sınırı saçın kestiği yerde yumuşadı; çene, boyun ve kulak çevresindeki sınır
+  önceki gibi (bilerek dokunulmadı).
+- Süre: Mac'te doku 1,3–1,8 sn (önce 1,0–1,3 sn; Mac'te maskeler fotoğraf boyutunda). C++ ile
+  Python aynı sonucu veriyor (iki sınama çekiminde ortalama fark 0,00 / 255); 18 otomatik sınama geçti.
+- Telefonda, ikisi de kayıtlı çekimlerle ve kamera açılmadan: Galaxy A56'da (`--es process`) doku
+  4,65 sn (önce 4,1–4,6 sn), avatar 20,2 sn'de oluştu (aynı gün önceki çalıştırmalar 17,4–18,7 sn;
+  farkın hangi adımdan geldiği ayrıştırılmadı, doku adımından değil); ekranda sakal yerinde, saç izi
+  yok. iPhone 13'te K6 ve K7'nin telefonda duran çekimleri yeniden işlendi (`-process <oturum>`): doku
+  pişirme 2,4–2,5 sn (önce 2,3 sn), çekimden avatara 4,6–4,9 sn; fotoğraftan alınan pay 0,282 ve
+  0,315 (Mac'te 0,282 ve 0,316). Telefonun ürettiği doku Mac'in aynı çekimden ürettiğinden ortalama
+  0,4–0,6 / 255 ayrılıyor (texellerin %0,2–0,5'i 8'den çok). Telefonla birlikte 21 otomatik sınamanın
+  21'i geçti. iPhone'un ekranındaki çizime bakılmadı (yalnızca doku dosyası). Telefonlardaki eski
+  avatarlar yeniden üretilmedikçe eski dokularıyla kalır.
 
 **Ölçüte göre.** Şekil ve rig sekiz kişinin sekizinde düzeltme gerektirmiyor. İlk üretimde doku
 yüzünden iki kişi (K6, K7) elle düzeltme isterdi: 8'de 6 (%75), ölçütün (%80) hemen altında.
@@ -2472,13 +2487,13 @@ yapıyor; yani aktarım tutarlı, yukarıdaki gözlemler modelin çıktısına v
 
 - **Benzerlik gerçek şekli bilinen veride ölçüldü** (sentetik kişiler ve FaceScape taramaları). Kendi çekimlerimizde
   sekiz kişi var, taramaları yok: orada derinliğe uzaklık ölçüldü ve sonuca gözle bakıldı ("Sekiz kişiyle iPhone çekimleri").
-- **Yüzün içinde, cildin üstünde yatan tek tek saç telleri dokuya geçiyor** (maskenin kenarındaki saç 7 Aralık'ta
-  ayıklandı; sekiz kişinin birinde ince bir tel kaldı); **doku çekim ışığını taşıyor**
+- **Yüzün içinde, cildin üstünde yatan tek tek saç telleri dokuya geçiyor** (başın saçı 7 Aralık'ta bölütleyicinin
+  saç sınıfıyla ayıklandı, sakal ve kaş korunuyor; sekiz kişinin birinde ince bir tel kaldı); **doku çekim ışığını taşıyor**
   (bir yanı sıcak, öbür yanı soğuk ışık alan yüz öyle kalır); **baş dönükken açık ağzın köşesinde yan dişler parlak çıkıyor.**
 - **Göz çevresi koyu çıkıyor:** Fotoğraftaki göz çukuru gölgesi ve kaşlar şablonun göz kapaklarına biniyor;
   avatarın gözleri fotoğraftakinden daha açık duruyor.
-- **Doku birleşim izi:** Fotoğraftan gelen yüz ile düz ten rengi arasındaki sınır 7 Aralık'ta yumuşatıldı
-  (fotoğrafın ulaşmadığı cilt yakındaki cildin rengini sürdürüyor); kulaklar, boyun ve başın arkası hâlâ düz renk.
+- **Doku birleşim izi:** Fotoğraftan gelen yüz ile düz ten rengi arasındaki sınır görülüyor; 7 Aralık'ta yalnızca
+  saçın kestiği yerde (alın, şakak) yumuşatıldı. Kulaklar, boyun ve başın arkası düz renk.
 - **Uygulamada denenmedi:** Oynatma Mac'te SceneKit ile yapıldı; iOS uygulamasının içinde çalıştırılmadı.
 - **`tongueOut` yok (`ict`):** ICT-FaceKit bu şekli içermiyor; mevcut ses modeli de üretmiyor.
 - **Yüz dışı düz renk (`ict`):** Şablonun cilt dokusu yok; baş, kulak ve boyun kişinin ortanca ten rengiyle boyanıyor.

@@ -49,6 +49,12 @@ def detect_face(image: np.ndarray) -> FaceObservation | None:
 
 def skin_mask(image: np.ndarray) -> np.ndarray:
     """(H,W) float32 in [0,1]: probability that a pixel is facial skin (not hair, clothes, background)."""
+    return face_masks(image)[0]
+
+
+def face_masks(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Two (H,W) float32 maps in [0,1]: the probability that a pixel is facial skin, and that it is hair of the
+    head (the model's hair class does not mark a beard or the brows)."""
     global _segmenter
     if _segmenter is None:
         _segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
@@ -57,8 +63,11 @@ def skin_mask(image: np.ndarray) -> np.ndarray:
         ))
     res = _segmenter.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
     # Classes: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 others.
-    m = np.squeeze(np.asarray(res.confidence_masks[3].numpy_view(), dtype=np.float32)).copy()
-    if m.shape != image.shape[:2]:
-        import cv2
-        m = cv2.resize(m, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_LINEAR)
-    return m
+    import cv2
+    maps = []
+    for kind in (3, 1):
+        m = np.squeeze(np.asarray(res.confidence_masks[kind].numpy_view(), dtype=np.float32)).copy()
+        if m.shape != image.shape[:2]:
+            m = cv2.resize(m, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_LINEAR)
+        maps.append(m)
+    return maps[0], maps[1]

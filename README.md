@@ -121,12 +121,12 @@ ayrıntılı belgede yazılı:
 - Kendi çekimlerimizle doğrulama sekiz kişiyle yapıldı (iPhone 13; `avatar-prototype/README.md`,
   "Sekiz kişiyle iPhone çekimleri"). Şekil ve rig sekizinde de düzeltme gerektirmedi (göz kırpma
   gözü kapatıyor, dinlenen ağız kapalı). Yüzüne saç düşen iki kişide saç cilt dokusuna geçmişti
-  (8'de 6); aynı gün dokuma düzeltildi (cilt maskesi içeri çekilip sertleştirildi, fotoğrafın
-  ulaşmadığı cilde geçiş yumuşatıldı): saç izleri gitti, bir kişide alında tek bir ince tel kaldı
+  (8'de 6); aynı gün dokuma düzeltildi (bölütleyicinin saç sınıfıyla yalnızca başın saçı dışarıda
+  tutuluyor; sakal, bıyık ve kaş korunuyor): saç izleri gitti, bir kişide alında tek bir ince tel kaldı
   (8'de 7, biri sınırda). İş planındaki "10 kişiden 8'i elle düzeltme gerektirmesin" ölçütüne göre
   bu değerlendirme çizimlere bakılarak yapıldı ve Claude'a ait; kullanıcı henüz karar vermedi.
   Düzeltme Galaxy A56'da ve iPhone 13'te kayıtlı çekimlerle çalıştırıldı (iPhone'un dokusu Mac'inkiyle
-  aynı, süre değişmedi). Android'le çekilmiş çok kişili veri yok.
+  aynı; doku adımı 2,3 sn'den 2,4–2,5 sn'ye çıktı). Android'le çekilmiş çok kişili veri yok.
 - Doku çekim ışığını taşıyor: bir yanı sıcak, öbür yanı soğuk ışık alan yüz her sahnede öyle
   görünür (sekiz kişinin beşinde belirgin).
 - Baş dönükken açık ağzın köşesinde yan dişler parlak, buruşuk bir leke gibi görünüyor (rig ve
