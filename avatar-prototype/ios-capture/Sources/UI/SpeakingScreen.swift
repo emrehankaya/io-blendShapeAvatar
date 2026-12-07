@@ -371,7 +371,7 @@ struct SpeakingScreen: View {
     private var mirrorNote: String {
         if face.problem != nil { return "Canlı ayna bu telefonda kullanılamıyor." }
         if face.measuringRest { return "Dinlenen yüzünüz ölçülüyor (1–2 sn); avatar bunu sıfır sayacak." }
-        if face.recording { return "Hareketiniz kaydediliyor; bitirmek için üstteki kırmızı düğmeye dokunun." }
+        if face.recording { return "Hareketiniz ve küçük kamera görüntüleri kaydediliyor; bitirmek için üstteki kırmızı düğmeye dokunun." }
         if let last = face.lastRecording {
             return "Son kayıt: \(Format.seconds(last.seconds)), \(last.frames) ölçüm. Dosyalar › Derinlik Çekimi › Kayitlar altında."
         }

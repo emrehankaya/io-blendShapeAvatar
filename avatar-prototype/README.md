@@ -767,8 +767,11 @@ Avatarın yeniden üretilmesi gerekmez; iki uygulama da aynı çiziciyi kulland�
 | iPhone 13'teki seçili avatar | 0,97 mm | 0,0303 | (telefonda ölçüldü; Mac'te karşılaştırılmadı) |
 
 **Canlı kipte hareket kaydı.** Filtre menüsündeki "Hareketi kaydet", canlı kipte izleyicinin ölçtüğü
-52 değeri, avatara verilen ağırlıkları ve saniyede yaklaşık 10 kez izleyicinin yüz ağını
-`Documents/Kayitlar/canli_<tarih>/` altına yazar (`meta.json` + üç `.f32` dosyası; en çok bir dakika).
+52 değeri, avatara verilen ağırlıkları, saniyede yaklaşık 10 kez izleyicinin yüz ağını, görüntüden
+ölçülen kaş yüksekliklerini ve saniyede yaklaşık 5 kez kameranın küçük görüntüsünü (480 piksel,
+yüzün gerçekte ne yaptığını görmek için) `Documents/Kayitlar/canli_<tarih>/` altına yazar
+(`meta.json` + dört `.f32` dosyası + `pictures/`; en çok bir dakika). Ekran, kayıt sırasında
+görüntülerin de kaydedildiğini söyler; kayıt telefondan dışarı kendiliğinden çıkmaz.
 Avatarın yüzü neden tam izlemediğini sayılarla incelemek içindir. Başlatırken denemek için
 `-open speak -live -liverecord <saniye>`.
 
@@ -828,15 +831,95 @@ yazıyor, `tools/eval_live_shapes.py` bunları avatarın aynı addaki şekilleri
   sonra hâlâ fazla açılıyorsa neden ARKit'in bu kişi için verdiği değerlerdir; bunu görmek için
   "Hareketi kaydet" kaydı gerekir (kayıt ARKit'in değerlerini ve yüz ağını birlikte tutar).
 - **Sınırı:** kazançlar ARKit'in *kendi genel yüzündeki* harekete göredir, kişinin yüzündeki gerçek
-  harekete göre değil. Tek kaş paylaştırması bir varsayımdır: ARKit hangi iç kaşın kalktığını ölçmez.
-  Canlı yüzle henüz denenmedi (kamerayı kullanıcı açar).
+  harekete göre değil. Tek kaş paylaştırması bir varsayımdı (ARKit dış kaşları ayrı ayrı doğru verir)
+  ve **canlı yüzle denenince tutmadı**: avatarın iki kaşı yine birlikte kalktı. Nedeni ve yerine
+  geçen çözüm aşağıda.
+
+**Kaşlar görüntüden (7 Aralık, kayıtla ölçüldü).** Kişi tek kaşını kaldırıp indirirken "Hareketi
+kaydet" ile 41 saniyelik bir kayıt alındı (kayıt artık saniyede yaklaşık 5 küçük kamera görüntüsü de
+tutar, 480 piksel; görüntüler yalnızca telefonda ve bu Mac'in `out/` klasöründe durur). Kayıt üç şey
+gösterdi:
+
+| Kayıttaki an | Görüntüde kaşlar (sol, sağ; göz arası uzaklığın kesri) | ARKit `browOuterUp_L`, `_R` |
+|---|---|---|
+| İki kaş yukarıda | +0,124, +0,132 | 0,89, 0,89 |
+| Yalnız sol kaş yukarıda | +0,129, +0,023 | 0,60, 0,59 |
+| Yalnız sağ kaş yukarıda | +0,009, +0,092 | 0,34, 0,34 |
+| Sağ kaş yukarıda, sol çatık | −0,007, +0,078 | 0,04–0,10 |
+| Kaşlar duruyor, baş 18° dönük | −0,044, −0,004 | 0,35–0,45 |
+
+1. **ARKit bu telefonda (iPhone 13) iki dış kaşa hep aynı değeri veriyor**, hangi kaş kalkarsa
+   kalksın (`browDown`, `eyeWide`, `eyeSquint` de öyle). Değerler üzerindeki hiçbir hesap iki kaşı
+   ayıramaz; bir önceki düzeltme bu yüzden işe yaramadı.
+2. Bazı tek kaş kaldırmaları ARKit hiç görmüyor (0,04), baş dönükken de duran kaşlara 0,4 veriyor.
+3. Oturumun başında ölçülen **nötr yüz yanlıştı**: kaşların dinlenme değeri 0,40 çıkmış (kişi o an
+   kaşlarını kaldırmış ya da başını çevirmiş olmalı) ve oturum boyunca her kaş hareketinin üçte ikisi
+   yitmiş.
+
+Çözüm, kamera görüntüsünün kendisi:
+
+- **Ölçüm** (`avc_brow_heights`, ortak çekirdek): MediaPipe'ın 478 yüz noktasından, her kaşın
+  ortasının kendi gözünün köşe çizgisine olan yüksekliği; yüzün kendi "yukarı" yönünde ve üç boyutta
+  (burun altı–göz arası doğrultusu, göz çizgisine dik), göz arası uzaklığa bölünmüş. Üç boyutta
+  ölçüldüğü için dönük başta az değişir (iki boyutta ölçülünce 18° dönüşte +0,07 yanlış yükselme
+  çıkıyordu). Dinlenirken oynaması ±0,008.
+- **Kural** (`avc_controller_set_live_brows`, `core/src/control.cpp`): her tarafın dış ve iç kaşı
+  `en büyük(ARKit değeri × o tarafın payı, görüntünün kendi değeri) × kazanç`. 0,015'in altındaki
+  yükselme yok sayılır; pay, daha çok kalkan kaş için 1, onun beşte birinden az kalkan için 0'dır
+  (ikisi de kalkmamışsa 1); görüntünün kendi değeri yükselme 0,015'ten 0,14'e giderken 0'dan 1'e
+  çıkar (0,14: bu kayıtta tam kalkmış kaş). Görüntü bir şey demiyorsa (yüz bulunamadı) eski kural
+  geçerlidir.
+- **iPhone** (`LiveBrows.swift`): ARKit'in verdiği kamera görüntüsü saniyede 30 kez, ana iş
+  parçacığının dışında, dik çevrilip 480 piksele küçültülerek MediaPipe yüz işaretleyicisine
+  (uygulamada zaten var) verilir; görüntü başına 9–10 ms (iPhone 13). Dinlenme yüksekliği, ARKit'in
+  nötr ölçümüyle aynı saniyeden alınır.
+- **Nötr ölçümü sağlamlaştı** (`LiveFace.swift`): ölçüm yalnızca yüz telefona dönükken (|dönüş| ≤ 12°)
+  örnek toplar; sonrasında yüz bir saniye boyunca kıpırtısız ve telefona dönük durur ve o an,
+  ölçülmüş nötrden belirgin biçimde sakinse (bakış ve göz kapağı dışındaki değerlerin toplamı 0,25
+  daha az) nötr kendiliğinden o ana çekilir. Kural kayıt üzerinde denendi: kaşın nötr değerini yanlış
+  ölçümden (0,40) önce 0,16'ya, sonra 0,06'ya getiriyor (kişi kayıt boyunca yüzünü oynattığı için
+  kıpırtısız ilk saniye 32. saniyede geliyor; olağan kullanımda çok daha erken gelir).
+
+Kayıttaki değerlerle kuralın verdiği (kazançtan önce; sol, sağ): iki kaş 0,89 / 0,95; yalnız sol
+0,87–0,95 / 0,01–0,09; yalnız sağ 0,00 / 0,52–0,64; ARKit'in görmediği sağ kaş 0,00 / 0,50.
+
+Sınama: kural ve yükseklik ölçümü `speech_cli` içinde denetlenir (altı durum; uydurma bir yüz
+döndürülüp, eğilip, ölçeklenip ters çevrilince yükseklikler değişmemeli) ve `tests/run.py` ikisini de
+0,0001 sınırıyla tutar. Telefonda, kamerayı açmadan, `-browcheck <kayıt | latest>` aynı kodu kayıttaki
+görüntüler üzerinde çalıştırır: 205 görüntünün 205'inde yüz bulundu, yükseklikler Mac'te ölçülenle
+ortalama 0,0016 (en çok 0,011) farklı. **Canlı yüzle henüz denenmedi** (kamerayı kullanıcı açar).
+
+Sınırları: "tam kalkmış kaş 0,14" tek kişiden ölçüldü; kaşı daha az ya da daha çok oynayan birinde
+tek kaş hareketi az ya da çok görünebilir. Baş dönükken ARKit'in duran kaşlara verdiği 0,4
+düzeltilmedi (görüntü yalnızca hangi kaşın kalktığını ve ARKit'in kaçırdığı kalkışı söyler; ARKit'in
+fazlasını geri almaz). Kaş çatma (`browDown`) hâlâ iki tarafa birlikte gider. Android'de bu ölçüm
+bağlanmadı: orada izleyici zaten MediaPipe'tır ve değerleri iki kaşı ayırıyor (aynı kayıtta yalnız
+sol kaş: 0,78'e 0,01), ama canlı yüzle hiç denenmedi.
+
+**Çene, aynı kayıtla.** Kişi ağzını yavaşça sonuna kadar açtı. Dudakların orta hatta aralığı
+(görüntüde MediaPipe'ın iç dudak noktalarından; ARKit'in kendi ağından; o an çizilen avatardan):
+
+| ARKit `jawOpen` | Görüntü | ARKit'in ağı | Avatar |
+|---|---|---|---|
+| 0,34 | 17,3 mm | 13,1 mm | 16,7 mm |
+| 0,47 | 19,4 mm | 17,3 mm | 19,6 mm |
+| 0,60 | 29,9 mm | 24,1 mm | 24,6 mm |
+| 0,80 | 36,9 mm | 34,0 mm | 33,5 mm |
+| 0,96 | 49,8 mm | 48,3 mm | 44,0 mm |
+
+Avatarın ağzı gerçek ağızdan fazla açılmıyor; orta ve geniş açıklıkta biraz az açılıyor. Ağız
+kapalıyken ise avatarın dudakları ölçerde dinlenme hâline göre 1–2,4 mm aralanıyor; `jawOpen` değil
+(ağırlığı 0), `mouthFunnel` (0,5–1,4 mm; avatarın şekli ARKit'inkinden 1,5 kat fazla açıyor) ve
+`noseSneer` (0,5–1 mm) yüzünden. Düzeltilmedi; görünür olup olmadığı canlı denemede bakılacak.
 
 **Canlı kipte açık kalanlar:**
 
 - Öbür şekillerde de ARKit ile avatar arasında fark var (`mouthPress` 0,39; `mouthLowerDown` 0,60;
   `noseSneer` 1,97; `mouthLeft/Right` 1,45; tablo `tools/eval_live_shapes.py` çıktısında); bunlara
   kazanç verilmedi, çünkü görünür bir şikâyet yok ve en çok hareket eden nokta iki ağda aynı yerde değil.
-- Android'de dinlenme ölçümü yok (MediaPipe ile izleme; kontrol katmanındaki işlev ortak).
+- Ağız kapalıyken dudakların 1–2,4 mm aralanması (`mouthFunnel`, `noseSneer`; yukarıdaki çene ölçümü).
+- Kaş çatmada iki tarafın ayrılması ve baş dönükken ARKit'in duran kaşlara verdiği değer.
+- Android'de dinlenme ölçümü ve görüntüden kaş ölçümü yok (MediaPipe ile izleme; kontrol katmanındaki işlevler ortak).
 
 ### Parça parça gelen ses: akış (4 Aralık 2026)
 

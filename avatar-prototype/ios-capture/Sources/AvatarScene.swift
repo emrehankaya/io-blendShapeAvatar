@@ -270,6 +270,7 @@ final class AvatarMetalView: UIView {
         }
         if let live, live.tracking, live.stamp != liveStamp {
             liveStamp = live.stamp
+            controller.setLiveBrows(live.brows.rise, mirror: true)      // which brow is up, from the camera's picture
             controller.setLive(names: live.names, values: live.values, mirror: true)
         }
         var heard = speech?.currentSeconds

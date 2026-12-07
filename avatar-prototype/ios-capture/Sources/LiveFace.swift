@@ -27,6 +27,8 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private(set) var values: [Float] = []
     private(set) var yaw: Float = 0                     // degrees; positive when the person turns to their own left
     private(set) var stamp = 0                          // goes up with every measurement
+    /// Each brow's height in the camera's picture. ARKit's own brow values do not tell the two brows apart.
+    let brows = LiveBrows()
 
     // The face at rest. A tracker seldom gives 0 for a resting face (for one person: jaw 0.08, brows down 0.3),
     // and the avatar would rest with a parted mouth and a frown. So the first second and a half of every session,
@@ -40,6 +42,32 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private var restBegan = 0.0
     private var restSamples: [[Float]] = []
 
+    // A rest measured while the face was not at rest (brows up at the moment the screen opened, the head turned away)
+    // takes that much of every later movement away: in one recording the brows' rest came out as 0.4 and the avatar's
+    // brows did a third of what they should for the whole session. So the rest is put right without being asked:
+    // whenever the face has been still and turned to the phone for a second and is calmer than the rest by a clear
+    // margin (the sum of its values, gaze and lids left out, is 0.25 lower), that second becomes the rest.
+    private var recent: [[Float]] = []                  // the last second of values
+    private var recentYaw: [Float] = []
+    private var calmIndices: [Int] = []                 // the values that count for "calm": all but the gaze and the lids
+    private var restCalm: Float = 0
+
+    private func tookRest(_ values: [Float], why: String) {
+        rest = values
+        restStamp &+= 1
+        restCalm = calmIndices.reduce(0) { $0 + values[$1] }
+        brows.takeRest()
+        let shown = ["jawOpen", "mouthClose", "browDown_L", "browInnerUp", "browOuterUp_L", "eyeWide_L", "mouthLowerDown_L", "mouthUpperUp_L"]
+        print("LIVE rest \(why): " + shown.compactMap { name in names.firstIndex(of: name).map { String(format: "%@ %.2f", name, rest[$0]) } }.joined(separator: ", "))
+    }
+
+    private func middle(of samples: [[Float]]) -> [Float] {
+        (0..<(samples.first?.count ?? 0)).map { k in
+            let column = samples.map { $0[k] }.sorted()
+            return column[column.count / 2]
+        }
+    }
+
     /// Measures the resting face anew over the next second and a half.
     func measureRest() {
         restWanted = true
@@ -49,8 +77,8 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private var lastLog = 0.0
 
     // Recording: what the tracker measures, what the avatar is given and, a few times a second, the
-    // tracker's own mesh of the person's face, kept until the recording is stopped and then written to
-    // Documents/Kayitlar. For finding out why the avatar does not do what the face does.
+    // tracker's own mesh of the person's face and the camera's picture (small), kept until the recording
+    // is stopped and then written to Documents/Kayitlar. For finding out why the avatar does not do what the face does.
     @Published private(set) var recording = false
     /// The folder and length of the last recording that was saved.
     @Published private(set) var lastRecording: (folder: URL, seconds: Double, frames: Int)?
@@ -65,7 +93,11 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         var mesh: [Float] = []          // per kept mesh: seconds, then x, y, z of every vertex (metres, in the face's own axes)
         var meshWidth = 0
         var measurements = 0
+        var brows: [Float] = []         // per picture measured: seconds, the left brow's height, the right's, their heights at rest (0 until known)
+        var browStamp = -1
+        var pictures: [(seconds: Float, jpeg: Data)] = []      // the camera's picture, small, about five times a second
     }
+    private let pictureContext = CIContext()
 
     /// Seconds recorded so far.
     var recordedSeconds: Double { take.map { CACurrentMediaTime() - $0.began } ?? 0 }
@@ -108,10 +140,21 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
                            "columns": take.avatarWidth + 1, "layout": "seconds, then one weight per avatar name (mirrored)"],
                 "mesh": ["file": "mesh.f32", "rows": take.meshWidth > 0 ? take.mesh.count / (take.meshWidth + 1) : 0,
                          "columns": take.meshWidth + 1, "layout": "seconds, then x y z of every vertex of the tracker's face mesh, metres"],
+                "brows": ["file": "brows.f32", "rows": take.brows.count / 5, "columns": 5,
+                          "layout": "seconds, then the height of the person's left and right brow in the camera's picture (of the distance between the eyes), then the two heights at rest (0 until measured)"],
+                "pictures": ["folder": "pictures", "seconds": take.pictures.map { Double($0.seconds) },
+                             "layout": "p_0000.jpg ...: the camera's picture as the sensor gives it (lying on its side), 480 px wide"],
             ]
             try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]).write(to: folder.appendingPathComponent("meta.json"))
-            for (name, values) in [("raw.f32", take.raw), ("avatar.f32", take.avatar), ("mesh.f32", take.mesh)] {
+            for (name, values) in [("raw.f32", take.raw), ("avatar.f32", take.avatar), ("mesh.f32", take.mesh), ("brows.f32", take.brows)] {
                 try values.withUnsafeBufferPointer { Data(buffer: $0) }.write(to: folder.appendingPathComponent(name))
+            }
+            if !take.pictures.isEmpty {
+                let pictures = folder.appendingPathComponent("pictures")
+                try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+                for (i, picture) in take.pictures.enumerated() {
+                    try picture.jpeg.write(to: pictures.appendingPathComponent(String(format: "p_%04d.jpg", i)))
+                }
             }
             lastRecording = (folder, seconds, take.measurements)
             print(String(format: "LIVE recorded %d measurements over %.1f s to Documents/Kayitlar/%@", take.measurements, seconds, folder.lastPathComponent))
@@ -138,6 +181,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     func stop() {
         stopRecording()
         session.pause()
+        brows.reset()
         tracking = false
         measuringRest = false
     }
@@ -154,6 +198,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         }
         if names.isEmpty {
             names = face.blendShapes.keys.map(\.rawValue).sorted()
+            calmIndices = names.indices.filter { !names[$0].hasPrefix("eyeLook") && !names[$0].hasPrefix("eyeBlink") && !names[$0].hasPrefix("eyeSquint") }
         }
         let byName = Dictionary(uniqueKeysWithValues: face.blendShapes.map { ($0.key.rawValue, $0.value.floatValue) })
         values = names.map { byName[$0] ?? 0 }
@@ -171,24 +216,37 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         }
         stamp &+= 1
         if !tracking { tracking = true }
+        if stamp % 2 == 0 { brows.offer(frame.capturedImage) }      // thirty times a second is plenty for the brows
         if restWanted {
-            // Let the tracker settle for 0.6 s (its first values drift), then take the middle value of each shape over 0.9 s.
+            // Let the tracker settle for 0.6 s (its first values drift), then take the middle value of each shape over
+            // 0.9 s, counting only the moments the face is turned to the phone (a turned head changes the tracker's values;
+            // after four seconds whatever there is has to do).
             if restSamples.isEmpty && !measuringRest { measuringRest = true }
             if restSamples.isEmpty { restBegan = CACurrentMediaTime(); restSamples.append(values) }
             let waited = CACurrentMediaTime() - restBegan
-            if waited > 0.6 { restSamples.append(values) }
-            if waited > 1.5, restSamples.count > 5 {
-                let kept = Array(restSamples.dropFirst())
-                rest = (0..<values.count).map { k in
-                    let column = kept.map { $0[k] }.sorted()
-                    return column[column.count / 2]
-                }
-                restStamp &+= 1
+            if waited > 0.6, abs(yaw) <= 12 || waited > 3 { restSamples.append(values) }
+            if (waited > 1.5 && restSamples.count > 30) || (waited > 4 && restSamples.count > 5) {
+                tookRest(middle(of: Array(restSamples.dropFirst())), why: "measured")
                 restWanted = false
                 restSamples = []
+                recent = []
+                recentYaw = []
                 measuringRest = false
-                let shown = ["jawOpen", "mouthClose", "browDown_L", "browDown_R", "browInnerUp", "eyeSquint_L", "mouthLowerDown_L", "mouthUpperUp_L"]
-                print("LIVE rest measured: " + shown.compactMap { name in names.firstIndex(of: name).map { String(format: "%@ %.2f", name, rest[$0]) } }.joined(separator: ", "))
+            }
+        } else if !rest.isEmpty {
+            recent.append(values)
+            recentYaw.append(yaw)
+            if recent.count > 60 { recent.removeFirst(); recentYaw.removeFirst() }
+            if recent.count == 60, stamp % 15 == 0, recentYaw.allSatisfy({ abs($0) <= 10 }) {
+                let still = calmIndices.allSatisfy { k in
+                    var low = Float.infinity, high = -Float.infinity
+                    for row in recent { low = min(low, row[k]); high = max(high, row[k]) }
+                    return high - low <= 0.08
+                }
+                if still {
+                    let calm = middle(of: recent)
+                    if calmIndices.reduce(0, { $0 + calm[$1] }) < restCalm - 0.25 { tookRest(calm, why: "put right by a calmer face") }
+                }
             }
         }
         if let take {
@@ -196,11 +254,24 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             take.raw.append(Float(CACurrentMediaTime() - take.began))
             take.raw.append(yaw)
             take.raw.append(contentsOf: values)
+            if brows.stamp != take.browStamp, let heights = brows.heights {
+                take.browStamp = brows.stamp
+                take.brows.append(contentsOf: [Float(CACurrentMediaTime() - take.began), heights.left, heights.right, brows.rest?.left ?? 0, brows.rest?.right ?? 0])
+            }
             if take.measurements % 6 == 0 {             // the mesh about ten times a second
                 let vertices = face.geometry.vertices
                 take.meshWidth = vertices.count * 3
                 take.mesh.append(Float(CACurrentMediaTime() - take.began))
                 for v in vertices { take.mesh.append(contentsOf: [v.x, v.y, v.z]) }
+            }
+            if take.measurements % 12 == 0 {            // the camera's picture about five times a second, to see what the face really did
+                let image = CIImage(cvPixelBuffer: frame.capturedImage)
+                let scale = 480 / image.extent.width
+                if let jpeg = pictureContext.jpegRepresentation(of: image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)),
+                                                                colorSpace: CGColorSpaceCreateDeviceRGB(),
+                                                                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.8]) {
+                    take.pictures.append((Float(CACurrentMediaTime() - take.began), jpeg))
+                }
             }
             take.measurements += 1
             if CACurrentMediaTime() - take.began > 60 { stopRecording() }       // a recording is a minute at most
@@ -209,8 +280,10 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         let now = CACurrentMediaTime()
         if now - lastLog >= 1 {         // once a second, for checking from a Mac (devicectl --console)
             lastLog = now
-            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f",
-                         byName["jawOpen"] ?? 0, byName["eyeBlink_L"] ?? 0, byName["eyeBlink_R"] ?? 0, byName["mouthSmile_L"] ?? 0, yaw))
+            let rise = brows.rise
+            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f, brows in the picture L %@ R %@",
+                         byName["jawOpen"] ?? 0, byName["eyeBlink_L"] ?? 0, byName["eyeBlink_R"] ?? 0, byName["mouthSmile_L"] ?? 0, yaw,
+                         rise.map { String(format: "%+.3f", $0.left) } ?? "-", rise.map { String(format: "%+.3f", $0.right) } ?? "-"))
         }
     }
 

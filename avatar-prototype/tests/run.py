@@ -246,9 +246,15 @@ def controller(report: Report):
     report.equal("frames appended a few at a time, difference from the whole clip:", float(appended.group(1)) if appended else -1.0, 0.0)
     rest = re.search(r"live layer with a measured rest: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer counting from a measured rest: difference from the expected weights", float(rest.group(1)) if rest else 1.0, 1e-4)
-    brows = re.search(r"live layer's brows .*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
+    brows = re.search(r"live layer's brows \(.*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer's brows (one inner value shared by the outer brows, gains): difference from the expected weights",
                    float(brows.group(1)) if brows else 1.0, 1e-4)
+    seen = re.search(r"live layer's brows from a picture: largest difference from the expected weights ([0-9.e+-]+), "
+                     r"from the brows' heights on a turned face ([0-9.e+-]+)", done.stdout)
+    report.at_most("live layer's brows from a picture (which brow is up, and a raise the tracker missed): difference from the expected weights",
+                   float(seen.group(1)) if seen else 1.0, 1e-4)
+    report.at_most("the brows' heights on a made-up face, turned, tilted and flipped: difference from the true heights",
+                   float(seen.group(2)) if seen else 1.0, 1e-4)
 
 
 @check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")

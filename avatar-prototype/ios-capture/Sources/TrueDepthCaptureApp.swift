@@ -20,6 +20,12 @@ struct TrueDepthCaptureApp: App {
             Self.writeARKitShapes()
             exit(0)
         }
+        // `... -- -browcheck <recording folder name | latest>` measures the brows in the camera pictures of a saved
+        // live recording with the code the live face uses (no camera), for comparing with the Mac. See LiveBrows.check.
+        if let i = CommandLine.arguments.firstIndex(of: "-browcheck"), i + 1 < CommandLine.arguments.count {
+            LiveBrows.check(recording: CommandLine.arguments[i + 1])
+            exit(0)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "-speech"), i + 1 < CommandLine.arguments.count {
             Self.printSpeech(clip: CommandLine.arguments[i + 1])
             exit(0)

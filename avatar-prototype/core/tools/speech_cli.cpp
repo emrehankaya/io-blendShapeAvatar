@@ -187,6 +187,68 @@ int main(int argc, char** argv) {
                     ++failures;
                 }
             }
+            // The brows from a picture of the face. A tracker that gives both outer brows the same value whichever brow
+            // is up (ARKit did), or misses a raise, is put right by how high each brow stands in the picture.
+            {
+                const char* brow_shapes[] = {"browInnerUpLeft", "browInnerUpRight", "browOuterUpLeft", "browOuterUpRight"};
+                c = avc_controller_create_face(brow_shapes, 4, &speech);
+                const char* given[] = {"browInnerUp", "browOuterUp_L", "browOuterUp_R"};
+                const float gains[] = {2.0f, 1.5f, 1.5f};
+                avc_controller_set_live_gains(c, AVC_FACE_LIVE, given, gains, 3, 1);
+                // fed: inner, the person's left outer, right outer; the picture: rise of the person's left brow, of the right, seen;
+                // expected: inner left, inner right, outer left, outer right (the avatar's, mirrored)
+                const float cases[][10] = {
+                    {0.6f, 0.6f, 0.6f,   0.065f, 0.015f, 1,   0, 1.2f, 0, 0.9f},                // the tracker says both, the picture the person's left
+                    {0.0f, 0.0f, 0.0f,   0.0f, 0.0775f, 1,    1.0f, 0, 0.75f, 0},               // the tracker saw nothing, the picture the person's right half up
+                    {0.8f, 0.7f, 0.7f,   0.10f, 0.09f, 1,     1.6f, 1.6f, 1.05f, 1.05f},        // both up
+                    {0.5f, 0.4f, 0.4f,   0.01f, -0.02f, 1,    1.0f, 1.0f, 0.6f, 0.6f},          // the picture sees no rise: as the tracker says
+                    {0.6f, 0.6f, 0.6f,   0.075f, 0.039f, 1,   0.6f, 1.2f, 0.45f, 0.9f},         // the right up 0.4 as far as the left: half a share
+                    {0.6f, 0.85f, 0.05f, 0.14f, 0.14f, 0,     0.24f, 1.2f, 0.075f, 1.275f},     // no picture: the outer brows decide, as before
+                };
+                std::vector<float> brow_row(4);
+                double now = 0, worst = 0;
+                for (const auto& one : cases) {
+                    avc_controller_set_live_brows(c, AVC_FACE_LIVE, one[3], one[4], int(one[5]), 1);
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        avc_controller_set_live(c, AVC_FACE_LIVE, given, one, 3, 1);
+                        avc_controller_evaluate(c, now, brow_row.data());
+                    }
+                    for (int k = 0; k < 4; ++k) worst = std::max(worst, double(std::fabs(brow_row[size_t(k)] - one[6 + k])));
+                }
+                avc_controller_free(c);
+                // How high the brows stand: a made-up face whose left brow is 0.4 and right brow 0.3 of the eyes' distance above
+                // the eyes, turned, tilted, scaled, moved and flipped (a picture's y points down): the heights must not change.
+                std::vector<float> face(478 * 3, 0.0f);
+                auto put = [&](int i, float x, float y, float z) { face[size_t(3 * i)] = x; face[size_t(3 * i + 1)] = y; face[size_t(3 * i + 2)] = z; };
+                put(33, -45, 0, 0); put(133, -15, 0, 0); put(362, 15, 0, 0); put(263, 45, 0, 0);
+                put(168, 0, 5, 3); put(2, 0, -40, 3);
+                const int right[] = {70, 63, 105, 66, 107, 46, 53, 52, 65, 55}, left[] = {300, 293, 334, 296, 336, 276, 283, 282, 295, 285};
+                for (int k = 0; k < 10; ++k) {
+                    float d = float(k) - 4.5f;
+                    put(right[k], -30 + 3 * d, 18 + 0.5f * d, d);
+                    put(left[k], 30 + 3 * d, 24 - 0.5f * d, -d);
+                }
+                float heights[2] = {0, 0};
+                int bad = avc_brow_heights(face.data(), heights);
+                double off = std::max(std::fabs(heights[0] - 0.4), std::fabs(heights[1] - 0.3));
+                const double yaw = 0.44, pitch = -0.26, roll = 0.17;
+                for (int i = 0; i < 478; ++i) {
+                    double x = face[size_t(3 * i)], y = face[size_t(3 * i + 1)], z = face[size_t(3 * i + 2)];
+                    double x1 = std::cos(yaw) * x + std::sin(yaw) * z, z1 = -std::sin(yaw) * x + std::cos(yaw) * z;
+                    double y2 = std::cos(pitch) * y - std::sin(pitch) * z1, z2 = std::sin(pitch) * y + std::cos(pitch) * z1;
+                    double x3 = std::cos(roll) * x1 - std::sin(roll) * y2, y3 = std::sin(roll) * x1 + std::cos(roll) * y2;
+                    put(i, float(3.7 * x3 + 210), float(-3.7 * y3 + 480), float(3.7 * z2 - 60));
+                }
+                bad += avc_brow_heights(face.data(), heights);
+                off = std::max({off, std::fabs(heights[0] - 0.4), std::fabs(heights[1] - 0.3)});
+                std::printf("live layer's brows from a picture: largest difference from the expected weights %.3g, "
+                            "from the brows' heights on a turned face %.3g\n", worst, off);
+                if (worst > 1e-4 || off > 1e-4 || bad) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the brows from a picture are not as expected (%.3g, %.3g)\n", worst, off);
+                    ++failures;
+                }
+            }
             out["live_times"] = avc::make_f32({uint32_t(live_times.size())}, live_times.data());
             out["live_activity"] = avc::make_f32({uint32_t(live_times.size())}, live_activity.data());
             out["live_weights"] = avc::make_f32({uint32_t(live_times.size()), uint32_t(names.size())}, live_weights.data());

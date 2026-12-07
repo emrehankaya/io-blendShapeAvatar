@@ -71,6 +71,12 @@ final class FaceController {
         avc_controller_set_live_gains(handle, Int32(AVC_FACE_LIVE), pointers, names.map { gains[$0] ?? 1 }, Int32(names.count), mirror ? 1 : 0)
     }
 
+    /// How far each of the person's brows is above where it rests, as the camera's picture shows it (LiveBrows);
+    /// nil when the picture has nothing to say, and the tracker's own brow values count as they are.
+    func setLiveBrows(_ rise: LiveBrows.Heights?, mirror: Bool) {
+        avc_controller_set_live_brows(handle, Int32(AVC_FACE_LIVE), rise?.left ?? 0, rise?.right ?? 0, rise == nil ? 0 : 1, mirror ? 1 : 0)
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 
