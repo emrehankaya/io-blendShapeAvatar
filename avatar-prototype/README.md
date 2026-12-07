@@ -887,7 +887,9 @@ Sınama: kural ve yükseklik ölçümü `speech_cli` içinde denetlenir (altı d
 döndürülüp, eğilip, ölçeklenip ters çevrilince yükseklikler değişmemeli) ve `tests/run.py` ikisini de
 0,0001 sınırıyla tutar. Telefonda, kamerayı açmadan, `-browcheck <kayıt | latest>` aynı kodu kayıttaki
 görüntüler üzerinde çalıştırır: 205 görüntünün 205'inde yüz bulundu, yükseklikler Mac'te ölçülenle
-ortalama 0,0016 (en çok 0,011) farklı. **Canlı yüzle henüz denenmedi** (kamerayı kullanıcı açar).
+ortalama 0,0016 (en çok 0,011) farklı. **Canlı yüzle denendi (7 Aralık, iPhone 13): tek kaş
+kaldırılınca avatarın yalnızca o kaşı kalkıyor.** Ağız kapalıyken dudakların durumu ve nötrün
+kendiliğinden düzelmesi bu denemede ayrıca bildirilmedi.
 
 Sınırları: "tam kalkmış kaş 0,14" tek kişiden ölçüldü; kaşı daha az ya da daha çok oynayan birinde
 tek kaş hareketi az ya da çok görünebilir. Baş dönükken ARKit'in duran kaşlara verdiği 0,4
