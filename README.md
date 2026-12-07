@@ -37,7 +37,7 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 | Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
 | Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
 | Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod derlemeye bağlandı, **telefonda denenmedi** | aynı kod; C++ ile Python birebir aynı |
-| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; **ekranda canlı yüzle henüz bakılmadı** | aynı ortak kod ve dosyalar, derleniyor, **telefonda denenmedi** | aynı kod |
+| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; kullanıcı telefonda baktı: iyi görünüyor | aynı ortak kod ve dosyalar, derleniyor, **telefonda denenmedi** | aynı kod |
 | Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
 
 Galaxy A56 ölçümleri 3 Aralık'ta, o günkü arayüzle alındı; 4 Aralık'ta yazılan Android

@@ -265,8 +265,8 @@ Halkanın altı durumu ayrı çizdirilip bakıldı. Kullanıcı 4 Aralık'ta iPh
     hoşgörü bunun için.
 
   Kişi başı dönükken ekranı iyi göremediği için sayaç başlarken telefon titrer; alttaki yazı
-  da bunu söyler. **Yeni kurallar kayıtlı okumalarla denendi, kamera karşısında bir yüzle
-  henüz denenmedi.** Android'e yalnızca algılayıcıdan bağımsız kısımlar taşındı (hoşgörü,
+  da bunu söyler. Yeni kurallar önce kayıtlı okumalarla denendi; **kullanıcı 7 Aralık'ta
+  iPhone 13'te yeni bir çekimle denedi: "şu anda gayet iyi".** Android'e yalnızca algılayıcıdan bağımsız kısımlar taşındı (hoşgörü,
   gevşeme payı, yan çekimde 0,7 saniye, titreşim); MediaPipe'ın oynaması ölçülmedi, oradaki
   eşikler olduğu gibi duruyor ve hiçbiri telefonda denenmedi.
 - **Canlı denenmeyenler:** eşiklerin başka kişilerde, başka ışıkta ne kadar isabetli olduğu.
@@ -593,8 +593,8 @@ Sınama (`[files] lashes`): bağlar şablonun kendisine uygulanınca noktalar ş
 **Sınırlar.** Kirpiklerin rengi sabit koyu kahve, boyu ve sıklığı şablonun; kişinin fotoğrafından
 okunmuyor. Dar açılmış gözde gölge göz akının büyük bölümünü kaplıyor (ilk ayar %62 idi ve gözü
 fazla kararttığı için %42'ye indirildi). Yarı kapalı gözde üst kirpikler göz açıklığının alt
-kısmının önüne düşüyor (kartların eğriliği şablonun). **Ekranda canlı yüzle ya da konuşurken henüz
-bakılmadı; Android'de derleniyor, telefonda denenmedi.**
+kısmının önüne düşüyor (kartların eğriliği şablonun). **Kullanıcı 7 Aralık'ta iPhone 13'te
+baktı: "iyi görünüyor".** Android'de derleniyor, telefonda denenmedi.
 
 ### Telefonda sesle sürüş (3 Aralık 2026)
 
@@ -1027,8 +1027,8 @@ ikinci bir kayıt alındı.
 Sınama: `speech_cli` içinde dört yüksekliğin ölçümü, "kavisli kaş" durumu, dinlenme değerinin
 bulunması ve dudak kapatma payı (sınırıyla) denetlenir; `tests/run.py` ayrıca `LiveFace.avatarLipSeal`
 tablosunu `out/core_fixture` avatarlarındaki ölçümle %15 içinde karşılaştırır. Telefonda `-browcheck`
-dört yüksekliği Mac'tekiyle ortalama 0,0016 farkla veriyor. **Bu dört değişiklik canlı yüzle henüz
-denenmedi.**
+dört yüksekliği Mac'tekiyle ortalama 0,0016 farkla veriyor. **Kullanıcı 7 Aralık'ta iPhone 13'te
+denedi: "şu anda gayet iyi"** (hangi değişikliğe tek tek bakıldığı sorulmadı).
 
 **Canlı kipte açık kalanlar:**
 
