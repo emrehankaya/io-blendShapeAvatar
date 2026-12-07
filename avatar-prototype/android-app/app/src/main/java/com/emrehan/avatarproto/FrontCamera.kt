@@ -13,11 +13,13 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ExifInterface
+import android.media.Image
 import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Range
 import android.util.Size
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -40,6 +42,12 @@ import kotlin.math.max
  * The lens values (focal length and optical centre in pixels) come from the camera's own
  * calibration when the phone reports one, otherwise from its focal length and sensor size.
  * Callbacks arrive on the main thread.
+ *
+ * For following a face many times a second there is a second, light kind of session (openLive): a
+ * small preview and the same small pictures handed over as the sensor makes them, and no photos.
+ * The photo session is too heavy for that: with its large preview and its full-size photo output
+ * running, and the pictures copied back from the screen, the Galaxy A56 measured a face 12 times a
+ * second and drew the avatar 13 times a second, where the measuring alone leaves the drawing at 40.
  */
 class FrontCamera(context: Context) {
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -70,30 +78,68 @@ class FrontCamera(context: Context) {
 
     val available get() = id != null && photoSize.width > 0 && previewSize.width > 0
 
+    /** The size of the pictures for following a face (640 x 480, which every camera has), or null without it. */
+    val liveSize: Size? = run {
+        val map = traits?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val wanted = Size(640, 480)
+        wanted.takeIf { map?.getOutputSizes(ImageFormat.YUV_420_888)?.contains(it) == true && map.getOutputSizes(SurfaceHolder::class.java)?.contains(it) == true }
+    }
+
+    /** How many degrees clockwise the sensor's picture has to be turned to stand upright on the (upright) phone. */
+    val sensorTurn get() = sensorOrientation
+
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
 
     /** Starts the preview on `preview` (a surface of previewSize). onReady gets null, or what went wrong. */
+    fun open(preview: Surface, onReady: (String?) -> Unit) =
+        begin(preview, { ImageReader.newInstance(photoSize.width, photoSize.height, ImageFormat.JPEG, 2) }, follow = false, 30, onReady)
+
+    /**
+     * Starts the light session: the preview on `preview` (a surface of liveSize), and every picture the sensor makes
+     * (liveSize, YUV, as the sensor holds it: not turned, not mirrored) to onPicture on `on`'s thread; the newest only,
+     * when they come faster than they are taken. onPicture closes the image. capture does not work in this session.
+     * Either may be left out (null), for measuring what each costs; rate: pictures a second.
+     */
+    fun openLive(preview: Surface?, on: Handler, onPicture: ((Image) -> Unit)?, rate: Int = 30, onReady: (String?) -> Unit) {
+        val size = liveSize ?: return onReady("Bu kamerada küçük görüntü yok")
+        begin(preview, onPicture?.let { take ->
+            {
+                ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2).apply {
+                    setOnImageAvailableListener({ source -> runCatching { source.acquireLatestImage() }.getOrNull()?.let(take) }, on)
+                }
+            }
+        }, follow = true, rate, onReady)
+    }
+
+    /** second: the session's other output (photos, or the pictures for following a face: follow). */
     @SuppressLint("MissingPermission")
-    fun open(preview: Surface, onReady: (String?) -> Unit) {
+    private fun begin(preview: Surface?, second: (() -> ImageReader)?, follow: Boolean, rate: Int, onReady: (String?) -> Unit) {
         val cameraId = id ?: return onReady("Ön kamera bulunamadı")
         fun report(message: String?) = main.post { onReady(message) }
         try {
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     device = camera
-                    val photos = ImageReader.newInstance(photoSize.width, photoSize.height, ImageFormat.JPEG, 2)
+                    val photos = second?.invoke()
                     reader = photos
                     try {
-                        val outputs = listOf(OutputConfiguration(preview), OutputConfiguration(photos.surface))
+                        val outputs = listOfNotNull(preview?.let { OutputConfiguration(it) }, photos?.let { OutputConfiguration(it.surface) })
                         camera.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, Executor { handler.post(it) },
                             object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(configured: CameraCaptureSession) {
                                     session = configured
                                     try {
                                         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                                        request.addTarget(preview)
+                                        preview?.let { request.addTarget(it) }
+                                        if (follow) {
+                                            photos?.let { request.addTarget(it.surface) }
+                                            // Thirty pictures a second in dim light too, if the camera can: a slower shutter blurs a moving face.
+                                            traits?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                                                ?.filter { it.upper == rate }?.maxByOrNull { it.lower }
+                                                ?.let { request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.lower, it.upper)) }
+                                        }
                                         focusContinuously(request)
                                         configured.setRepeatingRequest(request.build(), null, handler)
                                         report(null)

@@ -29,21 +29,24 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 
 | | iPhone 13 | Galaxy A56 | Mac |
 |---|---|---|---|
-| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,1 sn; 4 Aralık'tan beri normal modeli olmadan, uygulama 196 MB) | çalışıyor (7 Aralık'ta bugünkü kodla 18,5 sn; 3 Aralık'ta 15,2 sn; normal modeli işlemcide) | Python başvurusu |
-| Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | yazıldı; 7 Aralık'ta yan çekim sınırı kayıtlı fotoğraflarla ölçülüp 28°'den 24°'ye indirildi; **telefonda yüzle denenmedi** | – |
-| Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | oluşturma ve konuşan avatar ekranları 7 Aralık'ta telefonda görüldü; ana ekran ve çekim ekranı **yalnızca emülatörde** | – |
-| Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | çalışıyor, 7 Aralık'ta telefonda sessiz oynatmayla görüldü (ses kulakla dinlenmedi) | aynı kod, komut satırından |
-| Canlı ayna | çalışıyor, telefonda denendi (ARKit); 7 Aralık: kaşlar ARKit'in kastettiği kadar hareket ediyor; ARKit bu telefonda iki kaşı ayırmadığı için hangi kaşın kalktığı artık kamera görüntüsünden ölçülüyor (kayıt üzerinde ölçüldü, sınandı ve canlı yüzle denendi: tek kaş ayrı kalkıyor) | 7 Aralık: iPhone'daki dinlenme ölçümü, kaş ve dudak düzeltmeleri, kayıt taşındı; kayıtlı fotoğraflarda ölçüm çalışıyor; **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
+| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,1 sn; 4 Aralık'tan beri normal modeli olmadan, uygulama 196 MB) | çalışıyor (7 Aralık'ta bugünkü kodla 17,4–18,5 sn; 3 Aralık'ta 15,2 sn; normal modeli işlemcide) | Python başvurusu |
+| Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | çalışıyor; 7 Aralık'ta telefonda gerçek yüzle denendi: üç fotoğraf kendiliğinden çekildi (yan çekimler 32° ve 33° dönüşte), avatar 17,4 sn'de oluştu. Yan çekim sınırı kayıtlı fotoğraflarla 28°'den 24°'ye indirilmişti; kişi daha çok döndüğü için sınırın kendisi sınanmadı | – |
+| Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | dört ekran da 7 Aralık'ta telefonda görüldü (çekim ekranı gerçek yüzle); aynı gün bulunan, avatarlı bir ekrandan geri dönünce uygulamanın donması düzeltildi | – |
+| Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | çalışıyor, 7 Aralık'ta telefonda sessiz oynatmayla görüldü (ses kulakla dinlenmedi). Aynı gün bulundu: kareler ekrana yaklaşık 0,65 sn geç çıkıyordu (dudaklar sesin gerisinde); düzeltildi, gecikme 29 ms | aynı kod, komut satırından |
+| Canlı ayna | çalışıyor, telefonda denendi (ARKit); 7 Aralık: kaşlar ARKit'in kastettiği kadar hareket ediyor; ARKit bu telefonda iki kaşı ayırmadığı için hangi kaşın kalktığı artık kamera görüntüsünden ölçülüyor (kayıt üzerinde ölçüldü, sınandı ve canlı yüzle denendi: tek kaş ayrı kalkıyor) | çalışıyor (MediaPipe); 7 Aralık'ta telefonda gerçek yüzle denendi: saniyede 30 ölçüm, kamera açıkken ortalama 38,5 kare/sn çizim (en düşük 34), göz kırpınca avatarın gözü kapanıyor, baş dönüşü doğru yönde. İlk denemede 12 ölçüm ve 13 kare/sn idi. Yanak şişirme hiç, dudak büzme zayıf geliyor. Son iki düzeltme (ekrana gecikme 0,65 sn → 29 ms; kapak kazancının dinlenmeye bağlanması) kamerayla yeniden denenmedi | – |
 | Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | çalışıyor (7 Aralık), telefonda sessiz denendi: ilk ses 0,25 sn'de, gönderim durunca bekleyip sürdürüyor | aynı kod, komut satırından |
 | Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | çalışıyor (7 Aralık): aynı klip 1080×1920, sesli, 24,6 sn'de; dosya sayısal olarak doğrulandı, ses ile dudak 0,02 ms içinde çakışıyor; paylaşma düğmeleri denenmedi | `speak.py` |
 | Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod; 7 Aralık'ta telefonda avatar üretildi, irisler ekran görüntüsünde görüldü | aynı kod; C++ ile Python birebir aynı |
-| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; kullanıcı telefonda baktı: iyi görünüyor | aynı ortak kod; 7 Aralık'ta telefonda çizildi, 60 sn'de ortalama 36,5 fps (en düşük 33) | aynı kod |
-| Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | 3 Aralık: ortalama 43 fps (hafif kademede 60); 7 Aralık, kirpiklerle, 60 sn: 36,5 fps | – |
+| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; kullanıcı telefonda baktı: iyi görünüyor | aynı ortak kod; 7 Aralık'ta telefonda çizildi, 60 sn'de ortalama 36,5 fps (en düşük 33); blendshape'ler işlemciye alındıktan sonra yaklaşık 84 | aynı kod |
+| Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps (3 Aralık; 7 Aralık'taki çizici değişikliğinden sonra telefonda yeniden ölçülmedi) | 3 Aralık: ortalama 43 fps; 7 Aralık (kirpiklerle, blendshape'ler işlemcide, sırada en çok bir kare): ortalama 83,9 fps, 30'un altında saniye yok (en düşük saniye 50, ilk 30 saniyede; sonra 82–84), kareler istekten 24–31 ms sonra ekranda | – |
 
-Galaxy A56'da 7 Aralık'ta yapılan bütün denemeler kamera açılmadan yapıldı: kayıtlı çekimlerden
-avatar üretildi, konuşma, akış, video ve filtreler sessiz olarak çalıştırıldı. Çekim kılavuzu ve
-canlı ayna bu telefonda gerçek bir yüzle henüz denenmedi. Ayrıntı: `avatar-prototype/README.md`,
-"Android'i iPhone ile eşitleme".
+Galaxy A56'da 7 Aralık'ta önce kamera açılmadan denendi (kayıtlı çekimlerden avatar, konuşma, akış,
+video ve filtreler, sessiz); sonra kullanıcının onayıyla kamera dört kez açılıp çekim kılavuzu ve
+canlı ayna gerçek yüzle denendi. Bu denemelerden dört düzeltme çıktı: aynaya hafif bir kamera oturumu
+(saniyede 12 yerine 30 ölçüm), blendshape'lerin işlemcide uygulanması (çizim yaklaşık iki kat hızlı;
+ortak kod olduğu için iPhone'da da geçerli, orada yalnızca derlendi), MediaPipe'ın göz kapağı değerine
+kazanç, ve ekrana 0,65 sn geç çıkan karelerin 29 ms'ye indirilmesi. Ayrıntı:
+`avatar-prototype/README.md`, "Android'i iPhone ile eşitleme" ve "Android'de kamerayla denemeler".
 
 ### Ölçülen doğruluk
 
@@ -121,8 +124,13 @@ ayrıntılı belgede yazılı:
 - Parça parça gelen (akış) sesin kaynağı şimdilik parçalara bölünmüş bir klip, gerçek bir ses
   servisi değil. Akış ve video çıktısı iki telefonda da var; Android'de video daha yavaş hazırlanır
   (aynı klip için 5,5 sn'ye karşı 24,6 sn).
-- Android'de çekim kılavuzu ve canlı ayna gerçek bir yüzle denenmedi; çizim hızı kirpiklerle
-  yalnızca 60 saniye ölçüldü (ortalama 36,5 kare/sn), 3 dakikalık ölçüm yinelenmedi.
+- Galaxy A56'da kamera açıkken ekran kartı aynı işi 3,4 kat yavaş bitiriyor (uygulamadan
+  değiştirilemedi): ayna ortalama 38,5 kare/sn çiziyor, kamerasız yaklaşık 84.
+- Android'de canlı aynayı ölçen MediaPipe yanak şişirmeyi hiç, dudak büzmeyi ve ağzın yana kaymasını
+  zayıf veriyor; göz kapağı için kazanç eklendi, bunlar için eklenmedi.
+- 7 Aralık'ın son iki düzeltmesi (sıradaki kare sınırı, dinlenmeye bağlı kapak kazancı) kamerayla
+  yeniden denenmedi; blendshape'lerin işlemcide uygulanması iPhone'da çalıştırılmadı (telefon bağlı
+  değildi). Android'de ses kulakla dinlenmedi, paylaşma düğmelerine basılmadı.
 
 ## Kullanılan açık kaynak bileşenler
 

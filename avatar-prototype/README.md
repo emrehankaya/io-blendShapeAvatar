@@ -748,7 +748,7 @@ birlikte çalışmaz: "Canlı"ya geçince ses durur.
 
 | Parça | iPhone | Android |
 |---|---|---|
-| Yüzü ölçen | ARKit yüz takibi (TrueDepth), 52 değer, saniyede 60 (`LiveFace.swift`) | MediaPipe yüz noktaları + 52 blendshape değeri, küçük kamera önizlemesinin kopyasından, en çok saniyede 25 (`LiveFace.kt`) |
+| Yüzü ölçen | ARKit yüz takibi (TrueDepth), 52 değer, saniyede 60 (`LiveFace.swift`) | MediaPipe yüz noktaları + 52 blendshape değeri, kameranın 640×480 ham resimlerinden, saniyede 30 (`LiveFace.kt`; 7 Aralık'a kadar önizlemenin kopyasından, saniyede 12) |
 | Baş dönüşü | yüzün baktığı yön ile yüz–telefon doğrultusu arasındaki açı (düşey eksen çevresinde) | göz dış köşelerinin derinlik farkından (çekim yönlendirmesindeki hesap) |
 | Küçük kamera görüntüsü | `LivePreview` (geri düğmesinin altında, yüz izlenirken yeşil çerçeve) | aynı yerde, aynı çerçeve |
 | Avatara aktarım | `AvatarMetalView.live` → `FaceController.setLive` | `AvatarView.live` → `Native.setFaceLive` |
@@ -788,11 +788,12 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
 - **iPhone'da avatarın kendisi:** değerlerin izleyiciden geldiği konsoldan görüldü; ekrandaki
   avatarı kullanıcı 4 Aralık'ta iPhone 13'te denedi ve düzgün çalıştığını söyledi (hangi
   yanda kırptığı ve hangi yöne döndüğü ayrıca sorulmuştu). Ayrı bir ölçüm yapılmadı.
-- **Android'de gerçek yüz:** ayna kipi hiçbir telefonda ve hiçbir canlı yüzle çalışmadı;
-  hız (telefonda saniyede kaç ölçüm), gecikme ve yön bilinmiyor.
+- **Android'de gerçek yüz:** 7 Aralık'ta Galaxy A56'da denendi ("Android'de kamerayla denemeler"):
+  saniyede 30 ölçüm, 38,5 kare/sn çizim, yön doğru; MediaPipe yanak şişirmeyi hiç, dudak büzmeyi
+  zayıf veriyor.
 - İki ölçüm yöntemi aynı değildir: ARKit derinlik sensörünü kullanır, MediaPipe yalnızca
   görüntüyü; aynı ifade için farklı değerler verebilirler. Karşılaştırılmadı.
-- Ayna kipinde çizim hızı ölçülmedi (iPhone'da ARKit ile çizim birlikte çalışıyor).
+- Ayna kipinde çizim hızı iPhone'da ölçülmedi (ARKit ile çizim birlikte çalışıyor); A56'da ölçüldü.
 
 **Henüz olmayanlar (5.0'ın kalanı):**
 
@@ -1253,6 +1254,10 @@ adb logcat -s AvatarProto:I | grep PERF
   ekranda hız kalite ayarından bağımsız ~40 fps'te ve dalgalı kalıyordu. Kare her
   yenilemede çizdirilince (`draw(force = true)`, Android'de varsayılan) tam görünüm kararlı
   43 fps veriyor.
+- **7 Aralık 2026'da iki şey değişti** ("Android'de kamerayla denemeler"): blendshape'ler işlemcide
+  uygulanıyor (tam görünüm 3 dakikada ortalama 43 yerine yaklaşık 80 kare/sn) ve sırada en çok bir
+  kare bekliyor (her yenilemede çizim istemek kareleri ekrana 0,65 sn geç çıkarıyordu). Yukarıdaki
+  tablo 3 Aralık'ın ölçümüdür.
 - Uygulama hata ayıklama (debug) derlemesi; C++ kısmı -O2 ile derleniyor.
 - Emülatörde de (Android 16, arm64) aynı doğrulama yapıldı: doku bit bit aynı, çizim 0,92/255.
 
@@ -1578,8 +1583,9 @@ telefonlarda derinlik sensörü olmadığı için yalnızca fotoğraf yolu kulla
 ### Android'i iPhone ile eşitleme (Galaxy A56, 7 Aralık 2026)
 
 4–7 Aralık arasında iPhone uygulamasına eklenenlerin Android karşılıkları yazıldı ve Galaxy A56'da
-(SM-A566B, Android 15) **kamera açılmadan** denendi. Kamera isteyen denemeler (çekim kılavuzu ve
-canlı ayna, gerçek yüzle) kullanıcının onayını bekliyor; aşağıda "denenmedi" diye yazılanlar bunlardır.
+(SM-A566B, Android 15) önce **kamera açılmadan** denendi; bu bölüm o denemeleri anlatır. Çekim
+kılavuzu ve canlı ayna aynı gün sonra kullanıcının onayıyla gerçek yüzle de denendi: aşağıda
+"denenmedi" diye yazılanların sonucu bir sonraki bölümdedir ("Android'de kamerayla denemeler").
 
 | Ne | Android'deki yeri | A56'da nasıl doğrulandı |
 |---|---|---|
@@ -1659,7 +1665,122 @@ Uygulama ekrandan ayrılınca canlı kipte kamera bırakılır.
 **Mac'ten denetim anahtarları (yeni):** `--es speech <klip> --ez stream true [--ez stall true]`,
 `--es speech <klip> --es video dikey|kare|yatay [--es videoframes 0,4,64]`,
 `--es overlay points|values`, `--ez clay true`, `--es livetest <klasör>`, `--ei thumbs 1`,
-`--ez guidelog true`. Kamera açanlar yalnızca `--ei capture 1` ve `--ei mirror 1`'dir.
+`--ez guidelog true`. Kamera açanlar `--ei capture 1`, `--ei mirror 1` (`mirrorpictures` verilmezse)
+ve `--es cameratest`'tir.
+
+### Android'de kamerayla denemeler ve çıkan dört düzeltme (Galaxy A56, 7 Aralık 2026)
+
+Kullanıcının onayıyla kamera dört kez açıldı: çekim kılavuzu ve canlı ayna ilk kez gerçek bir yüzle
+denendi. Çekimler ve kayıtlar yalnızca telefonda ve git'e girmeyen `out/android/a56_7aralik/` altında durur.
+
+| Bulgu (ilk deneme) | Neden | Düzeltme | Sonra |
+|---|---|---|---|
+| Ayna saniyede 12 ölçüm yapıyor | kamera oturumu çekim ekranınınkiydi: büyük önizleme, 4000×3000 JPEG çıkışı ve her ölçüm için önizlemenin kopyalanması (`PixelCopy`) | aynaya hafif bir oturum: 640×480 önizleme + 640×480 ham resim (`FrontCamera.openLive`); resim Kotlin'de döndürülüp aynalanır | 29,8 ölçüm/sn; resmi almak 7–9 ms, ölçmek yaklaşık 20 ms |
+| Avatar saniyede 13 kare çiziliyor | (a) kamera açıkken bu telefonun ekran kartı bizim işimizin 3,4'te birini yapıyor; (b) blendshape'lerin ekran kartında uygulanması karenin yarısına mal oluyordu | blendshape'ler artık işlemcide uygulanıyor (ortak çizici) | kamera açıkken 68 sn'de ortalama 38,5 kare/sn (en düşük 34); kamerasız 80 |
+| Göz kırpınca avatarın gözü kapanmıyor | MediaPipe kapalı göz için 1 değil 0,5–0,83 veriyor | göz kapağına, dinlenme değerine göre hesaplanan bir kazanç; ortak kod kapağı 1'de durdurur | kayıttaki kırpmalar avatarda 0,91–1,00 |
+| Her kare ekrana yaklaşık 0,65 sn geç çıkıyor | çizim istekleri ekran kartının bitirebildiğinden hızlı geliyor ve sırada birikiyordu | sırada en çok bir kare (`Renderer::setFramesAhead`) | 29 ms, aynı hızda |
+
+**Çekim kılavuzu, gerçek yüzle.** Üç fotoğraf da kendiliğinden çekildi; yan fotoğraflar 32° ve 33°
+dönüşte alındı; avatar telefonda 17,41 sn'de oluştu (modeller 0,21, normal modeli 1,19, fotoğraflar
+0,24, yüz noktaları 0,09, cilt maskesi 0,81, normaller 8,61, oturtma 0,22, doku 4,07 sn). `GUIDEALL`
+satırlarından, baş dururken ölçümün oynaması: sapma en çok 1,3°, eğim 1,9°, yatış 0,7°, yüz boyu
+0,004, yüz merkezi 0,005. "Sabit durma" eşikleri (4°, 0,03, 0,04) bunun 2–8 katı olduğu için
+değişmedi; üç fotoğraf da baş durduktan en az 0,4 sn sonra çekildi ve net. Görülmeyenler: kişi
+kendiliğinden 32–33° döndüğü için 24° sınırının yeterli olup olmadığı sınanmadı; istenen 10 sn'lik
+kıpırtısız duruş yapılmadı (oynama, çekim sırasındaki kısa duruşlardan ölçüldü).
+
+**Kameranın çizime maliyeti.** Hafif oturum ölçümü hızlandırdı ama çizimi düzeltmedi (11–19 kare/sn).
+Kayıtlı resimler ölçülürken kameranın kendisi çeşitli biçimlerde açılıp resimleri atıldı
+(`--es cameratest`, her biri 12 sn):
+
+| Kamera | Avatarın çizimi |
+|---|---|
+| kapalı | 37,6 kare/sn |
+| önizleme + ham resimler | 11,1 |
+| yalnızca ham resimler | 11,1 |
+| yalnızca önizleme | 11,6 |
+| ikisi, saniyede 15 kare | 11,9 |
+| ikisi, hafif çizim kademesiyle | 14,7 |
+
+Kameranın nasıl açıldığı fark etmiyor. `dumpsys gpu --gpuwork` sayaçlarına göre ekran kartını
+yalnızca uygulamamız ve sistem kullanıyor (kamera servisi kullanmıyor), ekran bütün katmanları
+donanımda birleştiriyor; yine de kamera açıkken aynı iş 3,4 kat yavaş bitiyor. Uygulamadan
+değiştirilemeyen bir telefon davranışı olarak kaldı; elenenler: MediaPipe'ın işlemci yükü (kamerasız,
+ölçüm sürerken 40,4 kare/sn), MediaPipe'ı ekran kartında çalıştırmak (daha kötü: 38,9 kare/sn ama
+saniyede 11 ölçüm), önizleme boyutu ve kare hızı.
+
+**Blendshape'ler işlemcide.** Filament, ağırlığı sıfır olmayan her şekli her köşe için ve her çizim
+geçişinde (gölge haritası, derinlik, renk) ekran kartında topluyordu; izleyici de ses modeli de
+51 şeklin neredeyse hepsine küçük bir ağırlık verir. Tam ekranda (1080×2340, kamerasız) şekiller
+açıkken 45,9, hepsi sıfırken 82,8 kare/sn ölçüldü. Çizici artık şekilleri kendisi toplar: her şeklin
+yalnızca oynattığı köşeler saklanır, ağırlıklar değiştiğinde yeni konumlar hesaplanıp köşe tamponuna
+yazılır (`avatar_renderer.cpp`, `Moves`, `move`); Filament'in şekil tamponu kullanılmıyor.
+
+| A56, tam ekran, kamerasız | Önce | Sonra |
+|---|---|---|
+| Tam görünüm | 45,9 kare/sn | 83,8 (en düşük 81) |
+| MSAA'sız + PCF gölge (hafif kademe) | 57,0 | 117,5 (ekran 120'de sınırlıyor) |
+| Yalnızca PCF gölge | – | 100,0 |
+| Yalnızca MSAA'sız | – | 105,3 |
+| Konuşan avatar ekranında kayıtlı resimlerle ayna | 34–38 | 81–92 |
+
+Mac'te dört sınama karesi (768×768) eski yolla piksel piksel aynı çıktı (en büyük fark 0). Kod ortak
+olduğu için iPhone da artık böyle çiziyor; **iPhone'da çalıştırılmadı** (telefon bağlı değildi,
+yalnızca derlendi). Ayna ayrıca, çizim iki saniye üst üste 28 kare/sn'nin altında kalırsa hafif
+kademeye geçecek biçimde yazıldı (`SpeakingScreen.watchPace`); bu düzeltmeden sonra A56'da hiç
+devreye girmedi, yani gerçek bir telefonda çalışırken görülmedi.
+
+**Göz kapağı kazancı.** İlk kayıtta kırpılan göz için MediaPipe 0,48–0,68 verdi. Kazanç her göz için
+dinlenme değerinden hesaplanır: `(1 − dinlenme) / max(0,52 − dinlenme, 0,12)`, en çok 4,5
+(`LiveFace.lidGains`; 0,52 bu telefonda kapalı gözün ham değeri sayılır). Ortak kontrol katmanı göz
+kapağını kazançtan sonra 1'de keser (`control.cpp`; öbür şekiller 1'i geçebilir). İki kaydın ham
+değerlerine uygulandığında kapalı gözler 1,00 çıkıyor; göz noktalarından ölçülen kapak açıklığına
+göre ortalama fark 0,06–0,12. Dördüncü denemede sabit bir kazanç (2,4) vardı ve kırpmalar avatarda
+0,91–1,00 idi; ama gözler dinlenirken 0,38 verdiğinde tek göz kırpma 0,58–0,66'da kalıyordu, kazanç
+bu yüzden dinlenmeye bağlandı. Bu son hâli **canlı yüzle denenmedi** (yalnızca kayıtlar üzerinde).
+
+**Ekrana geç çıkan kareler.** Kayıtlı resimlerle çalışan aynanın ekran kaydında, tablodaki göz
+kırpma değeri yükselip düştükten yaklaşık 0,45 sn sonra avatarın gözü kapanıyordu. Çizici artık
+bunu ölçüyor (`Renderer::lateness`, Filament'in kare geçmişinden; günlükte `DRAW` satırları):
+
+| Sırada en çok | İstekten ekrana | Hız (12 sn) |
+|---|---|---|
+| sınırsız (eski) | 620–690 ms | 81,7 kare/sn |
+| 2 kare | 43 ms | 77,8 |
+| 1 kare (yeni varsayılan) | 29 ms | 78,3 |
+
+Android her yenilemede çizim istiyor (`draw(force = true)`, 3 Aralık kararı); ekran 120 kez sorar,
+ekran kartı 80 kare bitirir, aradaki istekler Filament'in komut sırasında bekliyordu. Şimdi `draw`,
+yeni kareye başlamadan önce bir öncekinin ekran kartına verilmesini bekler. Ekran kaydında göz
+artık değerle aynı karede kapanıyor. Bu gecikme büyük olasılıkla 3 Aralık'tan beri vardı (o zaman
+ölçülmedi): ekranda konuşurken dudaklar sesin gerisinde kalıyordu ve ses hiç dinlenmediği için
+görülmedi. Video dosyaları etkilenmez (kareler ekran dışında tek tek çizilir). iPhone, Filament'in
+"kareyi atla" tavsiyesine uyduğu için aynı sıra orada oluşmaz; iPhone'da ölçülmedi.
+Üç dakikalık ölçüm sınırla yinelendi (`--ei perf 180`, tam görünüm, kamerasız): ortalama 83,9 kare/sn, yüzde 1'lik dilim 82, 30'un altında saniye yok; en düşük saniye 50 ve en uzun boşluk 291 ms, ikisi de ilk 30 saniyede (sonraki dilimlerde en düşük 82–83); istekten ekrana 24–31 ms; ısı "hafif"ten "orta"ya çıktı (telefon öğleden beri çalışıyordu), bellek en çok 563 MB. Sınırsız hâliyle aynı ölçüm: ortalama 79,7, en düşük 65.
+
+**Son kamera denemesi (dördüncü).** Ayna 68 sn: ortalama 29,8 ölçüm/sn, 38,5 kare/sn çizim, en düşük
+34, 30'un altında saniye yok, tam görünümle. 21,2 sn'lik kayıtta (638 ölçüm): avatarın değerleri
+saniyede 38, aralıkların ortancası 26 ms, en uzunu 57 ms; baş −22°…31° döndü; avatarın değerleri
+izleyicinin yaklaşık 40 ms gerisinde; resimler dik ve eskisiyle aynı yönde aynalı. Çekim ekranı da
+yeni kamera koduyla açıldı (`Hazır (fotoğraf 4000×3000)`). **Bu denemeden sonra eklenenler kamerayla
+yeniden denenmedi:** sıra sınırı ve dinlenmeye bağlı kapak kazancı; kamera açıkken hızın ve
+gecikmenin sınırla ne olduğu bilinmiyor.
+
+**Ekrandan çıkınca donma.** Sıra sınırı denenirken görüldü, ondan bağımsız: avatar çizen bir ekrandan
+(konuşan avatar, ana ekran) geri dönülünce uygulama yanıt vermiyordu. Ekran kapanırken çizim iş
+parçacığı önce durduruluyor, sonra yüzey kapanırken ondan yanıt bekleniyordu (`AvatarView.shutdown`
+ve `surfaceDestroyed`; işlenmiş kodda da böyleydi, ne zamandan beri olduğuna bakılmadı). Artık çizici durdurulurken
+serbest bırakılıyor ve yüzey, iş parçacığının bitmesini bekliyor. Telefonda konuşan avatar ekranına
+iki kez girilip geri dönüldü: ana ekran avatarıyla geliyor, donma yok.
+
+**MediaPipe'ın vermedikleri.** İki kayıtta `cheekPuff` hiç yükselmedi (en çok 0,002); dudak büzme
+(`mouthPucker`, `mouthFunnel`) ve ağzın yana kayması ARKit'e göre zayıf geliyor. Düzeltilmedi.
+
+**Yeni denetim anahtarları:** `--ei mirror 1 --es mirrorpictures <klasör>` (ayna, kamera yerine kayıtlı
+480×640 resimlerle; **kamerayı açmaz**), `--ei perf N --es track <klasör> [--ei trackrate 30] [--ez trackgpu true]`
+(çizim sürerken ölçüm de çalışsın), `--es quality 'msaa 1;shadowtype pcf'`, `--ei ahead N` (sırada en
+çok N kare; 0 sınırsız), `--ei mirror 1 --es mirrorpictures <klasör> --es cameratest both|pictures|preview|both15` (kayıtlı resimler
+ölçülürken kamera da çalışır, resimleri okunmadan atılır; **kamerayı açar**).
 
 ## Sahne ve ışık (Filament)
 

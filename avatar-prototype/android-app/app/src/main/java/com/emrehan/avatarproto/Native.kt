@@ -43,6 +43,10 @@ object Native {
     @JvmStatic external fun loadAvatar(handle: Long, avatarDir: String, resources: String, scene: String, width: Int, height: Int, extra: String): String?
     @JvmStatic external fun resizeRenderer(handle: Long, width: Int, height: Int)
     @JvmStatic external fun drawFrame(handle: Long, weights: FloatArray, yaw: Float, force: Boolean): Boolean
+    /** At most this many frames on their way to the screen at once (0: no limit); more would show every frame late. */
+    @JvmStatic external fun setFramesAhead(handle: Long, frames: Int)
+    /** How late the latest known frame is, in ms from its drawFrame: taken up, sent, finished by the GPU, shown; negative: unknown. */
+    @JvmStatic external fun lateness(handle: Long, out: FloatArray)
     /** Where each blendshape acts in the picture as drawn now: per shape x, y (fractions of the picture) and 1 when it faces the camera. */
     @JvmStatic external fun anchors(handle: Long, out: FloatArray): Int
     // Off screen, for a video (VideoExport.kt): loadAvatar and destroyRenderer as above; the frame comes back as the

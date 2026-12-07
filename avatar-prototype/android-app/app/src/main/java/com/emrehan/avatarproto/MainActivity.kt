@@ -43,11 +43,22 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    --es overlay points|values and --ez clay true open the screen with those filters on
  *   ... --ei selftest 1              the developer screen's self test (SPEEDTEST, AVATAR, RENDER, FPS lines)
  *   ... --ei live 1                  the chosen avatar full screen, moved by a recorded clip's weights in a loop
- *   ... --ei perf 180                the same, measured for 180 s (PERF lines)
+ *   ... --ei perf 180                the same, measured for 180 s (PERF lines). --es track <folder> runs the mirror's face
+ *                                    measurement meanwhile on the pictures in <app folder>/<folder> (a mirror recording's
+ *                                    pictures; no camera), to see what it costs the drawing (TRACK lines);
+ *                                    --ei trackrate 15: so many measurements a second at most (30 otherwise);
+ *                                    --ez trackgpu true: the measurement's models on the graphics chip
  *   ... --es guidetest <folder>      runs the capture guidance's face measurement on the photos in <app folder>/<folder>
- *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines)
+ *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines).
+ *                                    --es mirrorpictures <folder>: it follows the stored pictures in <app folder>/<folder>
+ *                                    (a mirror recording's pictures) instead, and the camera stays shut, unless
+ *                                    --es cameratest both|pictures|preview|both15 is given too: then the camera runs as well
+ *                                    (OPENS THE CAMERA; its pictures are thrown away unlooked at), to see what it costs the
+ *                                    drawing. --es quality "msaa 1;shadowtype pcf": a lighter drawing on this screen
  *   ... --es livetest <folder>       runs the mirror's face measurement on the photos in <app folder>/<folder>
  *   ... --ei thumbs 1                draws every avatar's small picture again, as the drawing is now (THUMBS lines)
+ *   ... --ei ahead N                 with any of the above: at most N frames on their way to the screen at once (1 as it
+ *                                    comes; 0: no limit, as it was until 7 Dec 2026). DRAW lines say how late a frame is shown
  */
 class MainActivity : Activity(), Navigator {
     private lateinit var shared: File
@@ -77,6 +88,7 @@ class MainActivity : Activity(), Navigator {
         window.navigationBarColor = Color.TRANSPARENT
 
         val perfSeconds = intent.getIntExtra("perf", 0)
+        AvatarView.framesAhead = intent.getIntExtra("ahead", AvatarView.framesAhead)     // --ei ahead N: frames on their way at once (0: no limit)
         val session = intent.getStringExtra("process")
         val clip = intent.getStringExtra("speech")
         val guideFolder = intent.getStringExtra("guidetest")
@@ -181,7 +193,8 @@ class MainActivity : Activity(), Navigator {
                 "points" -> FaceOverlayView.Kind.POINTS
                 "values" -> FaceOverlayView.Kind.VALUES
                 else -> FaceOverlayView.Kind.NONE
-            }, clay = intent.getBooleanExtra("clay", false)), lightBars = false)
+            }, clay = intent.getBooleanExtra("clay", false), mirrorPictures = intent.getStringExtra("mirrorpictures"),
+            cameraTest = intent.getStringExtra("cameratest"), quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n")), lightBars = false)
     }
 
     /** The developer screen: the self test and a log of what ran. */
@@ -308,6 +321,38 @@ class MainActivity : Activity(), Navigator {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(view)
         window.insetsController?.hide(WindowInsets.Type.systemBars())
+        intent.getStringExtra("track")?.let { track(view, it, intent.getIntExtra("trackrate", 30), intent.getBooleanExtra("trackgpu", false)) }
+    }
+
+    /**
+     * The mirror's face measurement on stored pictures, as often as the mirror makes it, for as long as `view` is the
+     * screen: what the measurement alone (no camera, no copying of its picture) takes from the avatar's drawing.
+     */
+    private fun track(view: AvatarView, folder: String, rate: Int, gpu: Boolean) {
+        kotlin.concurrent.thread(name = "track-test") {
+            val files = (File(shared, folder).listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
+            val pictures = files.filterIndexed { i, _ -> i % 3 == 0 }.mapNotNull { BitmapFactory.decodeFile(it.path) }
+                .map { if (it.width == LiveFace.WIDTH && it.height == LiveFace.HEIGHT) it else Bitmap.createScaledBitmap(it, LiveFace.WIDTH, LiveFace.HEIGHT, true) }
+            if (pictures.isEmpty()) return@thread Unit.also { Log.i("AvatarProto", "TRACK error: no .jpg in ${File(shared, folder).path}") }
+            val face = LiveFace(this, video = true, gpu = gpu)
+            Log.i("AvatarProto", "TRACK ${pictures.size} pictures, at most $rate measurements a second, models on the ${if (gpu) "graphics chip" else "processor"}" +
+                if (face.available) "" else " (the face measurement could not be made ready)")
+            val interval = 1000L / rate.coerceIn(1, 120)
+            var count = 0; var found = 0; var spent = 0L; var last = System.nanoTime(); var next = 0
+            while (measured === view && !isDestroyed) {
+                val began = System.nanoTime()
+                if (face.measure(pictures[next++ % pictures.size]) != null) found++
+                val now = System.nanoTime()
+                spent += now - began
+                count++
+                if (now - last >= 5_000_000_000L) {
+                    Log.i("AvatarProto", "TRACK %.1f measurements a second, %.0f ms each, a face in %d of %d".format(count * 1e9 / (now - last), spent / 1e6 / count, found, count))
+                    count = 0; found = 0; spent = 0L; last = now
+                }
+                Thread.sleep(maxOf(4L, interval - (now - began) / 1_000_000))
+            }
+            face.close()
+        }
     }
 
     /** The mirror's face measurement (blendshape values, head turn) on the photos in <app folder>/<folder>. */

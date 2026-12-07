@@ -142,7 +142,15 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
     }
 
     companion object {
-        /** How still the face must be between two measurements (an eighth of a second apart) to count as holding the pose. */
+        /**
+         * How still the face must be between two measurements (an eighth of a second apart) to count as holding the pose.
+         *
+         * Measured on the Galaxy A56 (7 Dec 2026, one capture, the head held for the three shots): between two
+         * measurements of a held head the yaw moved by 1.3 degrees at most, the pitch by 1.9, the roll by 0.7, the
+         * height by 0.004 and the centre by 0.005. The limits are two to eight times that, so the readings' own
+         * wavering never stops the count; all three photos were taken by the count, 0.4 s or more after the head
+         * had stopped, and are sharp.
+         */
         fun steady(a: FaceReading, b: FaceReading) =
             abs(a.yaw - b.yaw) < 4 && abs(a.pitch - b.pitch) < 4 && abs(a.roll - b.roll) < 4 && abs(a.height - b.height) < 0.03 &&
                 abs(a.centerX - b.centerX) < 0.04 && abs(a.centerY - b.centerY) < 0.04
@@ -158,8 +166,8 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
          * A side shot asks for 24 degrees of turn (20 while holding). It used to ask for 28: of the 28 side photos the
          * iPhone has taken, 13 read less than that here (17-27 degrees) although avatars were made from them, so this
          * phone asked people to turn further than the iPhone does. The iPhone's own limit, 20 in its detector's
-         * reading, is about 23 degrees of real turn. How much this detector's readings waver for a still head has
-         * not been measured on a phone yet (see `steady`).
+         * reading, is about 23 degrees of real turn. In the first capture on the A56 the person turned to 32 and 33
+         * degrees by themselves, so that capture says nothing about whether 24 is easier than 28.
          */
         fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, holding: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable

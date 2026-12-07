@@ -56,6 +56,8 @@ class AvatarView(
     private var liveStamp = -1
     private var liveRestStamp = -1
     private var liveYaw = 0f
+    private val late = FloatArray(4)
+    private var lateSecond = -1
     private var renderer = 0L           // touched only on the drawing thread
     private var face = 0L               // likewise
     private val weights = FloatArray(shapeNames.size)
@@ -79,6 +81,7 @@ class AvatarView(
                     Log.i("AvatarProto", "RENDER error: $it")
                     return@post
                 }
+                Native.setFramesAhead(renderer, framesAhead)
                 face = Native.createFace(shapeNames)
                 loadSpeech()
                 started = System.nanoTime()
@@ -93,16 +96,23 @@ class AvatarView(
     /** The surface is about to go away: stop and free the renderer before returning. */
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         val done = CountDownLatch(1)
-        handler.post {
-            running = false
-            Choreographer.getInstance().removeFrameCallback(this)
-            if (renderer != 0L) Native.destroyRenderer(renderer)
-            renderer = 0L
-            if (face != 0L) Native.destroyFace(face)
-            face = 0L
+        val asked = handler.post {
+            release()
             done.countDown()
         }
-        done.await()
+        // After shutdown() the thread takes nothing more: it is already freeing the renderer, so wait for it to end
+        // instead (waiting for an answer it will never give froze the app whenever a screen with an avatar was left).
+        if (asked) done.await() else thread.join(3000)
+    }
+
+    /** Stops drawing and frees the renderer and the face. Drawing thread only; harmless when done twice. */
+    private fun release() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(this)
+        if (renderer != 0L) Native.destroyRenderer(renderer)
+        renderer = 0L
+        if (face != 0L) Native.destroyFace(face)
+        face = 0L
     }
 
     /** Hands the current take to the face's speech layer. Drawing thread only. */
@@ -177,7 +187,8 @@ class AvatarView(
                     // gains and the lips' seal the iPhone uses.
                     liveRestStamp = frame.restStamp
                     Native.setFaceLiveTable(face, 0, frame.names, frame.rest ?: FloatArray(0), 0f, false)
-                    Native.setFaceLiveTable(face, 1, LiveFace.avatarGains.keys.toTypedArray(), LiveFace.avatarGains.values.toFloatArray(), 0f, false)
+                    val gains = LiveFace.avatarGains + LiveFace.lidGains(frame.names, frame.rest)
+                    Native.setFaceLiveTable(face, 1, gains.keys.toTypedArray(), gains.values.toFloatArray(), 0f, false)
                     Native.setFaceLiveTable(face, 2, LiveFace.avatarLipSeal.keys.toTypedArray(), LiveFace.avatarLipSeal.values.toFloatArray(),
                         LiveFace.avatarLipSealMost, false)
                 }
@@ -193,6 +204,12 @@ class AvatarView(
         val followed = Native.faceLiveActivity(face)
         val yaw = (12 * sin(t * 0.4)).toFloat() * (1 - followed) + (-liveYaw).coerceIn(-40f, 40f) * followed
         val drawn = Native.drawFrame(renderer, weights, yaw, force)
+        if (t.toInt() != lateSecond) {          // once a second: how far behind its weights the picture is
+            lateSecond = t.toInt()
+            Native.lateness(renderer, late)
+            Log.i("AvatarProto", "DRAW a frame is taken up %.0f ms after it is asked for, sent after %.0f, finished by the GPU after %.0f, shown after %.0f (at most %d on their way)"
+                .format(late[0], late[1], late[2], late[3], framesAhead))
+        }
         onDrawn?.let {
             Native.anchors(renderer, anchors)
             it(weights, anchors)
@@ -200,7 +217,20 @@ class AvatarView(
         onFrame?.invoke(drawn, frameTimeNanos)
     }
 
+    /** Stops drawing, frees the renderer and ends the drawing thread; the view draws nothing after this. */
     fun shutdown() {
+        handler.post { release() }
         thread.quitSafely()
+    }
+
+    companion object {
+        /**
+         * How many frames may be on their way to the screen at once (Native.setFramesAhead; 0: no limit), for the
+         * views made from here on. A Galaxy A56 draws about 80 frames a second on a display that asks for 120;
+         * without a limit the frames queued up and each was shown 0.65 s after its weights were set (measured,
+         * 7 Dec 2026: lips behind the sound, the mirror behind the face). With one frame on its way: 29 ms, at
+         * the same rate. With two: 43 ms.
+         */
+        @Volatile var framesAhead = 1
     }
 }

@@ -54,6 +54,9 @@ class SpeakingScreen(
     private val videoFrames: Set<Int> = emptySet(),
     private var overlay: FaceOverlayView.Kind = FaceOverlayView.Kind.NONE,
     private var clay: Boolean = false,
+    private val mirrorPictures: String? = null,     // the mirror follows the stored pictures in <shared>/<this> and leaves the camera shut
+    private val cameraTest: String? = null,         // with mirrorPictures: the camera runs as well, unlooked at (LiveFace.runCamera)
+    private val quality: String = "",               // job lines for a lighter drawing ("msaa 1\nshadowtype pcf")
 ) : LinearLayout(context) {
     private val scenes = listOf("ev" to "Ev", "ofis" to "Ofis", "dis" to "Dış mekân")
     private var scene = "ev"
@@ -100,6 +103,12 @@ class SpeakingScreen(
     private var liveFace: LiveFace? = null
     private var tracking = false
     private var mirrorProblem: String? = null
+    // The camera takes graphics power from the drawing (on a Galaxy A56 the same avatar is drawn at under a third of
+    // the rate while the camera runs, whatever the camera is asked for). When the mirror's drawing stays under 28
+    // pictures a second it is drawn lighter (no MSAA, plain shadows) until the mirror is left.
+    private var lighter = false
+    private var slowSeconds = 0
+    private var paceSeen = 0
     private val modeRow = LinearLayout(context)
     private val voiceControls = LinearLayout(context).apply { orientation = VERTICAL }
     private val mirrorControls = LinearLayout(context).apply { orientation = VERTICAL }
@@ -223,6 +232,7 @@ class SpeakingScreen(
                 if (closed) return
                 refresh()
                 if (mirror) showMode()          // the resting face's measuring and a recording's length change by themselves
+                if (mirror) watchPace()
                 ticker.postDelayed(this, 100)
             }
         })
@@ -320,7 +330,7 @@ class SpeakingScreen(
         mirror = on
         if (on) {
             stopSpeech()
-            if (context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (mirrorPictures != null || context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 startMirror()
             } else {
                 mirrorProblem = "Canlı ayna için kamera izni gerekir"
@@ -337,22 +347,53 @@ class SpeakingScreen(
         mirrorProblem = null
         val face = LiveFace(context)
         liveFace = face
-        // The small picture of what the camera sees; it lies over the avatar's own drawing surface.
-        val preview = android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) }
-        selfView.removeAllViews()
-        selfView.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        selfView.visibility = View.VISIBLE
-        face.start(preview) { seen, problem ->
+        val follow = { seen: Boolean, problem: String? ->
             tracking = seen
             if (problem != null) mirrorProblem = problem
             showMode()
+        }
+        selfView.removeAllViews()
+        if (mirrorPictures != null) {
+            face.startFromPictures(File(shared, mirrorPictures), follow)
+            if (cameraTest != null) {
+                val preview = if (cameraTest == "pictures") null else android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) }
+                if (preview != null) {
+                    selfView.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    selfView.visibility = View.VISIBLE
+                }
+                face.runCamera(cameraTest, preview)
+            }
+        } else {
+            // The small picture of what the camera sees; it lies over the avatar's own drawing surface.
+            val preview = android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) }
+            selfView.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            selfView.visibility = View.VISIBLE
+            face.start(preview, follow)
         }
         avatarView?.live = { face.latest }
         avatarView?.onLiveWeights = { face.noteAvatar(it) }
         showMode()
     }
 
+    /** Once a second of mirror: is the avatar being drawn often enough with the camera on? (see `lighter`) */
+    private fun watchPace() {
+        val face = liveFace ?: return
+        if (lighter || exporting || face.paceStamp == paceSeen) return
+        paceSeen = face.paceStamp
+        slowSeconds = if (paceSeen > 2 && face.drawnPerSecond < 28f) slowSeconds + 1 else 0     // the first seconds are the camera starting
+        if (slowSeconds < 2) return
+        Log.i("AvatarProto", "LIVE the avatar is drawn %.0f times a second with the camera on: drawn lighter from here on".format(face.drawnPerSecond))
+        lighter = true
+        showAvatar()
+    }
+
     private fun stopMirror() {
+        slowSeconds = 0
+        paceSeen = 0
+        if (lighter) {
+            lighter = false
+            if (!closed) showAvatar()
+        }
         avatarView?.live = null
         avatarView?.onLiveWeights = null
         liveFace?.close()
@@ -418,7 +459,7 @@ class SpeakingScreen(
             it.shutdown()
         }
         val voice = playback
-        val view = AvatarView(context, avatar.absolutePath, res, scene, frames, shapeNames, quality = if (clay) "clay 1" else "",
+        val view = AvatarView(context, avatar.absolutePath, res, scene, frames, shapeNames, quality = listOf(quality, if (clay) "clay 1" else "", if (lighter) "msaa 1\nshadowtype pcf" else "").filter { it.isNotEmpty() }.joinToString("\n"),
             force = true, clock = { voice?.seconds() })
         avatarView = view
         if (overlay != FaceOverlayView.Kind.NONE) {

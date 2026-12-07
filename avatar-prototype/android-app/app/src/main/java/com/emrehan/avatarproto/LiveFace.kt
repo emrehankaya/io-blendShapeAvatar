@@ -2,6 +2,7 @@ package com.emrehan.avatarproto
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.Image
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -46,7 +47,7 @@ import kotlin.math.exp
  * happens on the same side of the avatar, like a reflection. The brows' heights follow the same
  * naming, since they come from the same landmarks.
  */
-class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHolder.Callback {
+class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean = false) : SurfaceHolder.Callback {
     /**
      * One measurement. yaw: degrees, positive when the face is turned towards the right of the picture as shown.
      * rest: the values of the resting face in the order of names (null until measured); restStamp goes up when it changes.
@@ -64,6 +65,23 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
         // are meant to mean the same, which has not been measured). Names in ARKit's spelling; the core reads both.
         /** How much further the tracker's meaning of a brow value moves the skin than the avatar's shape does. */
         val avatarGains = mapOf("browInnerUp" to 1.95f, "browOuterUp_L" to 1.46f, "browOuterUp_R" to 1.46f, "browDown_L" to 1.46f, "browDown_R" to 1.46f)
+        /**
+         * The lids, which are MediaPipe's own matter: it reports an eye that is shut as 0.5 to 0.8, never as 1 (two
+         * recordings on the Galaxy A56, 7 Dec 2026: 0.51 to 0.83 for a blink, 0.55 to 0.65 for a wink), so without a
+         * gain the avatar's eyes only half shut. The gain is such that LID_SHUT shuts the avatar's eye whatever the
+         * eye's resting value is: 2.4 for eyes that rest at 0.18, 4.4 for a person looking down at the phone, whose
+         * lids rest at 0.38 (a fixed 2.4 left that person's wink at 0.58). The core stops a lid at shut. Against how
+         * far the lids were apart in the recordings' own landmarks, the avatar's lids are then 0.06 to 0.12 off on
+         * average, and shut whenever the person's were. Empty until the resting face is known: the rest would count.
+         */
+        const val LID_SHUT = 0.52f
+        fun lidGains(names: Array<String>, rest: FloatArray?): Map<String, Float> {
+            if (rest == null) return emptyMap()
+            return listOf("eyeBlinkLeft", "eyeBlinkRight").associateWith { name ->
+                val resting = names.indexOf(name).let { if (it >= 0 && it < rest.size) rest[it] else 0f }.coerceIn(0f, 0.6f)   // the core takes a rest above 0.6 as 0.6
+                ((1 - resting) / maxOf(LID_SHUT - resting, 0.12f)).coerceAtMost(4.5f)
+            }
+        }
         /** mouthClose per unit of a value whose avatar shape parts the lips further than the tracker means. */
         val avatarLipSeal = mapOf("mouthFunnel" to 0.11f, "noseSneer_L" to 0.08f, "noseSneer_R" to 0.08f, "mouthRollUpper" to 0.17f, "jawForward" to 0.04f)
         /** The most mouthClose that may add up to: about 1.5 mm of lips. */
@@ -72,7 +90,9 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
 
     private val landmarker: FaceLandmarker? = runCatching {
         FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
+            // gpu: the models run on the graphics chip, which the avatar's drawing also needs (for trying; see MainActivity's --es track).
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task")
+                .setDelegate(if (gpu) com.google.mediapipe.tasks.core.Delegate.GPU else com.google.mediapipe.tasks.core.Delegate.CPU).build())
             // Following the face from one picture to the next is faster and steadier than finding it anew each time.
             .setRunningMode(if (video) RunningMode.VIDEO else RunningMode.IMAGE).setNumFaces(1).setOutputFaceBlendshapes(true)
             .setMinFaceDetectionConfidence(0.4f).setMinFacePresenceConfidence(0.4f).setMinTrackingConfidence(0.4f).build())
@@ -89,6 +109,13 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
     private var opened = false
     private var stamp = 0
     private var lastLog = 0L
+    private var measuredCount = 0
+    /** How many pictures of the avatar were drawn a second over the last second of following; paceStamp goes up with every such second. */
+    @Volatile var drawnPerSecond = 0f
+        private set
+    @Volatile var paceStamp = 0
+        private set
+    private val drawnCount = java.util.concurrent.atomic.AtomicInteger()
     private var tracking = false
     private var clock = 0L
 
@@ -97,7 +124,8 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
         private set
 
     val available get() = landmarker != null && camera.available
-    val previewSize get() = camera.previewSize
+    /** The size of the surface the small preview is shown on. */
+    val previewSize get() = camera.liveSize ?: camera.previewSize
 
     // ---- the resting face (everything below is touched on the worker thread only, unless marked)
 
@@ -239,24 +267,85 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
         this.onState = onState
         if (!available) return onState(false, "Bu telefonda canlı yüz izleme kullanılamıyor")
         preview = view
-        view.holder.setFixedSize(camera.previewSize.width, camera.previewSize.height)
+        view.holder.setFixedSize(previewSize.width, previewSize.height)
         view.holder.addCallback(this)
+    }
+
+    /**
+     * The mirror without the camera, for trying it from a computer: the pictures of a recording (the .jpg files in
+     * `folder`, of WIDTH x HEIGHT) stand in for the camera's, thirty a second, round and round. Nothing is shown of them.
+     */
+    fun startFromPictures(folder: File, onState: (Boolean, String?) -> Unit) {
+        this.onState = onState
+        worker.post {
+            val stored = (folder.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
+                .mapNotNull { android.graphics.BitmapFactory.decodeFile(it.path) }.filter { it.width == WIDTH && it.height == HEIGHT }
+            if (stored.isEmpty()) {
+                Log.i("AvatarProto", "LIVE error: no pictures of ${WIDTH}x$HEIGHT in ${folder.path}")
+                main.post { onState(false, "Kayıtlı görüntü bulunamadı") }
+                return@post
+            }
+            Log.i("AvatarProto", "LIVE camera: none, ${stored.size} stored pictures from ${folder.name} instead")
+            running = true
+            val canvas = android.graphics.Canvas(picture)
+            var next = 0
+            worker.post(object : Runnable {
+                override fun run() {
+                    if (!running) return
+                    val began = System.nanoTime()
+                    canvas.drawBitmap(stored[next++ % stored.size], 0f, 0f, null)
+                    measured(true, began)
+                    worker.postDelayed(this, maxOf(1L, 33L - (System.nanoTime() - began) / 1_000_000))
+                }
+            })
+        }
+    }
+
+    /**
+     * For finding out what the camera costs the avatar's drawing, with startFromPictures doing the measuring: the
+     * camera runs too, and its pictures are thrown away unlooked at. way: "both" (the preview on `view` and the
+     * pictures), "pictures" (no preview), "preview" (no pictures), "both15" (both, 15 a second).
+     */
+    fun runCamera(way: String, view: SurfaceView?) {
+        val size = camera.liveSize ?: return Unit.also { Log.i("AvatarProto", "CAMERATEST error: no small pictures on this camera") }
+        val drop: ((Image) -> Unit)? = if (way == "preview") null else { image -> image.close() }
+        val rate = if (way.endsWith("15")) 15 else 30
+        val open = { surface: android.view.Surface? ->
+            camera.openLive(surface, worker, drop, rate) { error -> Log.i("AvatarProto", "CAMERATEST $way: " + (error ?: "the camera is running")) }
+        }
+        if (view == null || way == "pictures") return open(null)
+        view.holder.setFixedSize(size.width, size.height)
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            var begun = false
+            override fun surfaceCreated(holder: SurfaceHolder) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (begun || width != size.width || height != size.height) return
+                begun = true
+                open(holder.surface)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {}
+        })
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (opened || width != camera.previewSize.width || height != camera.previewSize.height) return
+        if (opened || width != previewSize.width || height != previewSize.height) return
         opened = true
-        camera.open(holder.surface) { error ->
+        val direct = camera.liveSize != null
+        val ready: (String?) -> Unit = { error ->
             if (error != null) {
                 Log.i("AvatarProto", "LIVE error: $error")
                 onState?.invoke(false, "Kamera açılamadı")
             } else {
+                Log.i("AvatarProto", "LIVE camera: " + if (direct) "pictures of ${previewSize.width}x${previewSize.height} straight from the sensor (turned ${camera.sensorTurn})"
+                    else "pictures copied from the preview (${previewSize.width}x${previewSize.height})")
                 running = true
-                worker.post(step)
+                if (!direct) worker.post(step)
             }
         }
+        // The camera's own small pictures where it has them; otherwise the preview is copied from the screen (slow).
+        if (direct) camera.openLive(holder.surface, worker, { took(it) }, onReady = ready) else camera.open(holder.surface, ready)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -273,26 +362,104 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
             try {
                 PixelCopy.request(view, picture, { result ->
                     if (!running) return@request
-                    val measuredAt = System.nanoTime()
-                    val frame = if (result == PixelCopy.SUCCESS) measure(picture) else null
-                    latest = frame
-                    record(frame)
-                    val now = System.nanoTime()
-                    if (now - lastLog > 1_000_000_000L) {       // once a second, for checking from a computer
-                        lastLog = now
-                        Log.i("AvatarProto", frame?.let { describe(it) + ", %.0f ms".format((now - measuredAt) / 1e6) } ?: "LIVE no face")
-                    }
-                    if ((frame != null) != tracking) {
-                        tracking = frame != null
-                        val seen = tracking
-                        main.post { onState?.invoke(seen, null) }
-                    }
+                    measured(result == PixelCopy.SUCCESS, System.nanoTime())
                     again()
                 }, worker)
             } catch (e: Exception) {
                 again()
             }
         }
+    }
+
+    /** `picture` holds a new picture (ok) or could not be filled: measures it and passes the result on. began: when the work on it started. */
+    private fun measured(ok: Boolean, began: Long) {
+        val measuredAt = System.nanoTime()
+        val frame = if (ok) measure(picture) else null
+        latest = frame
+        record(frame)
+        val now = System.nanoTime()
+        measuredCount += 1
+        if (now - lastLog > 1_000_000_000L) {       // once a second, for checking from a computer
+            val seconds = (now - lastLog) / 1e9
+            val drawn = drawnCount.getAndSet(0) / seconds
+            val pace = if (lastLog != 0L) ", %.0f measurements and %.0f pictures of the avatar a second".format(measuredCount / seconds, drawn) else ""
+            if (lastLog != 0L) {
+                drawnPerSecond = drawn.toFloat()
+                paceStamp += 1
+            }
+            lastLog = now
+            measuredCount = 0
+            Log.i("AvatarProto", (frame?.let { describe(it) } ?: "LIVE no face") + ", %.0f ms to get the picture, %.0f ms to measure it".format((measuredAt - began) / 1e6, (now - measuredAt) / 1e6) + pace)
+        }
+        if ((frame != null) != tracking) {
+            tracking = frame != null
+            val seen = tracking
+            main.post { onState?.invoke(seen, null) }
+        }
+    }
+
+    // The sensor's picture as plain arrays, and the upright picture's pixels (reused; the worker thread only).
+    private var lumaBytes = ByteArray(0)
+    private var blueBytes = ByteArray(0)
+    private var redBytes = ByteArray(0)
+    private val pixels = IntArray(WIDTH * HEIGHT)
+
+    /**
+     * A picture straight from the sensor: turned upright and mirrored into `picture`, so that it is the picture the
+     * preview shows (and the one that used to be copied from the screen), then measured. Closes the image.
+     */
+    private fun took(image: Image) {
+        val began = System.nanoTime()
+        var ok = false
+        try {
+            if (running) ok = upright(image)
+        } catch (e: Exception) {
+            Log.i("AvatarProto", "LIVE error: the camera's picture could not be read: ${e.message}")
+        } finally {
+            image.close()
+        }
+        if (running) measured(ok, began)
+    }
+
+    /** Fills `picture` from a YUV image of HEIGHT x WIDTH (a sensor mounted a quarter turn from the screen); false if it is not that. */
+    private fun upright(image: Image): Boolean {
+        val w = image.width
+        val h = image.height
+        val turn = camera.sensorTurn
+        if (w != HEIGHT || h != WIDTH || (turn != 90 && turn != 270)) return false
+        fun bytes(plane: Image.Plane, into: ByteArray): ByteArray {
+            val buffer = plane.buffer
+            val out = if (into.size == buffer.remaining()) into else ByteArray(buffer.remaining())
+            buffer.get(out)
+            return out
+        }
+        val planes = image.planes
+        lumaBytes = bytes(planes[0], lumaBytes); blueBytes = bytes(planes[1], blueBytes); redBytes = bytes(planes[2], redBytes)
+        val luma = lumaBytes; val blue = blueBytes; val red = redBytes
+        val lumaRow = planes[0].rowStride
+        val chromaRow = planes[1].rowStride; val chromaStep = planes[1].pixelStride
+        val redRow = planes[2].rowStride; val redStep = planes[2].pixelStride
+        // Upright: the sensor's picture turned `turn` degrees clockwise. Mirrored: left and right swapped, as a
+        // front camera's preview is shown. Together, for the picture's point (x, y): turned 270, the sensor's
+        // (w - 1 - y, h - 1 - x); turned 90, the sensor's (y, x).
+        var at = 0
+        for (y in 0 until HEIGHT) {
+            val sx = if (turn == 270) w - 1 - y else y
+            val cx = sx shr 1
+            for (x in 0 until WIDTH) {
+                val sy = if (turn == 270) h - 1 - x else x
+                val cy = sy shr 1
+                val l = luma[sy * lumaRow + sx].toInt() and 0xff
+                val u = (blue[cy * chromaRow + cx * chromaStep].toInt() and 0xff) - 128
+                val v = (red[cy * redRow + cx * redStep].toInt() and 0xff) - 128
+                val r = (l + ((359 * v) shr 8)).coerceIn(0, 255)
+                val g = (l - ((88 * u + 183 * v) shr 8)).coerceIn(0, 255)
+                val b = (l + ((454 * u) shr 8)).coerceIn(0, 255)
+                pixels[at++] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        picture.setPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        return true
     }
 
     /**
@@ -368,8 +535,9 @@ class LiveFace(private val context: Context, video: Boolean = true) : SurfaceHol
         if (take == null) take = Take()
     }
 
-    /** The avatar's weights for the picture being drawn (from the thread that draws it), while recording. */
+    /** The avatar's weights for the picture being drawn (from the thread that draws it): counted, and kept while recording. */
     fun noteAvatar(weights: FloatArray) {
+        drawnCount.incrementAndGet()
         val t = take ?: return
         synchronized(t) {
             t.avatarWidth = weights.size

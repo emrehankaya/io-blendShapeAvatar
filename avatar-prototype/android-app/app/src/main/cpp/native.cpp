@@ -526,6 +526,24 @@ Java_com_emrehan_avatarproto_Native_drawFrame(JNIEnv* env, jclass, jlong handle,
     return screen->renderer->draw(force) ? JNI_TRUE : JNI_FALSE;
 }
 
+// At most this many frames on their way to the screen at once (avatar::Renderer::setFramesAhead; 0: no limit).
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setFramesAhead(JNIEnv*, jclass, jlong handle, jint frames) {
+    reinterpret_cast<Screen*>(handle)->renderer->setFramesAhead(frames);
+}
+
+// How late the picture is (avatar::Renderer::lateness): out receives, in milliseconds from the drawFrame that asked
+// for the latest frame known, when the renderer's thread took it up, had sent it, the GPU finished it and the
+// display showed it; negative where unknown.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_lateness(JNIEnv* env, jclass, jlong handle, jfloatArray out) {
+    double started, sent, finished, shown;
+    reinterpret_cast<Screen*>(handle)->renderer->lateness(started, sent, finished, shown);
+    auto ms = [](double s) { return s < 0 ? -1.0f : float(s * 1000); };
+    jfloat values[4] = {ms(started), ms(sent), ms(finished), ms(shown)};
+    if (env->GetArrayLength(out) >= 4) env->SetFloatArrayRegion(out, 0, 4, values);
+}
+
 // Where each blendshape acts in the picture as it is drawn now (avatar::Renderer::anchors): x, y as fractions of the
 // picture and 1 when the point faces the camera, per shape. Returns the number of shapes written.
 JNIEXPORT jint JNICALL
