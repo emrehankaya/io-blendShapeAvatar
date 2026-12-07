@@ -107,7 +107,9 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
             }
             photos[i] = v;
         }
-        if (avc_bake_texture(tpl, fit.points, photos.data(), count, nullptr, &texture, error, error_size) != 0) throw std::runtime_error(error);
+        avc_texture_options texture_options = avc_default_texture_options();
+        if (in.count("texture_reach")) texture_options.reach = in.at("texture_reach").f32()[0];
+        if (avc_bake_texture(tpl, fit.points, photos.data(), count, &texture_options, &texture, error, error_size) != 0) throw std::runtime_error(error);
 
         auto t1 = std::chrono::steady_clock::now();
         float iris[3];

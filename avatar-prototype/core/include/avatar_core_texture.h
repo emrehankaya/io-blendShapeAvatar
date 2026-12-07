@@ -31,6 +31,10 @@ typedef struct {
 typedef struct {
     int size;    // texture is size x size (2048)
     int delight; // divide out the photos' smooth lighting (1)
+    double reach; // how far from a face landmark, in metres, a texel may still be taken from the photos (0.024, fading out
+                  // over the last centimetre). Beyond it the skin is the person's median tone. A capture that also sees
+                  // the face from further to the sides and from below can use more (0.07: the outside of the jaw, under
+                  // the chin); its skin masks should then count the neck as skin too.
 } avc_texture_options;
 
 typedef struct {

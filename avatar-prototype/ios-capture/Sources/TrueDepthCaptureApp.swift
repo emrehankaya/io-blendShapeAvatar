@@ -96,6 +96,19 @@ struct TrueDepthCaptureApp: App {
             Self.printPipeline(session: CommandLine.arguments[i + 1])
             exit(0)
         }
+        // `... -- -removetest <name>` deletes a session put on the phone for a test. Only folders named
+        // capture_test...: a person's own captures are never deleted this way.
+        if let i = CommandLine.arguments.firstIndex(of: "-removetest"), i + 1 < CommandLine.arguments.count {
+            let name = CommandLine.arguments[i + 1]
+            if name.hasPrefix("capture_test"), !name.contains("/") {
+                let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+                try? FileManager.default.removeItem(at: folder)
+                print("REMOVETEST \(name): \(FileManager.default.fileExists(atPath: folder.path) ? "still there" : "gone")")
+            } else {
+                print("REMOVETEST \(name): not a test session, left alone")
+            }
+            exit(0)
+        }
     }
 
     var body: some Scene {
@@ -273,7 +286,9 @@ struct TrueDepthCaptureApp: App {
 
     private static func printPipeline(session: String) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(session)
-        for run in 1...2 {                       // the second run shows the time without first-use costs
+        // The second run shows the time without first-use costs. "-once" leaves it out: the system ends an app
+        // that takes longer than some twenty seconds to start, and two runs of a session of six photos do.
+        for run in 1...(CommandLine.arguments.contains("-once") ? 1 : 2) {
             let started = CFAbsoluteTimeGetCurrent()
             do {
                 // "-nodepth" ignores the depth maps: the path a phone without a depth sensor takes.
@@ -283,10 +298,10 @@ struct TrueDepthCaptureApp: App {
                 for stage in outcome.stages {
                     print(String(format: "PIPELINE run %d  %@: %.0f ms", run, stage.name, stage.seconds * 1000))
                 }
-                print(String(format: "PIPELINE run %d  total %.0f ms; %d shots, depth %@, normals %@, coefficient rms %.3f, texture coverage %.3f",
+                print(String(format: "PIPELINE run %d  total %.0f ms; %d shots, depth %@, normals %@, coefficient rms %.3f, texture coverage %.3f, texture reach %.0f mm",
                              run, (CFAbsoluteTimeGetCurrent() - started) * 1000, outcome.shots,
                              outcome.withDepth ? "yes" : "no", outcome.withNormals ? "yes" : "no", outcome.coefficientRMS,
-                             outcome.textureCoverage))
+                             outcome.textureCoverage, outcome.textureReach * 1000))
             } catch {
                 print("PIPELINE error: \(error.localizedDescription)")
                 return

@@ -103,7 +103,9 @@ Java_com_emrehan_avatarproto_Native_avatarFromFixture(JNIEnv* env, jclass, jstri
         }
         const float* points = in.at("points").f32();
         avc_texture tex = {};
-        if (avc_bake_texture(tpl, points, views.data(), count, nullptr, &tex, error, sizeof(error)) != 0) throw std::runtime_error(error);
+        avc_texture_options options = avc_default_texture_options();
+        if (in.count("texture_reach")) options.reach = in.at("texture_reach").f32()[0];
+        if (avc_bake_texture(tpl, points, views.data(), count, &options, &tex, error, sizeof(error)) != 0) throw std::runtime_error(error);
         float iris[3];
         avc_iris_color(views.data(), count, iris);
         std::string out = str(env, outDir);

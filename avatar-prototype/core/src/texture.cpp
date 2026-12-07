@@ -423,6 +423,7 @@ avc_texture_options avc_default_texture_options(void) {
     avc_texture_options o;
     o.size = 2048;
     o.delight = 1;
+    o.reach = 0.024;
     return o;
 }
 
@@ -440,7 +441,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         auto started = std::chrono::steady_clock::now();
         avc_texture_options opt = options ? *options : avc_default_texture_options();
         const int S = opt.size, N = tpl->N;
-        const double face_radius = 0.024, sharpness = 3.0, near = 0.05;
+        const double face_radius = opt.reach > 0 ? opt.reach : 0.024, sharpness = 3.0, near = 0.05;
         const size_t px = size_t(S) * S;
 
         // Vertex normals of the fitted head.

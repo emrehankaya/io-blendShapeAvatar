@@ -22,6 +22,8 @@ final class AvatarPipeline {
     struct Outcome {
         var stages: [StageTime] = []
         var shots = 0
+        var leftOut: [String] = []      // shots in which no face was found; the avatar is made from the others
+        var textureReach = 0.0          // metres from a face landmark up to which the texture is taken from the photos
         var withDepth = false
         var withNormals = false
         var textureCoverage = 0.0
@@ -66,6 +68,22 @@ final class AvatarPipeline {
         var hair: [Float] = []
         var hairWidth = 0
         var hairHeight = 0
+        // How surely each pixel is skin of the body (the neck); same size as `skin`. Counted as skin only when the
+        // texture is taken from further round the face than the face itself (wideReach).
+        var body: [Float] = []
+    }
+
+    /// How far from a face landmark the skin texture is taken from the photos. Three photos (front, and the head
+    /// turned a little to each side) show only the face itself well: 24 mm, the rest is the person's skin tone.
+    /// The capture of six (the head turned further, the chin raised) also shows the jaw from the side and from
+    /// below, the cheeks back to the ears and the top of the neck: 70 mm, and the neck's skin counts as skin.
+    /// (tools/eval_views.py measures both.) `-reach <millimetres>` at launch sets it by hand, for trying either
+    /// on a saved session.
+    static let faceReach = 0.024, wideReach = 0.07
+    static func textureReach(shots: Int) -> Double {
+        let asked = UserDefaults.standard.double(forKey: "reach")
+        if asked > 0 { return asked / 1000 }
+        return shots > 3 ? wideReach : faceReach
     }
 
     private static let normalSide = 512          // the normal model's input and output size
@@ -101,13 +119,15 @@ final class AvatarPipeline {
             }
         }
 
-        /// Roughly how long the step takes on an iPhone 13 (seconds), for the progress bar.
-        var expectedSeconds: Double {
+        /// Roughly how long the step takes on an iPhone 13 (seconds), for the progress bar: as measured with
+        /// three photos, and scaled for more (reading, finding the face and baking go by the photo).
+        func expectedSeconds(shots: Int = 3) -> Double {
+            let more = Double(max(shots, 2)) / 3
             switch self {
-            case .photos: return 0.9
-            case .face: return 0.6
-            case .shape: return 0.4
-            case .texture: return 2.3
+            case .photos: return 0.9 * more
+            case .face: return 0.6 * more
+            case .shape: return 0.4 * (0.5 + 0.5 * more)
+            case .texture: return 2.3 * more * (shots > 3 ? 1.6 : 1)      // the wide reach: 7 s for five photos
             case .avatar: return 0.1
             }
         }
@@ -152,14 +172,27 @@ final class AvatarPipeline {
         options.minFacePresenceConfidence = 0.3
         let landmarker = try FaceLandmarker(options: options)
         lap("Yüz modeli yükleme")
-        for i in shots.indices {
-            let result = try landmarker.detect(image: MPImage(uiImage: UIImage(cgImage: shots[i].image)))
+        // A shot in which the face is not found (turned too far, cut off by the frame) is left out rather than
+        // stopping everything: the others still make the avatar, as long as two are left.
+        var found: [Shot] = []
+        for var shot in shots {
+            let result = try landmarker.detect(image: MPImage(uiImage: UIImage(cgImage: shot.image)))
             guard let face = result.faceLandmarks.first, face.count == Int(AVC_LANDMARKS) else {
-                throw Failure.message("\(shots[i].name): yüz bulunamadı.")
+                outcome.leftOut.append(shot.name)
+                print("\(shot.name): no face found, left out")
+                continue
             }
-            shots[i].landmarks = face.flatMap { [$0.x * Float(shots[i].width), $0.y * Float(shots[i].height)] }
+            shot.landmarks = face.flatMap { [$0.x * Float(shot.width), $0.y * Float(shot.height)] }
+            found.append(shot)
+        }
+        guard found.count >= 2 else {
+            throw Failure.message("\(outcome.leftOut.joined(separator: ", ")): yüz bulunamadı.")
         }
         lap("Yüz noktaları (\(shots.count) çekim)")
+        shots = found
+        let reach = textureReach(shots: shots.count)
+        let wide = reach > faceReach + 0.001
+        outcome.textureReach = reach
 
         // 3. Facial skin in each photo: no hair, glasses, clothing or background.
         if let maskModel = Bundle.main.path(forResource: "selfie_multiclass", ofType: "tflite") {
@@ -179,6 +212,10 @@ final class AvatarPipeline {
                     shots[i].hair = Array(UnsafeBufferPointer(start: hair.float32Data, count: hair.width * hair.height))
                     shots[i].hairWidth = hair.width
                     shots[i].hairHeight = hair.height
+                    let body = masks[2]
+                    if wide, body.width == m.width, body.height == m.height {
+                        shots[i].body = Array(UnsafeBufferPointer(start: body.float32Data, count: body.width * body.height))
+                    }
                 }
             }
             lap("Cilt maskesi (\(shots.count) çekim)")
@@ -282,7 +319,11 @@ final class AvatarPipeline {
                 p.initialize(from: shot.rgba, count: shot.rgba.count)
                 return p
             }
-            let skinBuffers = shots.map { pinned($0.skin) }
+            // Further round the face than the face itself, the neck (the segmenter's "body skin") is skin too.
+            let skinBuffers = shots.map { shot -> UnsafeMutablePointer<Float>? in
+                guard shot.body.count == shot.skin.count, !shot.skin.isEmpty else { return pinned(shot.skin) }
+                return pinned(zip(shot.skin, shot.body).map { min($0 + $1, 1) })
+            }
             let hairBuffers = shots.map { pinned($0.hair) }
             defer {
                 pixelBuffers.forEach { $0.deallocate() }
@@ -313,6 +354,7 @@ final class AvatarPipeline {
                 textureViews.append(tv)
             }
             var textureOptions = avc_default_texture_options()
+            textureOptions.reach = reach
             var texture = avc_texture()
             guard avc_bake_texture(template, result.points, &textureViews, Int32(textureViews.count), &textureOptions, &texture,
                                    &error, error.count) == 0 else {

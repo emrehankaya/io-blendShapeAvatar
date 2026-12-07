@@ -201,7 +201,7 @@ kök `ContentView.swift`):
 | Ekran | Dosya | Ne gösterir |
 |---|---|---|
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
-| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır (ön, bir yan, öbür yan). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. "Elle çek" yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
+| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Altı görünüm alınır (7 Aralık'tan beri, deneme: ön, bir yan, aynı yana daha çok, öbür yan, o yana daha çok, çene kaldırılmış; önceki üç görünüm için aşağıda "Kaç fotoğraf?"). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir; aynı yöndeki ikinci, daha ileri görünüm (daha çok dönmüş baş, kaldırılmış çene) o bölümün çizgilerini bir kat daha uzatır. Halkanın altında altı kısa çubuk kaçıncı fotoğrafta olunduğunu gösterir. "Elle çek" her adımda yedek olarak duruyor; altı görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Beş adım (fotoğraflar, yüz, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
 | Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sağ üstte filtreler ("Yüzün nasıl sürüldüğünü gösteren filtreler"), sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
@@ -2403,6 +2403,84 @@ yerde çekildi; gözlüklü kimse yok. Android'le çekilmiş çok kişili veri y
 ölçüleri rig'in kendi şekilleriyle, kafanın üstünde yapıldı; ekranda gözle ayrıca bakılmadı.
 Saç izini sayıya dökme denemesi (dokuda çevresinden koyu tellerin oranı) kişileri ayırmadı, araca
 konmadı.
+
+### Kaç fotoğraf? Doku için daha çok görüntü ve daha geniş sınır (`tools/eval_views.py`, `tools/eval_reach.py`, 7 Aralık 2026)
+
+Soru: kullanıcıdan üç yerine daha çok fotoğraf istemek sonucu iyileştirir mi, özellikle sakalda?
+
+**Dokunun üç sınırı.** (1) Doku pişirme bir texeli fotoğraflardan yalnızca bir yüz noktasına 24 mm'den
+yakınsa alır (yaka, saç ve çene altı gölgesi dokuya girmesin diye). Yüz dokusunun texellerinin %48'i bu
+sınırın içinde, %21'i 24–50 mm, %15'i 50–70 mm, %16'sı daha uzakta: çene kemiğinin dışı, çene altı,
+yanağın kulağa doğru arkası ve boyun, kaç fotoğraf çekilirse çekilsin, kişinin ortanca cilt tonuyla
+doluyor. (2) Sekiz kişinin yan fotoğrafları 21–40° dönük (ortalama 28°); çekim kılavuzu yan fotoğrafı
+yaklaşık 27°'de kabul ediyordu. (3) Alttan hiç görüntü yok.
+
+**Aynı üç fotoğrafla yalnızca sınırı genişletmek yetmiyor** (`tools/eval_reach.py`, K1–K8; fotoğraftan
+alınan texel payı, ortalama):
+
+| Bölge | 24 mm | 70 mm | sınırsız |
+|---|---|---|---|
+| Bütün doku | 0,35 | 0,41 | 0,46 |
+| Çene altı ve çene dışı | 0 | 0,29 | 0,35 |
+| Yanağın arkası | 0 | 0,02 | 0,03 |
+| Uzak (boyun, kulak) | 0 | 0 | 0,28 |
+
+Gözle: bir kişide çene altında dolmamış bir şerit ve onun altında ikinci bir sakal şeridi çıkıyor;
+sınırsız ayarda bir kişide yaka boyna, kulaklık kulağa basılıyor. Eksik olan sınır değil, görüntü.
+
+**Stüdyo verisinde fotoğraf sayısı × sınır** (`tools/eval_views.py`, FaceScape çok kameralı veri, 20 kişi,
+kişi başına ~55 kalibre kamera). Fotoğraf takımları: 3n (ön, ±20°: bizim çekimlerimiz gibi), 3 (ön, ±35°),
+4 (+ önden 18° aşağıdan), 5 (+ ±60°), 6 (ikisi de), 8 (+ 45° yandan ve 20° aşağıdan iki görüntü), 13
+(+ ±70°, ±18°, 15° yukarıdan). Her takım benzetilmiş derinlikle oturtuldu; doku 1024 pikselde üç sınırla
+pişirildi (geniş sınırlarda maske yüz cildi + beden cildi, saç dışarıda); sonuç, hiçbir takımda olmayan altı
+kamerada (yandan, aşağıdan, yukarıdan) fotoğrafla karşılaştırıldı.
+
+| Takım | Şekil, mm | Doku payı 24 / 70 / sınırsız | Çene altı payı (70) | Yanak arkası payı (70) | Fotoğrafa fark, bütün 24 / 70 / sınırsız | Fark, çene altı 24 / 70 |
+|---|---|---|---|---|---|---|
+| 3n | 0,350 | 0,32 / 0,38 / 0,45 | 0,29 | 0,01 | 14,5 / 14,1 / 13,8 | 30,3 / 27,4 |
+| 3 | 0,359 | 0,36 / 0,46 / 0,54 | 0,43 | 0,15 | 14,1 / 13,2 / 12,9 | 30,7 / 24,7 |
+| 4 | 0,318 | 0,36 / 0,46 / 0,55 | 0,43 | 0,15 | 14,0 / 13,2 / 12,8 | 31,2 / 25,0 |
+| 5 | 0,390 | 0,37 / 0,50 / 0,61 | 0,57 | 0,23 | 14,0 / 12,9 / 12,5 | 30,7 / 23,5 |
+| 6 | 0,347 | 0,37 / 0,51 / 0,62 | 0,56 | 0,22 | 14,0 / 12,9 / 12,4 | 31,3 / 23,8 |
+| 8 | 0,386 | 0,39 / 0,55 / 0,67 | 0,69 | 0,21 | 14,0 / 12,6 / 12,1 | 31,3 / 23,1 |
+| 13 | 0,372 | 0,39 / 0,58 / 0,72 | 0,72 | 0,28 | 13,9 / 12,4 / 12,1 | 30,8 / 22,1 |
+
+(Fark: ayrı tutulan kameralarda avatarla fotoğraf arasındaki ortalama renk farkı, 255 üzerinden; küçük olan
+iyi.) Okuma:
+
+- **Şekil fotoğraf sayısıyla değişmiyor** (0,32–0,39 mm, sıralama yok): derinlik varken üç fotoğraf şekle
+  yetiyor. Önden aşağıdan görüntü biraz iyileştiriyor, 60° yanlar biraz bozuyor; ikisi de 0,04 mm.
+- **Sınır 24 mm'de kaldıkça fotoğraf sayısı dokuya bir şey katmıyor** (fark 14,5 → 13,9; çene altı hep 0).
+- **Sınır genişleyince fotoğraflar işe yarıyor:** çene altının fotoğraftan gelen payı 3n'de 0,29, 35°
+  yanlarla 0,43, 60° yanlarla 0,57, yandan-aşağıdan görüntülerle 0,69; o bölgedeki fark 30'dan 23'e iniyor.
+  En büyük tek kazanç fotoğraf sayısı değil, **yanların daha dik olması** (3n → 3, aynı üç fotoğraf).
+- Yalnızca önden 18° aşağıdan bir görüntü (4) neredeyse hiçbir şey katmıyor; düzenekte −21°'den alçak
+  kamera yok, yani iyice kaldırılmış bir çene burada sınanamadı.
+- Sınırsız ayar sayıda biraz daha iyi, gözle daha kötü: boyna yaka ve kolye, kulağa çift görüntü basılıyor.
+  70 mm seçildi.
+- İnce ayrıntının tekrarı (korelasyon) çene altında 0,04 → 0,12–0,21; yüzün kendisinde değişmiyor (0,56–0,58).
+
+**Uygulamaya konan deneme (yalnızca iPhone, `ios-capture/`).** Çekim altı fotoğrafa çıkarıldı
+(`CaptureStep`: ön; bir yana ~27°; aynı yana, ilkinden en az 10° daha çok ve dedektör okumasıyla en az
+38; öbür yana aynı ikisi; öne dönük, çene dedektör okumasıyla 12–40 kaldırılmış; dosyalar `01_on`,
+`02_sol`, `03_sol2`, `04_sag`, `05_sag2`, `06_alt`). Üçten çok fotoğraflı çekimde doku 70 mm'ye kadar
+alınır ve boyun cildi de cilt sayılır (`AvatarPipeline.textureReach`; ortak çekirdekte
+`avc_texture_options.reach`, paketlerde `texture_reach`); üç fotoğraflı eski çekimler eskisi gibi işlenir.
+Yüzün bulunamadığı bir fotoğraf artık bütün işi durdurmaz, dışarıda bırakılır (en az iki fotoğraf
+kalmalı). `-process <oturum> -reach <mm>` sınırı elle verir, `-once` tek çalıştırır.
+
+Doğrulananlar (hepsi kamera açılmadan): C++ doku 70 mm sınırla Python'unkiyle aynı (ortalama fark 0,00,
+8'den çok ayrılan texel %0,00). iPhone 13'te kayıtlı üç fotoğraflı bir çekim varsayılan ayarla eskisi gibi
+(24 mm, doku 2,4 sn, toplam 4,5 sn); aynı çekim 70 mm ile: doku 5,2 sn, toplam 7,5 sn, pay 0,365 → 0,426.
+Aynı fotoğraflar çoğaltılarak yapılmış altı fotoğraflı bir deneme oturumu (biri yüzsüz, dışarıda
+bırakıldı): doku 7,2 sn, çekimden avatara 11,4 sn. 21 otomatik sınamanın 21'i geçti (telefonla).
+
+**Henüz bilinmeyenler.** Yeni kılavuz sınırları (ikinci yan fotoğraf, çene kaldırma) gerçek bir çekimle
+ayarlanmadı; altı fotoğraflı gerçek bir çekim yok, yani sakalın ve çene altının gerçekten iyileşip
+iyileşmediği görülmedi. Kullanıcı kendi çekimini yapıp oturum klasörünü paylaşacak; aynı oturum üç
+fotoğraf/24 mm ve altı fotoğraf/70 mm ile karşılaştırılacak, iyiyse kalacak. Android uygulaması
+değiştirilmedi (üç fotoğraf, 24 mm). FaceScape görüntüleri yayımlanamaz: sayfalar `out/views_study/`
+altında kalır.
 
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 

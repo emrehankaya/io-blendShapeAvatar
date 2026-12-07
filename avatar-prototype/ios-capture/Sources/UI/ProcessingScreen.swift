@@ -17,6 +17,7 @@ final class ProcessingModel: ObservableObject {
     @Published private(set) var stepBegan = Date()
     @Published private(set) var totalSeconds = 0.0
     private var running = false
+    private var shotCount = 3                   // photos in the session: the usual timings go by it
 
     func run(session: URL) {
         guard !running else { return }
@@ -26,6 +27,8 @@ final class ProcessingModel: ObservableObject {
         durations = [:]
         began = Date()
         stepBegan = began
+        shotCount = ((try? FileManager.default.contentsOfDirectory(at: session, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension.lowercased() == "jpg" }.count
         Task.detached(priority: .userInitiated) { [weak self] in
             let result: Result<AvatarPipeline.Outcome, Error>
             do {
@@ -79,18 +82,18 @@ final class ProcessingModel: ObservableObject {
     func fraction(at now: Date) -> Double {
         if case .done = phase { return 1 }
         let steps = AvatarPipeline.Step.allCases
-        let total = steps.reduce(0) { $0 + $1.expectedSeconds }
+        let total = steps.reduce(0) { $0 + $1.expectedSeconds(shots: shotCount) }
         var have = 0.0
-        for step in steps where step.rawValue < current.rawValue { have += step.expectedSeconds }
-        have += min(now.timeIntervalSince(stepBegan), current.expectedSeconds * 0.95)
+        for step in steps where step.rawValue < current.rawValue { have += step.expectedSeconds(shots: shotCount) }
+        have += min(now.timeIntervalSince(stepBegan), current.expectedSeconds(shots: shotCount) * 0.95)
         return min(have / total, 0.99)
     }
 
     /// Seconds still to go, as far as the usual timings tell; nil when the run is past them.
     func remaining(at now: Date) -> Double? {
         let steps = AvatarPipeline.Step.allCases
-        var left = max(current.expectedSeconds - now.timeIntervalSince(stepBegan), 0)
-        for step in steps where step.rawValue > current.rawValue { left += step.expectedSeconds }
+        var left = max(current.expectedSeconds(shots: shotCount) - now.timeIntervalSince(stepBegan), 0)
+        for step in steps where step.rawValue > current.rawValue { left += step.expectedSeconds(shots: shotCount) }
         return left > 0.5 ? left : nil
     }
 }

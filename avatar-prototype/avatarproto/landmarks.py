@@ -55,6 +55,13 @@ def skin_mask(image: np.ndarray) -> np.ndarray:
 def face_masks(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Two (H,W) float32 maps in [0,1]: the probability that a pixel is facial skin, and that it is hair of the
     head (the model's hair class does not mark a beard or the brows)."""
+    skin, hair = class_masks(image, (3, 1))
+    return skin, hair
+
+
+def class_masks(image: np.ndarray, kinds: tuple[int, ...]) -> list[np.ndarray]:
+    """(H,W) float32 maps in [0,1], one per class asked for: 0 background, 1 hair, 2 body skin (the neck, among
+    others), 3 face skin, 4 clothes, 5 others."""
     global _segmenter
     if _segmenter is None:
         _segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
@@ -62,12 +69,11 @@ def face_masks(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             output_confidence_masks=True, output_category_mask=False,
         ))
     res = _segmenter.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
-    # Classes: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 others.
     import cv2
     maps = []
-    for kind in (3, 1):
+    for kind in kinds:
         m = np.squeeze(np.asarray(res.confidence_masks[kind].numpy_view(), dtype=np.float32)).copy()
         if m.shape != image.shape[:2]:
             m = cv2.resize(m, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_LINEAR)
         maps.append(m)
-    return maps[0], maps[1]
+    return maps
