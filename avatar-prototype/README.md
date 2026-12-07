@@ -1818,7 +1818,8 @@ kayıt yapılmadı): 152 sn boyunca ortalama 59,8 kare/sn çizim, en düşük sa
 saniye), ekran kartı kareyi istekten ortanca 17 ms sonra bitiriyor (en çok 21 ms). İzleyicinin
 değerleri bu sürede çene 0,86'ya, göz kırpma 0,96'ya, gülümseme 0,93'e çıktı, baş −20°…50° döndü;
 yani ARKit ile işlemcideki şekil toplama birlikte çalışırken hız düşmüyor. Avatarın yüzü doğru
-izleyip izlemediği bu denemede ölçülmedi (kayıt yok); kullanıcının gözle değerlendirmesi beklendi.
+izleyip izlemediği bu denemede ölçülmedi (kayıt yok); kullanıcı deneme sırasında telefona baktı ve
+sonucu uygun buldu ("bence okeydir").
 
 **MediaPipe'ın vermedikleri.** İki kayıtta `cheekPuff` hiç yükselmedi (en çok 0,002); dudak büzme
 (`mouthPucker`, `mouthFunnel`) ve ağzın yana kayması ARKit'e göre zayıf geliyor. Düzeltilmedi.
