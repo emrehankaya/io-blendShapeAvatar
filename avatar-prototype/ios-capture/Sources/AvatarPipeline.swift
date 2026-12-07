@@ -75,11 +75,11 @@ final class AvatarPipeline {
 
     /// How far from a face landmark the skin texture is taken from the photos. Three photos (front, and the head
     /// turned a little to each side) show only the face itself well: 24 mm, the rest is the person's skin tone.
-    /// The capture of six (the head turned further, the chin raised) also shows the jaw from the side and from
-    /// below, the cheeks back to the ears and the top of the neck: 70 mm, and the neck's skin counts as skin.
-    /// (tools/eval_views.py measures both.) `-reach <millimetres>` at launch sets it by hand, for trying either
-    /// on a saved session.
-    static let faceReach = 0.024, wideReach = 0.07
+    /// The capture of five (the head also turned further to each side) shows the jaw and the cheeks back to the
+    /// ears: 50 mm, the skin under the jaw counts as skin, and nothing is taken from lower than 5 mm under the
+    /// chin. (70 mm, tried first, brought a strip of the neck under an empty band, and the ears, smeared: README,
+    /// "Kaç fotoğraf?".) `-reach <millimetres>` at launch sets it by hand, for trying either on a saved session.
+    static let faceReach = 0.024, wideReach = 0.05, belowChin = 0.005
     static func textureReach(shots: Int) -> Double {
         let asked = UserDefaults.standard.double(forKey: "reach")
         if asked > 0 { return asked / 1000 }
@@ -127,7 +127,7 @@ final class AvatarPipeline {
             case .photos: return 0.9 * more
             case .face: return 0.6 * more
             case .shape: return 0.4 * (0.5 + 0.5 * more)
-            case .texture: return 2.3 * more * (shots > 3 ? 1.6 : 1)      // the wide reach: 7 s for five photos
+            case .texture: return 2.3 * more * (shots > 3 ? 1.3 : 1)      // the wider reach
             case .avatar: return 0.1
             }
         }
@@ -355,6 +355,7 @@ final class AvatarPipeline {
             }
             var textureOptions = avc_default_texture_options()
             textureOptions.reach = reach
+            if wide { textureOptions.below_chin = belowChin }
             var texture = avc_texture()
             guard avc_bake_texture(template, result.points, &textureViews, Int32(textureViews.count), &textureOptions, &texture,
                                    &error, error.count) == 0 else {

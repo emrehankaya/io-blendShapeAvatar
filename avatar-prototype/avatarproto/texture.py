@@ -137,7 +137,7 @@ def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
 def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int = 2048,
                  skin_masks: list[np.ndarray] | None = None, hair_masks: list[np.ndarray] | None = None, sharpness: float = 3.0,
                  face_points: np.ndarray | None = None, face_radius: float = 0.024, delight: bool = True,
-                 near: float = 0.05, far: float = 5.0):
+                 near: float = 0.05, far: float = 5.0, face_floor: float | None = None):
     """Returns (texture uint8 (S,S,3), per-texel coverage (S,S) in [0,1], share of skin texels taken from photos)."""
     uvr = render(template_items(tpl, points, only=(tpl.skin,)), None, size=(size, size), uv_space=True)
     texel = uvr.mask
@@ -151,6 +151,11 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
     if face_points is not None:
         dist = cKDTree(face_points).query(pos)[0]
         region = np.clip((face_radius - dist) / 0.01, 0.0, 1.0)
+        # With a wider radius the region would run down the front of the neck. What lies straight under the chin
+        # no photo sees, so the neck would come as a strip of its own below an empty band, with the collar on it:
+        # nothing below `face_floor` (a height in the head's own axes, up is +Z; a little under the chin) is taken.
+        if face_floor is not None:
+            region = region * np.clip((pos[:, 2] - face_floor) / 0.01, 0.0, 1.0)
 
     colors, weights, frontal = [], [], []
     hidden = np.zeros(len(pos))         # per texel: the weight the photos would have had there but for the hair

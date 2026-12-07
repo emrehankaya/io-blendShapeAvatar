@@ -24,8 +24,8 @@ struct CameraPreview: UIViewRepresentable {
 /// The ring of short lines round the camera picture, in the manner of the phone's own face
 /// enrolment: the lines of a part of the ring grow and turn green as a view of the face is taken.
 /// A part stands for the way the nose points: left and right for the head turned to that side of
-/// the screen, top for the raised head; the front view fills top and bottom. A second, further view
-/// in the same direction (the head turned more, the chin raised) makes that part's lines longer still.
+/// the screen; the front view fills top and bottom. A second, further view in the same direction
+/// (the head turned more) makes that part's lines longer still.
 struct ScanRing: View, Animatable {
     enum Part: CaseIterable { case top, bottom, left, right }
 
@@ -82,8 +82,8 @@ struct ScanRing: View, Animatable {
 }
 
 /// Guided capture in the manner of the phone's face enrolment: the camera picture in a circle, a
-/// ring of lines round it. Six views are taken (CaptureStep): front first, the head turned to one
-/// side and then further to that side, the same on the other side, and last the chin raised. As
+/// ring of lines round it. Five views are taken (CaptureStep): front first, the head turned to one
+/// side and then further to that side, and the same on the other side. As
 /// the head nears a view that is still missing, that part of the ring wakes up; once the pose is
 /// right and held still, the part fills with green from its middle outwards, and when it is full
 /// the photo is taken by itself. "Elle çek" takes it by hand at any time (the only way where the
@@ -100,7 +100,6 @@ struct CaptureScreen: View {
     @State private var previous: FaceReading?
     @State private var firstSide: Double?       // sign of the yaw at the first side shot (+ = the person's left)
     @State private var frontYaw = 0.0           // what the detector read as the turn at the front shot; turns count from there
-    @State private var frontPitch = 0.0         // ...and as the pitch; the raising of the chin counts from there
     @State private var nearTurn: Double?        // how far it read the head as turned at the nearer shot of the present side
     @State private var lastRight: Date?         // when the pose was last right and still
     @State private var restUntil = Date.distantPast
@@ -115,11 +114,11 @@ struct CaptureScreen: View {
 
     private var taken: Int { camera.shots.count }
     private var done: Bool { taken >= Self.viewCount }
-    private var step: CaptureStep { CaptureStep(rawValue: min(taken, Self.viewCount - 1)) ?? .raised }
+    private var step: CaptureStep { CaptureStep(rawValue: min(taken, Self.viewCount - 1)) ?? .otherSideFar }
     private var reading: FaceReading? { camera.guide.reading }
     private var advice: GuideAdvice {
         FaceGuide.advice(step: step, reading: reading, available: camera.guide.available, firstSide: firstSide,
-                         frontYaw: frontYaw, frontPitch: frontPitch, nearTurn: nearTurn, holding: holdBegan != nil)
+                         frontYaw: frontYaw, nearTurn: nearTurn, holding: holdBegan != nil)
     }
 
     /// The side of the ring a yaw points to. The preview is a mirror, so the person's left (positive
@@ -136,7 +135,6 @@ struct CaptureScreen: View {
         if taken >= 3 { levels[firstPart] = 2 }
         if taken >= 4 { levels[secondPart] = 1 }
         if taken >= 5 { levels[secondPart] = 2 }
-        if taken >= 6 { levels[.top] = 2 }
         return levels
     }
 
@@ -149,7 +147,6 @@ struct CaptureScreen: View {
         case .sideFar: return [firstPart: 2]
         case .otherSide: return [secondPart: 1]
         case .otherSideFar: return [secondPart: 2]
-        case .raised: return [.top: 2]
         }
     }
 
@@ -157,8 +154,8 @@ struct CaptureScreen: View {
     private var leaning: [ScanRing.Part: Double] {
         guard !done else { return [:] }
         let yaw = reading.map { $0.yaw - frontYaw }
-        func toward(_ sign: Double) -> Double { yaw.map { min(max($0 * sign / 20, 0), 1) } ?? 0 }
-        func beyond(_ sign: Double) -> Double { yaw.map { min(max(($0 * sign - 20) / 18, 0), 1) } ?? 0 }
+        func toward(_ sign: Double) -> Double { yaw.map { min(max($0 * sign / 25, 0), 1) } ?? 0 }
+        func beyond(_ sign: Double) -> Double { yaw.map { min(max(($0 * sign - 25) / 20, 0), 1) } ?? 0 }
         let first = firstSide ?? 1
         switch step {
         case .front:
@@ -168,7 +165,6 @@ struct CaptureScreen: View {
         case .sideFar: return [firstPart: beyond(first)]
         case .otherSide: return [secondPart: toward(-first)]
         case .otherSideFar: return [secondPart: beyond(-first)]
-        case .raised: return [.top: reading.map { min(max((frontPitch - $0.pitch) / 12, 0), 1) } ?? 0]
         }
     }
 
@@ -178,9 +174,8 @@ struct CaptureScreen: View {
         switch step {
         case .front: return "Kameraya düz bakın"
         case .side: return "Başınızı yavaşça yana çevirin"
-        case .sideFar, .otherSideFar: return "Aynı yöne biraz daha çevirin"
+        case .sideFar, .otherSideFar: return "Aynı yöne, kulağınız görünene dek çevirin"
         case .otherSide: return "Şimdi öbür yana çevirin"
-        case .raised: return "Öne dönüp çenenizi kaldırın"
         }
     }
 
@@ -223,12 +218,8 @@ struct CaptureScreen: View {
     private func shoot() {
         guard !done, camera.ready, !camera.isCapturing else { return }
         let view = step
-        // The front shot settles what the detector calls straight ahead (a few degrees at most are believed)
-        // and level.
-        if view == .front {
-            frontYaw = min(max(reading?.yaw ?? 0, -8), 8)
-            frontPitch = min(max(reading?.pitch ?? 0, -10), 22)
-        }
+        // The front shot settles what counts as straight ahead (a few degrees at most are believed).
+        if view == .front { frontYaw = min(max(reading?.yaw ?? 0, -8), 8) }
         // The first side shot settles which side that was; the later ones are then that side again, and the other.
         if view == .side, firstSide == nil, let yaw = reading?.yaw, abs(yaw - frontYaw) > 8 { firstSide = yaw > frontYaw ? 1 : -1 }
         if view == .side || view == .otherSide { nearTurn = reading.map { abs($0.yaw - frontYaw) } }
@@ -240,12 +231,11 @@ struct CaptureScreen: View {
         case .sideFar: label = first + "2"
         case .otherSide: label = second
         case .otherSideFar: label = second + "2"
-        case .raised: label = "alt"
         }
         holdBegan = nil
         lastRight = nil
         restUntil = Date().addingTimeInterval(1.2)      // time to see the part fill and start turning
-        camera.capture(label: label)                    // file names: 01_on, 02_sol, 03_sol2, 04_sag, 05_sag2, 06_alt
+        camera.capture(label: label)                    // file names: 01_on, 02_sol, 03_sol2, 04_sag, 05_sag2
     }
 
     var body: some View {
@@ -336,7 +326,7 @@ struct CaptureScreen: View {
         }
         .animation(.easeInOut(duration: 0.25), value: taken)
         .accessibilityElement()
-        .accessibilityLabel(done ? "Altı fotoğrafın hepsi çekildi" : "Fotoğraf \(taken + 1) / \(Self.viewCount)")
+        .accessibilityLabel(done ? "Beş fotoğrafın hepsi çekildi" : "Fotoğraf \(taken + 1) / \(Self.viewCount)")
     }
 
     /// The camera picture in a circle with the ring of lines round it.
@@ -404,7 +394,6 @@ struct CaptureScreen: View {
                         camera.newSession()
                         firstSide = nil
                         frontYaw = 0
-                        frontPitch = 0
                         nearTurn = nil
                     }
                     .buttonStyle(SecondaryButtonStyle())

@@ -424,6 +424,7 @@ avc_texture_options avc_default_texture_options(void) {
     o.size = 2048;
     o.delight = 1;
     o.reach = 0.024;
+    o.below_chin = -1.0;
     return o;
 }
 
@@ -532,6 +533,8 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                         }
                     }
             region[i] = float(std::min(std::max((face_radius - std::sqrt(best)) / 0.01, 0.0), 1.0));
+            if (opt.below_chin >= 0)        // nothing from lower than a little under the chin (landmark 152; up is +Z)
+                region[i] *= float(std::min(std::max((p[2] - (lm[3 * 152 + 2] - opt.below_chin)) / 0.01, 0.0), 1.0));
             if (region[i] > 0) active.push_back(int(i));
         }
         const size_t A = active.size();

@@ -12,6 +12,7 @@
 //   v{i}_normals, v{i}_normal_mask, v{i}_normal_rect   optional: surface normals (see avatar_core.h)
 //   v{i}_depth, v{i}_depth_K                           optional: measured depth
 //   texture_reach           float32 [1]      optional: avc_texture_options.reach, metres (0.024 when absent)
+//   texture_below_chin      float32 [1]      optional: avc_texture_options.below_chin, metres (no limit when absent)
 // The same file can be copied to the Mac and run there (core/tools/capture_cli) to check a phone's result.
 #pragma once
 

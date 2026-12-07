@@ -46,6 +46,7 @@ def main():
     ap.add_argument("--reach", nargs="*", default=list(REACH))
     ap.add_argument("--out", default="out/people8/reach")
     ap.add_argument("--size", type=int, default=2048)
+    ap.add_argument("--chin-drop", type=float, help="with a limit beyond 24 mm, take nothing lower than this many mm under the chin")
     args = ap.parse_args()
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -72,7 +73,8 @@ def main():
                 tpl, fit.points, clean, size=args.size,
                 skin_masks=[np.clip(face + body, 0, 1) if wide else face for face, body, _ in masks],
                 hair_masks=[hair for _, _, hair in masks],
-                face_points=None if REACH[reach] is None else lm, face_radius=REACH[reach] or 0.024)
+                face_points=None if REACH[reach] is None else lm, face_radius=REACH[reach] or 0.024,
+                face_floor=binding.positions(tpl, fit.points)[152, 2] - args.chin_drop / 1000 if wide and args.chin_drop is not None else None)
             row[reach] = {"coverage": coverage, "bake_seconds": time.time() - t0,
                           "zone_cover": {z: float((cover[texel_zone == k] > 0.5).mean()) for k, z in enumerate(ZONES)}}
             tone = np.median(texture[cover > 0.8], axis=0) if (cover > 0.8).sum() > 1000 else np.array([200.0, 160, 135])

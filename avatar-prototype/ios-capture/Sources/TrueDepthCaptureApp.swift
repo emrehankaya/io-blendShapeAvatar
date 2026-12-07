@@ -96,6 +96,23 @@ struct TrueDepthCaptureApp: App {
             Self.printPipeline(session: CommandLine.arguments[i + 1])
             exit(0)
         }
+        // `... -- -guidecheck <session folder name>` reads the head's turn from a session's saved photos with the
+        // capture guide's own code (TurnMeter), without the camera, for comparing with the Mac.
+        if let i = CommandLine.arguments.firstIndex(of: "-guidecheck"), i + 1 < CommandLine.arguments.count {
+            let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(CommandLine.arguments[i + 1])
+            let photos = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension.lowercased() == "jpg" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for photo in photos {
+                // The stored pixels, as the video frames come: no turning by the photo's orientation tag.
+                guard let picture = CIImage(contentsOf: photo, options: [.applyOrientationProperty: false]) else { continue }
+                let meter = TurnMeter()         // a new one for every photo: these are not frames of one film
+                let began = CFAbsoluteTimeGetCurrent()
+                let turn = meter.turn(picture)
+                print(String(format: "GUIDECHECK %@ turn %@ (%.0f ms)", photo.lastPathComponent,
+                             turn.map { String(format: "%+.1f", $0) } ?? "no face", (CFAbsoluteTimeGetCurrent() - began) * 1000))
+            }
+            exit(0)
+        }
         // `... -- -removetest <name>` deletes a session put on the phone for a test. Only folders named
         // capture_test...: a person's own captures are never deleted this way.
         if let i = CommandLine.arguments.firstIndex(of: "-removetest"), i + 1 < CommandLine.arguments.count {

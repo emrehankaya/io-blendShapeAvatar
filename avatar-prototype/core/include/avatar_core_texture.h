@@ -33,8 +33,13 @@ typedef struct {
     int delight; // divide out the photos' smooth lighting (1)
     double reach; // how far from a face landmark, in metres, a texel may still be taken from the photos (0.024, fading out
                   // over the last centimetre). Beyond it the skin is the person's median tone. A capture that also sees
-                  // the face from further to the sides and from below can use more (0.07: the outside of the jaw, under
-                  // the chin); its skin masks should then count the neck as skin too.
+                  // the face from further to the sides can use more (0.05, with below_chin: the outside of the jaw back
+                  // to the ear; from about 0.065 on the ears come too, smeared); its skin masks should then count the
+                  // neck as skin too.
+    double below_chin; // with a reach beyond the face itself: how far under the chin (the lowest point of the face outline,
+                       // metres along the head's up axis) the photos are still used, fading out over the centimetre above
+                       // that. What lies straight under the chin no photo sees, so the front of the neck would come as
+                       // a strip of its own under an empty band, with the collar on it. Negative: no such limit (the default).
 } avc_texture_options;
 
 typedef struct {

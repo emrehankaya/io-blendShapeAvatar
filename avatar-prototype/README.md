@@ -201,7 +201,7 @@ kök `ContentView.swift`):
 | Ekran | Dosya | Ne gösterir |
 |---|---|---|
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
-| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Altı görünüm alınır (7 Aralık'tan beri, deneme: ön, bir yan, aynı yana daha çok, öbür yan, o yana daha çok, çene kaldırılmış; önceki üç görünüm için aşağıda "Kaç fotoğraf?"). Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir; aynı yöndeki ikinci, daha ileri görünüm (daha çok dönmüş baş, kaldırılmış çene) o bölümün çizgilerini bir kat daha uzatır. Halkanın altında altı kısa çubuk kaçıncı fotoğrafta olunduğunu gösterir. "Elle çek" her adımda yedek olarak duruyor; altı görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
+| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Beş görünüm alınır (7 Aralık'tan beri, deneme: ön, bir yan, aynı yana daha çok, öbür yan, o yana daha çok; önceki üç görünüm ve bırakılan altıncı için aşağıda "Kaç fotoğraf?"). Başın dönüşü MediaPipe yüz noktalarından ölçülür (`TurnMeter`), yüzün yeri ve eğimi Apple'ın yüz dedektöründen. Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir; aynı yöndeki ikinci, daha ileri görünüm (daha çok dönmüş baş) o bölümün çizgilerini bir kat daha uzatır. Halkanın altında beş kısa çubuk kaçıncı fotoğrafta olunduğunu gösterir. "Elle çek" her adımda yedek olarak duruyor; beş görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Beş adım (fotoğraflar, yüz, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
 | Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sağ üstte filtreler ("Yüzün nasıl sürüldüğünü gösteren filtreler"), sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
@@ -2485,23 +2485,52 @@ nedenleri görüldü:
   45 mm'de çene altında soluk bir leke var, 35 mm'de yok.
 - **Kulaklar:** 70 mm kulağa da ulaşıyor; kulağın şekli oturtulmadığı için bulanık bir görüntü ve
   kulaklık basılıyor.
-- **"Daha çok çevirin" fotoğrafları yalnızca 30° dönük** (yakın yanlar 20° ve −22°, uzak yanlar 30° ve
-  −30°; hedef 45–55° idi). Telefonun yüz dedektörü dönüşü tutarsız okuyor: kayıtlı fotoğraflarda bir yanda
-  31 (gerçek 30°), öbür yanda −49 (gerçek −30°). Kılavuz bu okumaya güvendiği için dik yan görüntü
-  alınamadı; ölçümdeki asıl kazanç da oradan geliyordu.
+- **"Daha çok çevirin" fotoğrafları kafayı 38° ve 44°'den görüyor** (yakın yanlar 28° ve 31°; hedef 45–55°
+  idi). İlk yazılan "yalnızca 30°" yanlıştı: o sayı başın kameranın eksenine göre dönüşüydü, yüz kadrajın
+  kenarına kayınca (kutu merkezi genişliğin 0,21'inde) kameranın kafayı gördüğü açı ondan 8–14° büyük oluyor.
+  Telefonun yüz dedektörü bu dört fotoğrafta 20, 31, −29 ve −49 okudu: bir yanda 7–8° eksik, öbür yanda 5°
+  fazla. Yani dönüş hedefin biraz altında kaldı ama asıl sorun o değildi.
 - Fotoğraftan alınan doku payı: 3 foto/24 mm 0,37; 6 foto/24 mm 0,40; 6 foto/35 mm 0,42; 6 foto/45 mm
   0,43; 6 foto/70 mm 0,50; 3 foto/70 mm 0,41. 35 mm'de sonuç eskisi gibi temiz ve sakal çene boyunca biraz
   daha geriye uzanıyor; fark küçük.
 
-Yani 70 mm ve bu kılavuzla altı fotoğraf kalıcı olmayacak. Stüdyo ölçümü bunu göstermedi, çünkü orada yanlar
-gerçekten diktir ve sayılar çene altındaki boş şeridi ya da kulaktaki bulanıklığı tek tek cezalandırmıyor.
+Yani 70 mm kalıcı olmadı. Stüdyo ölçümü bunu göstermedi: sayılar çene altındaki boş şeridi ya da kulaktaki
+bulanıklığı tek tek cezalandırmıyor, ve oradaki "çene altı payı"nın büyük kısmı aslında boynun önüydü (aşağıdaki
+kesimle K1–K8'de 50 mm'nin kazancı 0,00–0,02'ye iniyor).
 
-**Henüz bilinmeyenler.** Yeni kılavuz sınırları (ikinci yan fotoğraf, çene kaldırma) gerçek bir çekimle
-ayarlanmadı; altı fotoğraflı gerçek bir çekim yok, yani sakalın ve çene altının gerçekten iyileşip
-iyileşmediği görülmedi. Kullanıcı kendi çekimini yapıp oturum klasörünü paylaşacak; aynı oturum üç
-fotoğraf/24 mm ve altı fotoğraf/70 mm ile karşılaştırılacak, iyiyse kalacak. Android uygulaması
-değiştirilmedi (üç fotoğraf, 24 mm). FaceScape görüntüleri yayımlanamaz: sayfalar `out/views_study/`
-altında kalır.
+**İkinci deneme (7 Aralık, kullanıcı istedi; yalnızca iPhone).** Üç değişiklik:
+
+- **Doku bölgesi:** sınır 50 mm, ama çenenin (yüz çevresinin en alt noktası, 152. nokta) 5 mm altından aşağısı
+  alınmıyor (üstündeki bir santimde sönerek); boyun cildi yine cilt sayılıyor. Kullanıcının çekiminde denenenler
+  (beş fotoğraf, çene kaldırma yok): 45 mm ve 55 mm, kesim çenenin 5 mm altında: temiz. 55 mm, kesim 15 mm
+  altında: çene altında soluk bir leke. 65 mm: kulakta bulanıklık ve boyunda koyu bir leke. 50 mm / 5 mm seçildi.
+  Sonuç eskisiyle (3 foto, 24 mm) yan yana: boyun ve kulaklar aynı temizlikte, sakal ve yanak dokusu çene boyunca
+  kulağa doğru daha geriye uzanıyor; önden görünüş aynı. Fotoğraftan alınan pay 0,37 → 0,42 (altıncı fotoğrafla
+  0,43). Kazanç gerçek ama orta büyüklükte. Ortak çekirdekte `avc_texture_options.below_chin`, paketlerde
+  `texture_below_chin`, Python'da `bake_texture(face_floor=…)`; C++ sonucu Python'unkiyle aynı (ortalama fark
+  0,00–0,01, 8'den çok ayrılan texel %0,00). K1–K8'in üç fotoğrafında aynı ayar neredeyse hiçbir şey
+  katmıyor (pay 0,35 → 0,35; kazanç daha dik yan görüntülerden geliyor) ve gözle bakılan dördünde (K2, K5, K6, K8)
+  hiçbir şeyi bozmuyor: boyunda şerit, kulakta bulanıklık yok.
+- **Dönüş yüz noktalarından ölçülüyor** (`FaceGuide.swift`, `TurnMeter`: MediaPipe'ın 478 nokta için çıkardığı
+  pozun ileri ekseni; video karesi 480 piksele küçültülüp verilir). Kayıtlı fotoğraflarda kameranın kafayı
+  gördüğü açıya göre: kullanıcının dört yan fotoğrafında 24, 36, −33, −41 (gerçek 28, 38, −31, −44); K1–K8'in 16
+  yan fotoğrafında en çok 4°, çoğunda 2° içinde. (Stüdyo düzeneğinin uzun odaklı kameralarında aynı ölçü gerçeğin
+  0,84 katını okuyor; telefon için geçerli değil.) Telefonda aynı kod kayıtlı fotoğraflarda Mac'tekiyle en çok
+  1,6° ayrılıyor (`-guidecheck <oturum>`, kamera açılmadan), kare başına 16 ms. Yüz noktaları bulunamazsa kılavuz
+  "yüz yok" der: öyle bir fotoğraf avatara zaten girmez.
+- **Beş fotoğraf:** ön; bir yana en az 25; aynı yana en az 45 ve yakın fotoğraftan en az 8 fazla (en çok 62);
+  öbür yana aynı ikisi (`01_on`, `02_sol`, `03_sol2`, `04_sag`, `05_sag2`). Çene kaldırma fotoğrafı bırakıldı:
+  kattığı yer boyundaydı.
+
+iPhone 13'te, kamera açılmadan: kullanıcının telefonda duran altı fotoğraflı oturumu yeni ayarla yeniden işlendi
+(`-process <oturum> -once`): doku 7,3 sn, çekimden avatara 11,0 sn, pay 0,427 (Mac'te 0,427); telefonun kendi
+çiziminde boyun ve kulaklar temiz. Beş fotoğrafla süre ölçülmedi (yaklaşık 9–10 sn beklenir). 21 otomatik
+sınamanın 21'i geçti (telefonla). Android uygulaması değişmedi (üç fotoğraf, 24 mm); ortak kodla derleniyor.
+
+**Henüz bilinmeyenler.** Yeni kılavuzla (45°'den dik yanlar) gerçek bir çekim yapılmadı: o açıda yüz noktalarının
+ve oturtmanın nasıl davrandığı, kazancın ne kadar büyüdüğü ve 45°'ye dönmenin kullanıcı için rahat olup olmadığı
+görülmedi. Kullanıcının kararı bekleniyor; beğenilmezse üç fotoğrafa dönülecek. FaceScape görüntüleri
+yayımlanamaz: sayfalar `out/views_study/` altında kalır; kullanıcının görüntüleri `out/six_trial/` altında.
 
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 
