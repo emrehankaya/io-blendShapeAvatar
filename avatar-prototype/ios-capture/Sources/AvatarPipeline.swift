@@ -86,6 +86,15 @@ final class AvatarPipeline {
         return shots > 3 ? wideReach : faceReach
     }
 
+    /// With more than three photos the texture is blended in two bands (avc_texture_options.detail_sigma): the photos
+    /// never lie on the head to a hair's width, and the plain mean of five of them left the beard a pale blur
+    /// (the second trial, README "Kaç fotoğraf?"). `-detail <texels>` at launch sets the blur by hand (0: one band).
+    static let detailBlur = 8.0
+    static func textureDetail(shots: Int) -> Double {
+        if UserDefaults.standard.object(forKey: "detail") != nil { return UserDefaults.standard.double(forKey: "detail") }
+        return shots > 3 ? detailBlur : 0
+    }
+
     private static let normalSide = 512          // the normal model's input and output size
     private static let normalMargin = 2.2        // crop side relative to the landmarks' extent
 
@@ -127,7 +136,7 @@ final class AvatarPipeline {
             case .photos: return 0.9 * more
             case .face: return 0.6 * more
             case .shape: return 0.4 * (0.5 + 0.5 * more)
-            case .texture: return 2.3 * more * (shots > 3 ? 1.3 : 1)      // the wider reach
+            case .texture: return 2.3 * more * (shots > 3 ? 1.5 : 1)      // the wider reach, and the blend in two bands
             case .avatar: return 0.1
             }
         }
@@ -356,6 +365,7 @@ final class AvatarPipeline {
             var textureOptions = avc_default_texture_options()
             textureOptions.reach = reach
             if wide { textureOptions.below_chin = belowChin }
+            textureOptions.detail_sigma = textureDetail(shots: shots.count)
             var texture = avc_texture()
             guard avc_bake_texture(template, result.points, &textureViews, Int32(textureViews.count), &textureOptions, &texture,
                                    &error, error.count) == 0 else {

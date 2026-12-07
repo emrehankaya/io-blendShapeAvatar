@@ -134,10 +134,37 @@ def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
     return np.where(mask[..., None], img, out)
 
 
+def _blend_in_two_bands(colors: list[np.ndarray], weights: list[np.ndarray], texel: np.ndarray, sigma: float,
+                        power: float) -> np.ndarray:
+    """The photos blended so that fine detail stays sharp.
+
+    A plain weighted mean of several photos smears what is finer than the photos agree on: they never lie on the
+    head to the pixel (the fit's poses are a millimetre or two off, more so for a head turned far), so the hairs
+    of a beard come out as a pale blur, the more so the more photos there are. Here each photo's colour is split,
+    in the texture, into what is coarser than `sigma` texels and what is finer. The coarse parts are blended with
+    the weights as they are (so there is no step in colour where one photo takes over from another); the fine
+    part is taken almost wholly from the photo that sees the texel best (the weights to the power `power`)."""
+    size = texel.shape[0]
+    wsum = np.maximum(np.sum(weights, axis=0), 1e-6)
+    sharp = [w ** power for w in weights]
+    ssum = np.maximum(np.sum(sharp, axis=0), 1e-30)
+    out = np.zeros((len(wsum), 3), np.float64)
+    for c, w, s in zip(colors, weights, sharp):
+        img = np.zeros((size, size, 3), np.float32)
+        seen = np.zeros((size, size), np.float32)
+        img[texel] = c * (w > 0)[:, None]
+        seen[texel] = w > 0
+        share = cv2.GaussianBlur(seen, (0, 0), sigma)
+        low = (cv2.GaussianBlur(img, (0, 0), sigma) / np.maximum(share, 1e-4)[..., None])[texel]
+        out += low * (w / wsum)[:, None] + (c - low) * (s / ssum)[:, None]
+    return out
+
+
 def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int = 2048,
                  skin_masks: list[np.ndarray] | None = None, hair_masks: list[np.ndarray] | None = None, sharpness: float = 3.0,
                  face_points: np.ndarray | None = None, face_radius: float = 0.024, delight: bool = True,
-                 near: float = 0.05, far: float = 5.0, face_floor: float | None = None):
+                 near: float = 0.05, far: float = 5.0, face_floor: float | None = None,
+                 detail_sigma: float = 0.0, detail_power: float = 8.0):
     """Returns (texture uint8 (S,S,3), per-texel coverage (S,S) in [0,1], share of skin texels taken from photos)."""
     uvr = render(template_items(tpl, points, only=(tpl.skin,)), None, size=(size, size), uv_space=True)
     texel = uvr.mask
@@ -195,7 +222,10 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
             colors[k] = colors[k] * np.clip(gain, 0.6, 1.6)
 
     wsum = np.sum(weights, axis=0)
-    baked = np.sum([c * w[:, None] for c, w in zip(colors, weights)], axis=0) / np.maximum(wsum, 1e-6)[:, None]
+    if detail_sigma > 0:
+        baked = _blend_in_two_bands(colors, weights, texel, detail_sigma, detail_power)
+    else:
+        baked = np.sum([c * w[:, None] for c, w in zip(colors, weights)], axis=0) / np.maximum(wsum, 1e-6)[:, None]
 
     photo = np.zeros((size, size, 3), np.float32)
     cover = np.zeros((size, size), np.float32)

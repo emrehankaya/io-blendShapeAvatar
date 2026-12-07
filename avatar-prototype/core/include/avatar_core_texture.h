@@ -40,6 +40,12 @@ typedef struct {
                        // metres along the head's up axis) the photos are still used, fading out over the centimetre above
                        // that. What lies straight under the chin no photo sees, so the front of the neck would come as
                        // a strip of its own under an empty band, with the collar on it. Negative: no such limit (the default).
+    double detail_sigma; // 0 (the default): a texel is the weighted mean of the photos that see it. The photos never lie
+                         // on the head to the hair's width, so with more than three of them that mean smears a beard.
+                         // Above 0 the photos are blended in two bands: what is left of each after a blur of this many
+                         // texels (8) is blended as before, the fine detail above it is taken almost wholly from the
+                         // photo that sees the texel best.
+    double detail_power; // the fine detail's weights are the blend weights to this power (8)
 } avc_texture_options;
 
 typedef struct {

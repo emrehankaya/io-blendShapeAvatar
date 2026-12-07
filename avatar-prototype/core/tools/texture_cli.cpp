@@ -53,6 +53,8 @@ int main(int argc, char** argv) {
         avc_texture_options options = avc_default_texture_options();
         if (in.count("texture_reach")) options.reach = in.at("texture_reach").f32()[0];
         if (in.count("texture_below_chin")) options.below_chin = in.at("texture_below_chin").f32()[0];
+        if (in.count("texture_detail_sigma")) options.detail_sigma = in.at("texture_detail_sigma").f32()[0];
+        if (in.count("texture_detail_power")) options.detail_power = in.at("texture_detail_power").f32()[0];
         if (avc_bake_texture(tpl, in.at("points").f32(), views.data(), count, &options, &tex, error, sizeof(error)) != 0) {
             std::fprintf(stderr, "bake: %s\n", error);
             return 1;

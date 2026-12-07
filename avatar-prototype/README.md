@@ -2527,10 +2527,33 @@ iPhone 13'te, kamera açılmadan: kullanıcının telefonda duran altı fotoğra
 çiziminde boyun ve kulaklar temiz. Beş fotoğrafla süre ölçülmedi (yaklaşık 9–10 sn beklenir). 21 otomatik
 sınamanın 21'i geçti (telefonla). Android uygulaması değişmedi (üç fotoğraf, 24 mm); ortak kodla derleniyor.
 
-**Henüz bilinmeyenler.** Yeni kılavuzla (45°'den dik yanlar) gerçek bir çekim yapılmadı: o açıda yüz noktalarının
-ve oturtmanın nasıl davrandığı, kazancın ne kadar büyüdüğü ve 45°'ye dönmenin kullanıcı için rahat olup olmadığı
-görülmedi. Kullanıcının kararı bekleniyor; beğenilmezse üç fotoğrafa dönülecek. FaceScape görüntüleri
-yayımlanamaz: sayfalar `out/views_study/` altında kalır; kullanıcının görüntüleri `out/six_trial/` altında.
+**İkinci gerçek çekim (7 Aralık, beş fotoğraf, yeni kılavuzla) ve iki bantlı harman.** Kılavuz ve bölge
+tasarlandığı gibi çalıştı: kameranın kafayı gördüğü açılar 0, −28, −49, +29, +48; boyunda şerit yok, kulaklar
+temiz, sakal profilde kulağa kadar uzanıyor (pay 0,365 → 0,427). Ama kullanıcı sonucu yine kötü buldu ve haklıydı:
+sakal soluk ve bulanıktı. Neden, tam boy doku kesitlerinde görüldü: beş fotoğrafın ağırlıklı ortalaması sakal
+kıllarını siliyor. Fotoğraflar kafaya kıl kalınlığında oturmuyor (pozlar 1–2 mm, dik yanlarda daha çok kayık);
+üç fotoğrafta bir texeli çoğunlukla tek fotoğraf verir, beşte iki üç fotoğraf üst üste biner. Bölgenin genişliği
+değil fotoğraf sayısı belirleyici: 5 foto / 24 mm de bulanık, 3 foto / 50 mm keskin.
+
+Çözüm, harmanın iki bantta yapılması (`avc_texture_options.detail_sigma`, paketlerde `texture_detail_sigma`,
+Python'da `bake_texture(detail_sigma=…)`): her fotoğraf dokuda 8 texellik bir bulanıklığın bıraktığı kaba kısım
+ile onun üstündeki ince ayrıntıya ayrılır. Kaba kısımlar eskisi gibi ağırlıklarla harmanlanır (renk ve ışık bir
+fotoğraftan ötekine basamaksız geçer); ince ayrıntı ağırlıkların 8. kuvvetiyle, yani neredeyse tümüyle texeli en
+iyi gören fotoğraftan alınır. Denenenler: bulanıklık 8 ve 16 texel aynı görünüyor, kuvvet 3 biraz daha yumuşak;
+8 / 8 seçildi. Sonuç: sakal kılları üç fotoğraftaki kadar belirgin, dikiş izi ya da renk basamağı görülmedi, sakal
+yine kulağa kadar uzanıyor. C++ sonucu Python'unkiyle aynı (iki ayrı çekimde ortalama fark 0,01, 8'den çok
+ayrılan texel %0,00); Mac'te pişirme 1,6 → 2,3 sn. iPhone 13'te, kamera açılmadan (`-process <oturum> -once`),
+kullanıcının beş fotoğrafı: doku 9,4 sn, çekimden avatara 13,2 sn, pay 0,427. 21 otomatik sınamanın 21'i geçti
+(telefonla). Uygulamada yalnızca üçten çok fotoğrafta açık (`AvatarPipeline.textureDetail`; `-detail <texel>` ile
+elle, 0 tek bant); üç fotoğraflı akış ve Android değişmedi.
+
+**Henüz bilinmeyenler.** Beş fotoğrafla oturtma biraz daha geniş bir yüz veriyor (çene genişliği 122,7 → 125,4 mm,
+elmacık 151,4 → 153,3 mm); hangisinin gerçeğe yakın olduğu ölçülmedi (bu kişinin gerçek taraması yok). İki bantlı
+harman tek kişide, tek çekimde görüldü; K1–K8'in yalnızca üç fotoğrafı var, beş fotoğraflı başka çekim yok. Süre
+3 sn kadar uzadı (bulanıklık bütün dokuda hesaplanıyor; yalnız yüzün kapladığı dikdörtgende yapılırsa kısalır).
+Beş fotoğrafın kalıp kalmayacağı kullanıcının kararı; beğenilmezse üç fotoğrafa dönülecek. FaceScape görüntüleri
+yayımlanamaz: sayfalar `out/views_study/` altında kalır; kullanıcının görüntüleri `out/six_trial/` ve
+`out/five_trial/` altında.
 
 ### Tavan ölçümü (`tools/eval_ceiling.py`, aynı 20 kişi, 3 Aralık 2026)
 

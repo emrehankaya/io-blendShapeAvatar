@@ -425,6 +425,8 @@ avc_texture_options avc_default_texture_options(void) {
     o.delight = 1;
     o.reach = 0.024;
     o.below_chin = -1.0;
+    o.detail_sigma = 0.0;
+    o.detail_power = 8.0;
     return o;
 }
 
@@ -685,6 +687,46 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
             size_t at = size_t(texel_px[size_t(active[a])]);
             for (int c = 0; c < 3; ++c) photo[3 * at + c] = float(c3[c] / std::max(wsum, 1e-6));
             cover[at] = float(std::min(std::max(wsum / 0.25, 0.0), 1.0));
+        }
+        if (opt.detail_sigma > 0 && view_count > 1) {
+            // In two bands. Each photo is split, in the texture, into what a blur leaves of it and the detail above
+            // that. The blurred parts are blended with the weights as above: colour and light pass smoothly from one
+            // photo to the next. The detail comes with the weights to a high power, so nearly all from the photo that
+            // sees the texel best: hairs and pores are one photo's, not several laid over each other a little apart.
+            vector<double> wsum(A, 0.0), ssum(A, 0.0);
+            for (size_t a = 0; a < A; ++a)
+                for (int k = 0; k < view_count; ++k) {
+                    wsum[a] += weights[k][a];
+                    ssum[a] += std::pow(double(weights[k][a]), opt.detail_power);
+                }
+            vector<float> low(px * 3), seen(px);
+            vector<double> blend(A * 3, 0.0);
+            for (int k = 0; k < view_count; ++k) {
+                std::fill(low.begin(), low.end(), 0.0f);
+                std::fill(seen.begin(), seen.end(), 0.0f);
+                for (size_t a = 0; a < A; ++a) {
+                    if (!(weights[k][a] > 0)) continue;
+                    size_t at = size_t(texel_px[size_t(active[a])]);
+                    seen[at] = 1.0f;
+                    for (int c = 0; c < 3; ++c) low[3 * at + c] = colors[k][3 * a + c];
+                }
+                gaussian_blur(low, S, S, 3, opt.detail_sigma);
+                gaussian_blur(seen, S, S, 1, opt.detail_sigma);
+                for (size_t a = 0; a < A; ++a) {
+                    size_t at = size_t(texel_px[size_t(active[a])]);
+                    double share = std::max(double(seen[at]), 1e-4);
+                    double coarse = weights[k][a] / std::max(wsum[a], 1e-6);
+                    double fine = std::pow(double(weights[k][a]), opt.detail_power) / std::max(ssum[a], 1e-30);
+                    for (int c = 0; c < 3; ++c) {
+                        double smooth = low[3 * at + c] / share;
+                        blend[3 * a + c] += smooth * coarse + (colors[k][3 * a + c] - smooth) * fine;
+                    }
+                }
+            }
+            for (size_t a = 0; a < A; ++a) {
+                size_t at = size_t(texel_px[size_t(active[a])]);
+                for (int c = 0; c < 3; ++c) photo[3 * at + c] = float(blend[3 * a + c]);
+            }
         }
         // Median, not mean: a beard or brows must not darken the tone used outside the face.
         double tone[3] = {tpl->skin_tone[0], tpl->skin_tone[1], tpl->skin_tone[2]};
