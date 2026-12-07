@@ -1670,7 +1670,7 @@ ve `--es cameratest`'tir.
 
 ### Android'de kamerayla denemeler ve çıkan dört düzeltme (Galaxy A56, 7 Aralık 2026)
 
-Kullanıcının onayıyla kamera dört kez açıldı: çekim kılavuzu ve canlı ayna ilk kez gerçek bir yüzle
+Kullanıcının onayıyla kamera beş kez açıldı: çekim kılavuzu ve canlı ayna ilk kez gerçek bir yüzle
 denendi. Çekimler ve kayıtlar yalnızca telefonda ve git'e girmeyen `out/android/a56_7aralik/` altında durur.
 
 | Bulgu (ilk deneme) | Neden | Düzeltme | Sonra |
@@ -1678,7 +1678,7 @@ denendi. Çekimler ve kayıtlar yalnızca telefonda ve git'e girmeyen `out/andro
 | Ayna saniyede 12 ölçüm yapıyor | kamera oturumu çekim ekranınınkiydi: büyük önizleme, 4000×3000 JPEG çıkışı ve her ölçüm için önizlemenin kopyalanması (`PixelCopy`) | aynaya hafif bir oturum: 640×480 önizleme + 640×480 ham resim (`FrontCamera.openLive`); resim Kotlin'de döndürülüp aynalanır | 29,8 ölçüm/sn; resmi almak 7–9 ms, ölçmek yaklaşık 20 ms |
 | Avatar saniyede 13 kare çiziliyor | (a) kamera açıkken bu telefonun ekran kartı bizim işimizin 3,4'te birini yapıyor; (b) blendshape'lerin ekran kartında uygulanması karenin yarısına mal oluyordu | blendshape'ler artık işlemcide uygulanıyor (ortak çizici) | kamera açıkken 68 sn'de ortalama 38,5 kare/sn (en düşük 34); kamerasız 80 |
 | Göz kırpınca avatarın gözü kapanmıyor | MediaPipe kapalı göz için 1 değil 0,5–0,83 veriyor | göz kapağına, dinlenme değerine göre hesaplanan bir kazanç; ortak kod kapağı 1'de durdurur | kayıttaki kırpmalar avatarda 0,91–1,00 |
-| Her kare ekrana yaklaşık 0,65 sn geç çıkıyor | çizim istekleri ekran kartının bitirebildiğinden hızlı geliyor ve sırada birikiyordu | sırada en çok bir kare (`Renderer::setFramesAhead`) | 29 ms, aynı hızda |
+| Her kare ekrana yaklaşık 0,65 sn geç çıkıyor | çizim istekleri ekran kartının bitirebildiğinden hızlı geliyor ve sırada birikiyordu | sırada en çok bir kare (`Renderer::setFramesAhead`) | 29 ms, aynı hızda (kamera açıkken 62 ms) |
 
 **Çekim kılavuzu, gerçek yüzle.** Üç fotoğraf da kendiliğinden çekildi; yan fotoğraflar 32° ve 33°
 dönüşte alındı; avatar telefonda 17,41 sn'de oluştu (modeller 0,21, normal modeli 1,19, fotoğraflar
@@ -1737,7 +1737,7 @@ kapağını kazançtan sonra 1'de keser (`control.cpp`; öbür şekiller 1'i ge�
 değerlerine uygulandığında kapalı gözler 1,00 çıkıyor; göz noktalarından ölçülen kapak açıklığına
 göre ortalama fark 0,06–0,12. Dördüncü denemede sabit bir kazanç (2,4) vardı ve kırpmalar avatarda
 0,91–1,00 idi; ama gözler dinlenirken 0,38 verdiğinde tek göz kırpma 0,58–0,66'da kalıyordu, kazanç
-bu yüzden dinlenmeye bağlandı. Bu son hâli **canlı yüzle denenmedi** (yalnızca kayıtlar üzerinde).
+bu yüzden dinlenmeye bağlandı. Bu son hâli beşinci denemede canlı yüzle denendi (aşağıda).
 
 **Ekrana geç çıkan kareler.** Kayıtlı resimlerle çalışan aynanın ekran kaydında, tablodaki göz
 kırpma değeri yükselip düştükten yaklaşık 0,45 sn sonra avatarın gözü kapanıyordu. Çizici artık
@@ -1762,9 +1762,29 @@ görülmedi. Video dosyaları etkilenmez (kareler ekran dışında tek tek çizi
 34, 30'un altında saniye yok, tam görünümle. 21,2 sn'lik kayıtta (638 ölçüm): avatarın değerleri
 saniyede 38, aralıkların ortancası 26 ms, en uzunu 57 ms; baş −22°…31° döndü; avatarın değerleri
 izleyicinin yaklaşık 40 ms gerisinde; resimler dik ve eskisiyle aynı yönde aynalı. Çekim ekranı da
-yeni kamera koduyla açıldı (`Hazır (fotoğraf 4000×3000)`). **Bu denemeden sonra eklenenler kamerayla
-yeniden denenmedi:** sıra sınırı ve dinlenmeye bağlı kapak kazancı; kamera açıkken hızın ve
-gecikmenin sınırla ne olduğu bilinmiyor.
+yeni kamera koduyla açıldı (`Hazır (fotoğraf 4000×3000)`). Sıra sınırı ve dinlenmeye bağlı kapak
+kazancı bu denemeden sonra eklendi.
+
+**Beşinci kamera denemesi (sıra sınırı ve yeni kapak kazancıyla).** Ayna 81 sn: ortalama 30,0 ölçüm/sn
+(en düşük 29), 38,8 kare/sn çizim (en düşük 36, en çok 41), 30'un altında saniye yok, tam görünümle;
+yani sınır kamera açıkken de hızdan bir şey almıyor. Kareler istekten ortanca 62 ms sonra ekranda
+(onda dokuzu 68 ms'nin altında, en çok 73 ms; ekran kartı kareyi 51 ms'de bitiriyor). Kamera açıkken
+sınırsız hâlin gecikmesi hiç ölçülmedi. 33,3 sn'lik kayıtta (998 ölçüm, baş −32°…36°):
+
+| Yüzde ne oldu | MediaPipe'ın ham değeri | Avatarın kapağı |
+|---|---|---|
+| Gözler açık, yüz sakin (dinlenme 0,17 ve 0,18) | 0,17–0,18 | ortalama 0,04–0,05 |
+| İki göz hızlı kırpma (9 kez) | 0,61–0,84 | en çok 0,89–0,99 (50 ms'lik izleme hızlı kırpmayı biraz kırpıyor) |
+| İki göz kapalı tutuldu (2 kez) | 0,52–0,65 | 1,00 |
+| Yalnızca bir göz kapalı (yaklaşık 2 sn) | kapalı göz 0,50–0,57, açık göz 0,27–0,35 | kapalı göz 0,93–1,00, açık göz 0,30–0,36 |
+| Yalnızca öbür göz kapalı (1,5 sn) | kapalı göz 0,66–0,73, açık göz 0,33–0,35 | kapalı göz 1,00, açık göz 0,44–0,48 |
+
+Tek göz kırpmada kapanan göz artık tam kapanıyor (sabit kazançla 0,58–0,66'da kalıyordu). Açık kalan
+göz avatarda üçte bir ile yarı arası kapanıyor: MediaPipe bir göz kapanınca öbürünün değerini de
+yükseltiyor ve kazanç bunu büyütüyor. Göz noktalarına göre o göz gerçekten de kısılıyor (kapak
+açıklığı ilk durumda 0,28'den 0,25'e, ikincide 0,18'e iniyor), yani ikinci durumda avatar yaklaşık
+doğru, ilkinde gerçekte olandan fazla kısıyor. Düzeltilmedi. Avatarın ekranda gecikip gecikmediği
+göze soruldu ama yanıt alınmadı; yukarıdaki gecikme sayaçtan okunmuştur.
 
 **Ekrandan çıkınca donma.** Sıra sınırı denenirken görüldü, ondan bağımsız: avatar çizen bir ekrandan
 (konuşan avatar, ana ekran) geri dönülünce uygulama yanıt vermiyordu. Ekran kapanırken çizim iş
