@@ -2475,6 +2475,27 @@ Doğrulananlar (hepsi kamera açılmadan): C++ doku 70 mm sınırla Python'unkiy
 Aynı fotoğraflar çoğaltılarak yapılmış altı fotoğraflı bir deneme oturumu (biri yüzsüz, dışarıda
 bırakıldı): doku 7,2 sn, çekimden avatara 11,4 sn. 21 otomatik sınamanın 21'i geçti (telefonla).
 
+**İlk gerçek çekim: daha kötü (7 Aralık, kullanıcının kendi altı fotoğrafı, iPhone 13).** Kullanıcı sonucu
+öncekinden kötü buldu; aynı oturum Mac'te ayrı ayarlarla yeniden üretilince (`out/six_trial/`, depoda değil)
+nedenleri görüldü:
+
+- **Boyun:** 70 mm sınır çene altını geçip boynun önüne iniyor. Çenenin hemen altı hiçbir fotoğrafta
+  görünmediği için boş kalıyor, altında boyundan alınmış ikinci bir sakal şeridi ve yaka kenarı çıkıyor.
+  Şerit çene kaldırma fotoğrafından gelmiyor (o fotoğraf çıkarılınca da duruyor); 55 mm'de başlıyor,
+  45 mm'de çene altında soluk bir leke var, 35 mm'de yok.
+- **Kulaklar:** 70 mm kulağa da ulaşıyor; kulağın şekli oturtulmadığı için bulanık bir görüntü ve
+  kulaklık basılıyor.
+- **"Daha çok çevirin" fotoğrafları yalnızca 30° dönük** (yakın yanlar 20° ve −22°, uzak yanlar 30° ve
+  −30°; hedef 45–55° idi). Telefonun yüz dedektörü dönüşü tutarsız okuyor: kayıtlı fotoğraflarda bir yanda
+  31 (gerçek 30°), öbür yanda −49 (gerçek −30°). Kılavuz bu okumaya güvendiği için dik yan görüntü
+  alınamadı; ölçümdeki asıl kazanç da oradan geliyordu.
+- Fotoğraftan alınan doku payı: 3 foto/24 mm 0,37; 6 foto/24 mm 0,40; 6 foto/35 mm 0,42; 6 foto/45 mm
+  0,43; 6 foto/70 mm 0,50; 3 foto/70 mm 0,41. 35 mm'de sonuç eskisi gibi temiz ve sakal çene boyunca biraz
+  daha geriye uzanıyor; fark küçük.
+
+Yani 70 mm ve bu kılavuzla altı fotoğraf kalıcı olmayacak. Stüdyo ölçümü bunu göstermedi, çünkü orada yanlar
+gerçekten diktir ve sayılar çene altındaki boş şeridi ya da kulaktaki bulanıklığı tek tek cezalandırmıyor.
+
 **Henüz bilinmeyenler.** Yeni kılavuz sınırları (ikinci yan fotoğraf, çene kaldırma) gerçek bir çekimle
 ayarlanmadı; altı fotoğraflı gerçek bir çekim yok, yani sakalın ve çene altının gerçekten iyileşip
 iyileşmediği görülmedi. Kullanıcı kendi çekimini yapıp oturum klasörünü paylaşacak; aynı oturum üç
