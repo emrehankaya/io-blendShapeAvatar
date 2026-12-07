@@ -406,7 +406,9 @@ Uygulama paketi 330 MB.
 tarama, kamera başına görünürlük (yazılımsal derinlik tamponu), cilt maskesi, ışık çıkarma
 (küresel harmonik), pozlama eşleme, harmanlama ve dikiş doldurma. Mac'te aynı girdide
 Python sonucuyla piksel düzeyinde aynı (`tools/compare_texture.py`: ortalama fark 0,00,
-birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn.
+birkaç texelde en çok 50/255); Mac'te 1,3 sn, iPhone 13'te 2,3 sn. 7 Aralık'ta cilt maskesi
+sertleştirildi ve fotoğrafın ulaşmadığı cilde geçiş yumuşatıldı: "Sekiz kişiyle iPhone çekimleri"
+bölümündeki "Düzeltme: saç ve doku sınırı".
 
 **Örtülme sınırında doku (4 Aralık).** Bir avatarın göz iç köşelerinde açık renkli ince bir yay ve
 altında basamaklı çapraz bir çizgi görüldü. Geometri sağlamdı (fotoğrafsız çizimde iz yok); kusur
@@ -2287,13 +2289,13 @@ Bu kişilerin taraması yok, yani gerçek şekilleri bilinmiyor. Tarama gerektir
 
 | | Görülmemiş derinliğe uzaklık | Ortalama yüzden uzaklık (katsayı rms) | Kapak aralığı, dinlenirken → `eyeBlink` 1 (sol / sağ, mm) | İç dudak aralığı → eklenen `mouthClose` | Telefonun kafası ile buradaki (ortalama / %95) | Yanaklar arası b* farkı (ön fotoğraf / doku) |
 |---|---|---|---|---|---|---|
-| K1 | 2,05 mm | 0,65 | 8,2 → −1,3 / 8,2 → −1,2 | 0,31 mm → 0,013 | 0,24 / 0,62 mm (N) | 1 / 3 |
-| K2 | 1,63 mm | 0,66 | 7,7 → −2,1 / 8,3 → −0,8 | 2,05 mm → 0,058 | 0,04 / 0,10 mm | 31 / 26 |
+| K1 | 2,05 mm | 0,65 | 8,2 → −1,3 / 8,2 → −1,2 | 0,31 mm → 0,013 | 0,24 / 0,62 mm (N) | 1 / 2 |
+| K2 | 1,63 mm | 0,66 | 7,7 → −2,1 / 8,3 → −0,8 | 2,05 mm → 0,058 | 0,04 / 0,10 mm | 31 / 27 |
 | K3 | 2,18 mm | 0,71 | 7,4 → −2,2 / 7,9 → −1,5 | 0,73 mm → 0,024 | 0,05 / 0,12 mm | 17 / 15 |
-| K4 | 1,18 mm | 0,55 | 8,2 → −1,4 / 8,2 → −1,2 | 0,76 mm → 0,025 | 0,17 / 0,45 mm (N) | 8 / 11 |
+| K4 | 1,18 mm | 0,55 | 8,2 → −1,4 / 8,2 → −1,2 | 0,76 mm → 0,025 | 0,17 / 0,45 mm (N) | 8 / 12 |
 | K5 | 1,87 mm | 0,59 | 9,3 → −0,3 / 9,0 → −0,2 | 1,05 mm → 0,032 | 0,07 / 0,18 mm | 21 / 20 |
-| K6 | 2,28 mm | 1,02 | 7,7 → −1,4 / 8,5 → −0,7 | 0,65 mm → 0,022 | 0,21 / 0,60 mm (N) | 6 / 10 |
-| K7 | 1,55 mm | 0,79 | 7,5 → −2,2 / 8,4 → −1,0 | 0,51 mm → 0,018 | 0,06 / 0,17 mm | 19 / 16 |
+| K6 | 2,28 mm | 1,02 | 7,7 → −1,4 / 8,5 → −0,7 | 0,65 mm → 0,022 | 0,21 / 0,60 mm (N) | 6 / 11 |
+| K7 | 1,55 mm | 0,79 | 7,5 → −2,2 / 8,4 → −1,0 | 0,51 mm → 0,018 | 0,06 / 0,17 mm | 19 / 17 |
 | K8 | 1,66 mm | 0,69 | 8,2 → −1,5 / 9,0 → 0,0 | 0,43 mm → 0,016 | 0,15 / 0,40 mm (N) | 22 / 22 |
 
 (N): o oturumda telefon henüz tahmin edilmiş normalleri kullanıyordu (3–4 Aralık çekimleri).
@@ -2316,14 +2318,14 @@ Kapak aralığında eksi sayı, üst kapağın alt kapağı o kadar geçtiğini 
   (%95: 0,40–0,62 mm; "Derinlik varken DAViD gerekli mi?" bölümündeki 0,18 / 0,46 mm ile aynı düzey).
   Kalan 0,04–0,07 mm'nin nedeni ayrıştırılmadı.
 
-**Gözle (çizimlere bakılarak; değerlendirme Claude'un, kullanıcı çizimlere henüz bakmadı):**
+**Gözle, ilk üretimde (çizimlere bakılarak; değerlendirme Claude'un):**
 
 - Sekiz kişinin sekizinde yüz tanınıyor; sakal, bıyık, kaş ve ruj dokuya geçmiş.
-- **Yüze düşen saç cilt dokusuna geçiyor.** K6'da alına ve yüzün iki yanına inen saç telleri koyu
-  çizgiler olarak ciltte duruyor (açık kusur); K7'de şakakta, yandan bakınca görülen bir saç izi var;
-  K3'te alnın üstünde perçemin gölgesi (hafif). Cilt maskesi bu telleri ayıklamıyor.
+- **Yüze düşen saç cilt dokusuna geçiyordu.** K6'da alına ve yüzün iki yanına inen saç telleri koyu
+  çizgiler olarak ciltte duruyordu (açık kusur); K7'de şakakta, yandan bakınca görülen bir saç izi;
+  K3'te alnın üstünde perçemin gölgesi (hafif). Aynı gün düzeltildi, aşağıda.
 - **Doku çekim ışığını taşıyor.** Sekiz kişinin beşinde ön fotoğrafta bir yanak öbüründen 15 b*
-  birimden çok daha sarı (K2'de 31) ve doku bunu taşıyor (aynı beş kişide 15–26); çizimde yüzün bir
+  birimden çok daha sarı (K2'de 31) ve doku bunu taşıyor (aynı beş kişide 15–27); çizimde yüzün bir
   yanı sıcak, öbür yanı mavimsi görünüyor. Fark fotoğrafın kendisinde olduğuna göre kaynağı çekimin
   yapıldığı yerin ışığı (bir yandan sıcak, öbür yandan soğuk), üç çekimin birbirini tutmaması değil.
   Avatar hangi sahnede çizilirse çizilsin bu fark kalır.
@@ -2331,12 +2333,50 @@ Kapak aralığında eksi sayı, üst kapağın alt kapağı o kadar geçtiğini 
   14° dönük), sekiz kişide de. Dişler mora boyanıp çizilerek doğrulandı: yan ve arka dişler. Dudaklar
   15 mm aralıkken çizici ağzın içini %72 aydınlatıyor; gerçek ağızda yanağın gölgesinde kalan dişler
   parlak çıkıyor. Kişiye değil rig'e ve çiziciye ait; önden bakışta iki köşede küçük kalıyor. Düzeltilmedi.
-- Alındaki doku sınırı ve kel baş sekiz kişide de görülüyor (bilinen sınırlar; saç ertelendi).
+- Alındaki doku sınırı (fotoğraftan gelen cilt ile düz ten rengi arasındaki çizgi) sekiz kişide de
+  görülüyordu; aşağıdaki düzeltmeyle büyük ölçüde gitti. Kel baş duruyor (saç ertelendi).
 
-**Ölçüte göre.** Şekil ve rig sekiz kişinin sekizinde düzeltme gerektirmiyor. Doku yüzünden iki
-kişi (K6, K7) elle düzeltme ya da saç toplanarak yeniden çekim ister: 8'de 6 (%75), ölçütün (%80)
-hemen altında. İki kusurun nedeni aynı (yüze düşen saç). Bu yargı gözle ve Claude'un; ölçütün
-sağlanıp sağlanmadığına kullanıcı karar vermedi. Karşılaştırma sayfası: `out/people8/avatars/people.jpg`.
+**Düzeltme: saç ve doku sınırı (7 Aralık, `core/src/texture.cpp` ve `avatarproto/texture.py`).**
+Neden: cilt maskesi (MediaPipe'ın yüz cildi olasılığı) saç sınırında yumuşak ve biraz geniş; doku
+ağırlığı bu olasılıkla çarpılıyordu, ama harmanlama ağırlıkları toplamına böldüğü için, başka bir
+fotoğrafın daha iyi görmediği yerde 0,2 ağırlıklı saç rengi de tam renk olarak dokuya giriyordu. Üç
+değişiklik, hepsi iki telefonun kullandığı ortak kodda:
+
+1. **Maske içeri çekilip sertleştirilir** (`firm_mask`): her fotoğrafta maske, yüz yüksekliğinin %5'i
+   (yaklaşık 9 mm) kadar içeri çekilir (o kutudaki en küçük değer), sonra 0,5'in altı sıfır, 0,9'un
+   üstü bir sayılır. %3 denendi: K6 ve K7'de yanağın yanında birer tel kalıyordu. Yalnızca
+   sertleştirmek (içeri çekmeden) saçı azaltıyor ama sınırda keskin bir basamak bırakıyordu.
+2. **Yumuşak kenar kaplamanın içinde kalır:** fotoğraf ile ten rengi arasındaki geçiş, bulanıklaştırılmış
+   kaplamanın sınırda aldığı değerden (yarım) başlar. Önceki hâlinde sınırda "yarı fotoğraf, yarı ten"
+   basamağı kalıyordu.
+3. **Fotoğrafın ulaşmadığı cilt, en yakın fotoğraflı cildin rengini sürdürür:** kaplanan cildin o
+   yöredeki ortalama rengi (dokunun sekizde biri boyutunda, geniş bir bulanıklıkla) sınırda tam alınır
+   ve yaklaşık 4 cm içinde kişinin ortanca ten rengine döner. Önce sınıra kadar düz ten rengi vardı;
+   alın, yüzün ortancasından farklı aydınlandığı için yüzün çevresi her kafada çizgi olarak görünüyordu.
+
+Sonuç, aynı sekiz kişide (önce / sonra yan yana: `out/people8/before_after.jpg`; değerlendirme yine
+gözle ve Claude'un):
+
+- K7'de ve K3'te saç izi kalmadı. K6'da alna ve yanlara inen teller gitti; alnın üstünde yatan tek
+  bir ince tel duruyor (maske onu cilt sayıyor, yüzün içinde; bu yolla ayıklanamaz).
+- Alındaki ve şakaklardaki doku sınırı sekiz kişide de belirgin biçimde azaldı; kulaklar ve boyun
+  hâlâ düz ten renginde.
+- Bedeli: fotoğraftan alınan cilt payı 0,33–0,40'tan 0,25–0,37'ye indi (en çok saçı yüzüne düşen
+  K6 ve K7'de: 0,33 → 0,25 ve 0,36 → 0,29). Kaşların dış ucu ve favoriler saçın altında kalıyorsa
+  dokuya girmiyor (K6'nın bir kaşının dış ucu kısaldı).
+- Doku süresi değişmedi: Mac'te 1,0–1,3 sn; Galaxy A56'da 4,6 sn (aynı gün önce 4,1–4,6 sn).
+  C++ ile Python aynı sonucu veriyor (iki sınama çekiminde ortalama fark 0,00 / 255); 18 otomatik
+  sınama geçti.
+- Telefonda: Galaxy A56'da kayıtlı bir çekimle (`--es process`, kamera açılmadan) çalıştırıldı,
+  avatar 18,7 sn'de oluştu, alın sınırı ekranda görünmüyor. iPhone uygulaması derlendi; telefon o
+  sırada bağlı olmadığı için orada **çalıştırılmadı**. Telefonlardaki eski avatarlar yeniden
+  üretilmedikçe eski dokularıyla kalır.
+
+**Ölçüte göre.** Şekil ve rig sekiz kişinin sekizinde düzeltme gerektirmiyor. İlk üretimde doku
+yüzünden iki kişi (K6, K7) elle düzeltme isterdi: 8'de 6 (%75), ölçütün (%80) hemen altında.
+Düzeltmeden sonra K7 temiz, K6'da tek bir ince tel kaldı: 8'de 7, K6 sınırda. Bu yargı gözle ve
+Claude'un; ölçütün sağlanıp sağlanmadığına kullanıcı karar vermedi. Karşılaştırma sayfası:
+`out/people8/avatars/people.jpg`.
 
 **Sınırlar:** Tarama yok; "uzaklık" derinlik sensörüne göre ve zor bir ölçü (üç haritadan yalnızca
 ikisi kullanılır). Sekiz kişinin hepsi aynı telefonla (iPhone 13) ve, ışığa bakılırsa, çoğu aynı
@@ -2428,11 +2468,13 @@ yapıyor; yani aktarım tutarlı, yukarıdaki gözlemler modelin çıktısına v
 
 - **Benzerlik gerçek şekli bilinen veride ölçüldü** (sentetik kişiler ve FaceScape taramaları). Kendi çekimlerimizde
   sekiz kişi var, taramaları yok: orada derinliğe uzaklık ölçüldü ve sonuca gözle bakıldı ("Sekiz kişiyle iPhone çekimleri").
-- **Yüze düşen saç cilt dokusuna geçiyor** (sekiz kişinin ikisinde görünür kusur); **doku çekim ışığını taşıyor**
+- **Yüzün içinde, cildin üstünde yatan tek tek saç telleri dokuya geçiyor** (maskenin kenarındaki saç 7 Aralık'ta
+  ayıklandı; sekiz kişinin birinde ince bir tel kaldı); **doku çekim ışığını taşıyor**
   (bir yanı sıcak, öbür yanı soğuk ışık alan yüz öyle kalır); **baş dönükken açık ağzın köşesinde yan dişler parlak çıkıyor.**
 - **Göz çevresi koyu çıkıyor:** Fotoğraftaki göz çukuru gölgesi ve kaşlar şablonun göz kapaklarına biniyor;
   avatarın gözleri fotoğraftakinden daha açık duruyor.
-- **Doku birleşim izi:** Yandan bakışta fotoğraftan gelen yüz ile şablondan gelen cilt arasındaki sınır görülüyor.
+- **Doku birleşim izi:** Fotoğraftan gelen yüz ile düz ten rengi arasındaki sınır 7 Aralık'ta yumuşatıldı
+  (fotoğrafın ulaşmadığı cilt yakındaki cildin rengini sürdürüyor); kulaklar, boyun ve başın arkası hâlâ düz renk.
 - **Uygulamada denenmedi:** Oynatma Mac'te SceneKit ile yapıldı; iOS uygulamasının içinde çalıştırılmadı.
 - **`tongueOut` yok (`ict`):** ICT-FaceKit bu şekli içermiyor; mevcut ses modeli de üretmiyor.
 - **Yüz dışı düz renk (`ict`):** Şablonun cilt dokusu yok; baş, kulak ve boyun kişinin ortanca ten rengiyle boyanıyor.

@@ -120,10 +120,13 @@ ayrıntılı belgede yazılı:
 - Saç yok; avatar şablonun kel başıyla çizilir.
 - Kendi çekimlerimizle doğrulama sekiz kişiyle yapıldı (iPhone 13; `avatar-prototype/README.md`,
   "Sekiz kişiyle iPhone çekimleri"). Şekil ve rig sekizinde de düzeltme gerektirmedi (göz kırpma
-  gözü kapatıyor, dinlenen ağız kapalı). Yüzüne saç düşen iki kişide saç cilt dokusuna geçti:
-  iş planındaki "10 kişiden 8'i elle düzeltme gerektirmesin" ölçütü gözle 8'de 6'da kalıyor.
-  Değerlendirme çizimlere bakılarak yapıldı ve Claude'a ait; kullanıcı henüz karar vermedi.
-  Android'le çekilmiş çok kişili veri yok.
+  gözü kapatıyor, dinlenen ağız kapalı). Yüzüne saç düşen iki kişide saç cilt dokusuna geçmişti
+  (8'de 6); aynı gün dokuma düzeltildi (cilt maskesi içeri çekilip sertleştirildi, fotoğrafın
+  ulaşmadığı cilde geçiş yumuşatıldı): saç izleri gitti, bir kişide alında tek bir ince tel kaldı
+  (8'de 7, biri sınırda). İş planındaki "10 kişiden 8'i elle düzeltme gerektirmesin" ölçütüne göre
+  bu değerlendirme çizimlere bakılarak yapıldı ve Claude'a ait; kullanıcı henüz karar vermedi.
+  Düzeltme Galaxy A56'da çalıştırıldı, iPhone'da yalnızca derlendi. Android'le çekilmiş çok kişili
+  veri yok.
 - Doku çekim ışığını taşıyor: bir yanı sıcak, öbür yanı soğuk ışık alan yüz her sahnede öyle
   görünür (sekiz kişinin beşinde belirgin).
 - Baş dönükken açık ağzın köşesinde yan dişler parlak, buruşuk bir leke gibi görünüyor (rig ve

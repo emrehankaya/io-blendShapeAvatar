@@ -109,6 +109,21 @@ def falloff_radius(landmarks: np.ndarray) -> int:
     return max(2, int(round(0.015 * float(np.ptp(landmarks[:, 1])))))
 
 
+def firm_mask(mask: np.ndarray, landmarks: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """The facial-skin mask, drawn in and made firm. A segmentation model's mask is soft and a little wide where
+    hair lies over the face: used as it comes, strands over the forehead and the temples were baked into the skin
+    (their small weights still win where no photo has a larger one). Drawn in by 5 % of the face's height in the
+    photo, about 9 mm (`shape`: the photo's height and width; the mask may be smaller), then nothing below 0.5,
+    all from 0.9. With 3 % a strand beside the cheek still got through in two of eight people."""
+    h, w = shape
+    mh, mw = mask.shape
+    reach = 0.05 * float(np.ptp(landmarks[:, 1]))
+    rx, ry = max(1, int(np.rint(reach * mw / w))), max(1, int(np.rint(reach * mh / h)))
+    least = cv2.erode(mask.astype(np.float32), np.ones((2 * ry + 1, 2 * rx + 1), np.uint8))
+    t = np.clip((least - 0.5) / 0.4, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
 def _fill(img: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
     """Spread valid pixels into invalid ones (normalised blur)."""
     m = mask.astype(np.float32)
@@ -151,7 +166,8 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
         wgt = np.where(inside & visible, facing ** sharpness, 0.0) * region
         wgt *= _sample(occlusion_falloff(depth_map, falloff_radius(v.obs.points)), uv, linear=False)
         if skin_masks is not None:
-            wgt *= _sample(skin_masks[k].astype(np.float32), uv)
+            m = firm_mask(skin_masks[k], v.obs.points, (h, w))
+            wgt *= _sample(m, uv * (m.shape[1] / w, m.shape[0] / h))
         sampled = _sample(v.image.astype(np.float32), uv)
         colors.append(remove_shading(sampled, nrm, wgt) if delight else sampled)
         weights.append(wgt)
@@ -184,9 +200,24 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
             base = np.clip(base * (tone / np.maximum(base[good].mean(0), 1.0)), 0, 255)
     else:                                      # the template has no skin texture: use the person's average tone
         base = np.broadcast_to(tone.astype(np.float32), (size, size, 3)).copy()
+    # Outside what the photos cover the skin takes the colour of the covered skin nearest to it and goes over to
+    # the base farther away. (With the tone right up to the border the face's outline showed on every head: a
+    # forehead is lit differently from the median of the face.) The covered skin's mean colour around a place less
+    # the tone is added to the base, full at the border and gone about 4 cm from it; worked out at an eighth of the size.
+    if size % 8 == 0 and good.sum() > 1000:
+        small = (size // 8, size // 8)
+        share = cv2.GaussianBlur(cv2.resize(good.astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 20.0)
+        total = cv2.GaussianBlur(cv2.resize(photo * good[..., None], small, interpolation=cv2.INTER_AREA), (0, 0), 20.0)
+        m = np.clip(share / 0.5, 0, 1)
+        m = (m * m * (3 - 2 * m))[..., None]
+        beyond = m * (total / np.maximum(share, 1e-4)[..., None] - tone.astype(np.float32))
+        base = base + cv2.resize(beyond.astype(np.float32), (size, size), interpolation=cv2.INTER_LINEAR)
     photo = _fill(photo, cover > 0.05, 6.0)
     alpha = cv2.GaussianBlur(np.clip((cover - 0.1) / 0.6, 0, 1), (0, 0), 28.0)     # wide, soft edge
-    alpha = np.minimum(alpha, np.clip(cover / 0.05, 0, 1))[..., None]
+    # The soft edge lies inside what the photos cover: the blurred cover is one half at its border, and the photo
+    # fades in from there. (Used as it is, it left a step at the border, half photo and half tone.)
+    inside = np.clip((alpha - 0.5) / 0.45, 0, 1)
+    alpha = np.minimum(inside * inside * (3 - 2 * inside), np.clip(cover / 0.05, 0, 1))[..., None]
     out = alpha * photo + (1 - alpha) * base
     out = _fill(out, texel, 3.0)            # bleed over UV seams
     return np.clip(out, 0, 255).astype(np.uint8), cover, float((cover[texel] > 0.5).mean())

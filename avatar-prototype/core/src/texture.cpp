@@ -119,6 +119,32 @@ inline float sample_mask(const float* img, int w, int h, double u, double v) {
     return (p0[0] * (1 - fx) + p0[1] * fx) * (1 - fy) + (p1[0] * (1 - fx) + p1[1] * fx) * fy;
 }
 
+// The facial-skin mask a segmentation model gives is soft and a little wide where hair lies over the face: used
+// as it comes, strands over the forehead and the temples were baked into the skin (their small weights still win
+// where no photo has a larger one). This draws the mask in by rx, ry mask pixels (the least value in that box)
+// and makes it firm: nothing below 0.5, all from 0.9. Same as texture.firm_mask.
+vector<float> firm_mask(const float* mask, int w, int h, int rx, int ry) {
+    vector<float> rows(size_t(w) * h), out(size_t(w) * h);
+    parallel_for(h, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
+            for (int c = 0; c < w; ++c) {
+                float least = mask[size_t(r) * w + c];
+                for (int k = std::max(c - rx, 0); k <= std::min(c + rx, w - 1); ++k) least = std::min(least, mask[size_t(r) * w + k]);
+                rows[size_t(r) * w + c] = least;
+            }
+    });
+    parallel_for(h, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
+            for (int c = 0; c < w; ++c) {
+                float least = rows[size_t(r) * w + c];
+                for (int k = std::max(r - ry, 0); k <= std::min(r + ry, h - 1); ++k) least = std::min(least, rows[size_t(k) * w + c]);
+                float t = std::min(std::max((least - 0.5f) / 0.4f, 0.0f), 1.0f);
+                out[size_t(r) * w + c] = t * t * (3 - 2 * t);
+            }
+    });
+    return out;
+}
+
 // ---------------------------------------------------------------- eye openings
 
 // MediaPipe landmark rings around each eye opening.
@@ -564,6 +590,12 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                 extent = double(hi) - double(lo);
             }
             const vector<float> trust = occlusion_falloff(zbuf, w, h, std::max(2, int(std::nearbyint(0.015 * extent))));
+            // Skin only where the mask is sure of it, 5 % of the face's height (about 9 mm) in from its edge (see
+            // firm_mask). With 3 % a strand beside the cheek still got through in two of eight people.
+            vector<float> skin;
+            if (v.skin_mask)
+                skin = firm_mask(v.skin_mask, v.mw, v.mh, std::max(1, int(std::nearbyint(0.05 * extent * v.mw / w))),
+                                 std::max(1, int(std::nearbyint(0.05 * extent * v.mh / h))));
             double eye[3];
             for (int d = 0; d < 3; ++d) eye[d] = -(v.R[d] * v.t[0] + v.R[3 + d] * v.t[1] + v.R[6 + d] * v.t[2]);
 
@@ -595,7 +627,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                     double len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
                     double facing = std::min(std::max((n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / len, 0.0), 1.0);
                     double weight = std::pow(facing, sharpness) * region[size_t(active[a])] * trust[pixel];
-                    if (v.skin_mask) weight *= sample_mask(v.skin_mask, v.mw, v.mh, pu * v.mw / w, pv * v.mh / h);
+                    if (v.skin_mask) weight *= sample_mask(skin.data(), v.mw, v.mh, pu * v.mw / w, pv * v.mh / h);
                     wgt[size_t(a)] = float(weight);
                 }
             });
@@ -650,6 +682,46 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                     if (cover[i] > 0.8f) channel.push_back(photo[3 * i + c]);
                 tone[c] = median_of(channel);
             }
+        // Outside what the photos cover the skin takes the colour of the covered skin nearest to it and goes over
+        // to the person's tone farther away. (With the tone right up to the border the face's outline showed
+        // on every head: a forehead is lit differently from the median of the face.) `beyond` is what is added
+        // to the tone: the covered skin's mean colour around a place less the tone, full at the border and gone
+        // about 4 cm from it; worked out on a texture an eighth of the size.
+        vector<float> beyond(px * 3, 0.0f);
+        const int F = 8, s = S / F;
+        if (S % F == 0 && good > 1000) {
+            vector<float> sum(size_t(s) * s * 3, 0.0f), share(size_t(s) * s, 0.0f);
+            for (int r = 0; r < S; ++r)
+                for (int c = 0; c < S; ++c) {
+                    size_t i = size_t(r) * S + c, j = size_t(r / F) * s + c / F;
+                    if (cover[i] <= 0.8f) continue;
+                    share[j] += 1.0f / (F * F);
+                    for (int ch = 0; ch < 3; ++ch) sum[3 * j + ch] += photo[3 * i + ch] / (F * F);
+                }
+            gaussian_blur(sum, s, s, 3, 20.0);
+            gaussian_blur(share, s, s, 1, 20.0);
+            for (size_t j = 0; j < size_t(s) * s; ++j) {
+                float m = std::min(std::max(share[j] / 0.5f, 0.0f), 1.0f);
+                m = m * m * (3 - 2 * m);
+                for (int ch = 0; ch < 3; ++ch) sum[3 * j + ch] = m * (sum[3 * j + ch] / std::max(share[j], 1e-4f) - float(tone[ch]));
+            }
+            parallel_for(S, [&](int r0, int r1) {           // back to full size, as cv2.resize(INTER_LINEAR) does
+                for (int r = r0; r < r1; ++r) {
+                    double y = std::min(std::max((r + 0.5) / F - 0.5, 0.0), double(s - 1));
+                    int ya = int(y), yb = std::min(ya + 1, s - 1);
+                    float fy = float(y - ya);
+                    for (int c = 0; c < S; ++c) {
+                        double x = std::min(std::max((c + 0.5) / F - 0.5, 0.0), double(s - 1));
+                        int xa = int(x), xb = std::min(xa + 1, s - 1);
+                        float fx = float(x - xa);
+                        for (int ch = 0; ch < 3; ++ch)
+                            beyond[3 * (size_t(r) * S + c) + ch] =
+                                (sum[3 * (size_t(ya) * s + xa) + ch] * (1 - fx) + sum[3 * (size_t(ya) * s + xb) + ch] * fx) * (1 - fy) +
+                                (sum[3 * (size_t(yb) * s + xa) + ch] * (1 - fx) + sum[3 * (size_t(yb) * s + xb) + ch] * fx) * fy;
+                    }
+                }
+            });
+        }
         vector<uint8_t> has(px);
         for (size_t i = 0; i < px; ++i) has[i] = cover[i] > 0.05f;
         fill_invalid(photo, has, S, 6.0);
@@ -657,8 +729,11 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         for (size_t i = 0; i < px; ++i) alpha[i] = std::min(std::max((cover[i] - 0.1f) / 0.6f, 0.0f), 1.0f);
         gaussian_blur(alpha, S, S, 1, 28.0);                     // wide, soft edge
         for (size_t i = 0; i < px; ++i) {
-            float a = std::min(alpha[i], std::min(std::max(cover[i] / 0.05f, 0.0f), 1.0f));
-            for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * float(tone[c]);
+            // The soft edge lies inside what the photos cover: the blurred cover is one half at its border, and
+            // the photo fades in from there. (Used as it is, it left a step at the border, half photo and half tone.)
+            float in = std::min(std::max((alpha[i] - 0.5f) / 0.45f, 0.0f), 1.0f);
+            float a = std::min(in * in * (3 - 2 * in), std::min(std::max(cover[i] / 0.05f, 0.0f), 1.0f));
+            for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * (float(tone[c]) + beyond[3 * i + c]);
         }
         fill_invalid(photo, is_texel, S, 3.0);                   // bleed over UV seams
 
