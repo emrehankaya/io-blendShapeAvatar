@@ -57,6 +57,10 @@
     return _renderer->draw();
 }
 
+- (void)latenessInto:(double *)out {
+    _renderer->lateness(out[0], out[1], out[2], out[3]);
+}
+
 - (void)drawAndWait {
     _renderer->drawAndWait();
 }

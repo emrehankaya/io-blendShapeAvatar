@@ -1725,8 +1725,8 @@ yazılır (`avatar_renderer.cpp`, `Moves`, `move`); Filament'in şekil tamponu k
 | Konuşan avatar ekranında kayıtlı resimlerle ayna | 34–38 | 81–92 |
 
 Mac'te dört sınama karesi (768×768) eski yolla piksel piksel aynı çıktı (en büyük fark 0). Kod ortak
-olduğu için iPhone da artık böyle çiziyor; **iPhone'da çalıştırılmadı** (telefon bağlı değildi,
-yalnızca derlendi). Ayna ayrıca, çizim iki saniye üst üste 28 kare/sn'nin altında kalırsa hafif
+olduğu için iPhone da artık böyle çiziyor. iPhone 13'te aynı gün kamerasız denendi (aşağıdaki
+"iPhone'da doğrulama"). Ayna ayrıca, çizim iki saniye üst üste 28 kare/sn'nin altında kalırsa hafif
 kademeye geçecek biçimde yazıldı (`SpeakingScreen.watchPace`); bu düzeltmeden sonra A56'da hiç
 devreye girmedi, yani gerçek bir telefonda çalışırken görülmedi.
 
@@ -1755,7 +1755,9 @@ yeni kareye başlamadan önce bir öncekinin ekran kartına verilmesini bekler. 
 artık değerle aynı karede kapanıyor. Bu gecikme büyük olasılıkla 3 Aralık'tan beri vardı (o zaman
 ölçülmedi): ekranda konuşurken dudaklar sesin gerisinde kalıyordu ve ses hiç dinlenmediği için
 görülmedi. Video dosyaları etkilenmez (kareler ekran dışında tek tek çizilir). iPhone, Filament'in
-"kareyi atla" tavsiyesine uyduğu için aynı sıra orada oluşmaz; iPhone'da ölçülmedi.
+"kareyi atla" tavsiyesine uyduğu için aynı sıra orada oluşmaz; iPhone 13'te ölçüldü: ekran kartı
+kareyi istekten 16–22 ms sonra bitiriyor (`-perf`, `DRAW` satırları; iOS karenin ekrana çıktığı anı
+bildirmiyor).
 Üç dakikalık ölçüm sınırla yinelendi (`--ei perf 180`, tam görünüm, kamerasız): ortalama 83,9 kare/sn, yüzde 1'lik dilim 82, 30'un altında saniye yok; en düşük saniye 50 ve en uzun boşluk 291 ms, ikisi de ilk 30 saniyede (sonraki dilimlerde en düşük 82–83); istekten ekrana 24–31 ms; ısı "hafif"ten "orta"ya çıktı (telefon öğleden beri çalışıyordu), bellek en çok 563 MB. Sınırsız hâliyle aynı ölçüm: ortalama 79,7, en düşük 65.
 
 **Son kamera denemesi (dördüncü).** Ayna 68 sn: ortalama 29,8 ölçüm/sn, 38,5 kare/sn çizim, en düşük
@@ -1792,6 +1794,24 @@ parçacığı önce durduruluyor, sonra yüzey kapanırken ondan yanıt bekleniy
 ve `surfaceDestroyed`; işlenmiş kodda da böyleydi, ne zamandan beri olduğuna bakılmadı). Artık çizici durdurulurken
 serbest bırakılıyor ve yüzey, iş parçacığının bitmesini bekliyor. Telefonda konuşan avatar ekranına
 iki kez girilip geri dönüldü: ana ekran avatarıyla geliyor, donma yok.
+
+**iPhone'da doğrulama (iPhone 13, 7 Aralık, kamerasız).** Çizicideki değişiklik ortak olduğu için
+iPhone'da da denendi; önce telefonda kurulu eski sürümle, sonra yeni sürümle aynı ölçümler alındı:
+
+| | Eski sürüm (şekiller ekran kartında) | Yeni sürüm (şekiller işlemcide) |
+|---|---|---|
+| Ekran dışı çizim, 1170×1560 (`-fps`, ev / dış) | 70 / 71 kare/sn | 71 / 72 |
+| Ekran dışı çizim, 1170×2532 (ev) | 63 | 63 |
+| Büyük başvuru resmi (`-thumbs`, 1170×1463, dinlenen yüz) | – | eskisiyle piksel piksel aynı (en büyük fark 0) |
+| 3 dakika ekranda (`-perf … 180`) | 59,6 kare/sn (3 Aralık) | 59,6; en düşük saniye 52, 30'un altında saniye yok, en uzun boşluk 109 ms, ısı "nominal", bellek en çok 266 MB |
+
+Otomatik sınamaların iPhone'luk üçü de geçti (`tests/run.py --iphone`, toplam 21/21): akış ve konuşma
+ağırlıkları Mac'le aynı, 8,27 sn'lik video 5,10 sn'de hazır, dosyadaki kareler telefonun çizdikleriyle
+255'te 0,8–1,3 farkla aynı. Videonun konuşan üç karesine gözle bakıldı (ağız açılıyor, kirpikler
+yerinde). Yani iPhone'da görüntü ve hız değişmedi; A56'daki kazanç orada yok, çünkü iPhone'un ekran
+kartı şekilleri zaten ucuza topluyordu. Görülmeyenler: hareketli bir karenin eski sürümle piksel
+karşılaştırması (yalnızca dinlenen yüz karşılaştırıldı; hareketli kareler Mac'te karşılaştırılmıştı),
+ekrandaki avatara gözle bakılması ve canlı ayna (kamera açılmadı).
 
 **MediaPipe'ın vermedikleri.** İki kayıtta `cheekPuff` hiç yükselmedi (en çok 0,002); dudak büzme
 (`mouthPucker`, `mouthFunnel`) ve ağzın yana kayması ARKit'e göre zayıf geliyor. Düzeltilmedi.

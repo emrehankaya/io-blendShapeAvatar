@@ -25,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)resizeToWidth:(int)width height:(int)height;
 /// One frame to the screen. NO when the frame was skipped.
 - (BOOL)draw;
+/// How late the latest frame known is, in seconds from the draw that asked for it (avatar::Renderer::lateness):
+/// taken up by the renderer's thread, sent, finished by the GPU, shown. Negative where the system does not say.
+- (void)latenessInto:(double *)out;
 /// One frame that is never skipped; returns when the GPU has finished it. For timing.
 - (void)drawAndWait;
 /// One off-screen frame as RGBA8 (top row first), or nil.
