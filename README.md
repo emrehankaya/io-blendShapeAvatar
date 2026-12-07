@@ -118,8 +118,11 @@ ayrıntılı belgede yazılı:
 - Android'de yüz, derinlik sensörü olmadığı için iPhone'dakinden daha az ayrıntılı
   (0,97 mm'ye karşı 0,35 mm) ve avatar üretimi daha yavaş.
 - Canlı aynada baş yalnızca sağa–sola döner; şablonda dil şekli yok.
-- Parça parça gelen (akış) ses ve video çıktısı yalnızca iPhone'da var; akışın kaynağı şimdilik
-  parçalara bölünmüş bir klip, gerçek bir ses servisi değil.
+- Parça parça gelen (akış) sesin kaynağı şimdilik parçalara bölünmüş bir klip, gerçek bir ses
+  servisi değil. Akış ve video çıktısı iki telefonda da var; Android'de video daha yavaş hazırlanır
+  (aynı klip için 5,5 sn'ye karşı 24,6 sn).
+- Android'de çekim kılavuzu ve canlı ayna gerçek bir yüzle denenmedi; çizim hızı kirpiklerle
+  yalnızca 60 saniye ölçüldü (ortalama 36,5 kare/sn), 3 dakikalık ölçüm yinelenmedi.
 
 ## Kullanılan açık kaynak bileşenler
 
