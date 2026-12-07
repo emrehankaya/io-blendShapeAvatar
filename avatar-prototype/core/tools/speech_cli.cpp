@@ -133,6 +133,37 @@ int main(int argc, char** argv) {
                     ++failures;
                 }
             }
+            // Lids with a gain, for a tracker whose blink stops well short of 1 for a shut eye: counted from the rest,
+            // multiplied, and never past shut; a jaw with a gain may pass 1.
+            {
+                c = avc_controller_create_face(pointers.data(), int(pointers.size()), &speech);
+                const char* lid_names[] = {"eyeBlink_L", "eyeBlink_R", "jawOpen"};
+                const float lid_rest[] = {0.18f, 0.18f, 0.0f}, lid_gains[] = {2.4f, 2.4f, 1.5f};
+                avc_controller_set_live_rest(c, AVC_FACE_LIVE, lid_names, lid_rest, 3, 1);
+                avc_controller_set_live_gains(c, AVC_FACE_LIVE, lid_names, lid_gains, 3, 1);
+                int jaw = avc_controller_shape_index(c, "jawOpen"), right = avc_controller_shape_index(c, "eyeBlinkRight"), left = avc_controller_shape_index(c, "eyeBlinkLeft");
+                // fed: the person's left lid, right lid, jaw; expected: the avatar's right lid, left lid, jaw
+                const float cases[][6] = {{0.18f, 0.18f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.385f, 0.18f, 0.5f, 0.6f, 0.0f, 0.75f},
+                                          {0.6f, 0.53f, 1.0f, 1.0f, 1.0f, 1.5f}, {1.0f, 0.1f, 0.2f, 1.0f, 0.0f, 0.3f}};
+                double now = 0, worst = 0;
+                for (const auto& one : cases) {
+                    for (int i = 0; i < 90; ++i) {
+                        now += 1 / 60.0;
+                        float fed[] = {one[0], one[1], one[2]};
+                        avc_controller_set_live(c, AVC_FACE_LIVE, lid_names, fed, 3, 1);
+                        avc_controller_evaluate(c, now, row.data());
+                    }
+                    worst = std::max(worst, double(std::fabs(row[size_t(right)] - one[3])));
+                    worst = std::max(worst, double(std::fabs(row[size_t(left)] - one[4])));
+                    worst = std::max(worst, double(std::fabs(row[size_t(jaw)] - one[5])));
+                }
+                avc_controller_free(c);
+                std::printf("live layer's lids with a gain (never past shut): largest difference from the expected weights %.3g\n", worst);
+                if (jaw < 0 || right < 0 || left < 0 || worst > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the live layer's lids with a gain are not as expected (%.3g)\n", worst);
+                    ++failures;
+                }
+            }
             // Brows. The tracker gives one value for both inner brows; an avatar with a shape for each side must get it on
             // the side whose outer brow is up, and on both when the outer brows are level. Gains multiply what is left
             // after the rest is taken off. Mirrored: the person's left is the avatar's right.

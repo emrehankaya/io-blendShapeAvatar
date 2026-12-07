@@ -81,6 +81,8 @@ void avc_controller_set_live_rest(avc_controller* controller, int layer, const c
 // is multiplied by the gain before it becomes the shape's weight; a weight may then pass 1. For a tracker whose
 // value 1 means more or less movement than the avatar's shape makes at weight 1 (ARKit's brows move its own
 // face mesh up to twice as far as this rig's brow shapes move the avatar: tools/eval_live_shapes.py).
+// The lids are the exception: eyeBlinkLeft and eyeBlinkRight stop at 1, a shut eye, whatever their gain (for a
+// tracker that never reports a shut eye as 1: MediaPipe's blink is 0.5 to 0.75 for an eye that is shut).
 // Same names and mirror as set_live; values not named keep a gain of 1. count 0 puts every gain back to 1.
 void avc_controller_set_live_gains(avc_controller* controller, int layer, const char* const* names, const float* gains, int count, int mirror);
 // Lips that part further than the tracker means. Some of the avatar's shapes part its lips although the same value

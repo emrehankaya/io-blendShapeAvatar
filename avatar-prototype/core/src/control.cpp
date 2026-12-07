@@ -259,7 +259,10 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
         if (it->second == controller->inner_left || it->second == controller->inner_right) sides_given = true;
         if (it->second == controller->outer_left) outer_left = value;
         if (it->second == controller->outer_right) outer_right = value;
-        l->values[size_t(it->second)] = value * l->gain[size_t(it->second)];
+        float weight = value * l->gain[size_t(it->second)];
+        // A lid cannot shut further than shut, whatever its gain says.
+        if (it->second == controller->blink_left || it->second == controller->blink_right) weight = std::min(weight, 1.0f);
+        l->values[size_t(it->second)] = weight;
     }
     if (l->brows_seen) {
         // The picture says which brow is up and how far; the tracker's value counts on the side that is up.
