@@ -16,12 +16,25 @@ object Native {
     @JvmStatic external fun speechFromWav(modelPath: String, wavPath: String, closuresPath: String, namesPath: String, rigPath: String, configPath: String, dumpPath: String, info: DoubleArray): FloatArray?
     @JvmStatic external fun wavSamples(wavPath: String, rate: IntArray): FloatArray?
 
+    // Speech that arrives piece by piece (see SpeechStream.kt). info: frames per second, lookahead seconds, values per frame.
+    @JvmStatic external fun createSpeechStream(modelPath: String, configPath: String, rigPath: String, closuresPath: String, sampleRate: Double,
+                                               shapeNames: Array<String>, info: DoubleArray): Long
+    @JvmStatic external fun pushSpeechStream(handle: Long, samples: FloatArray): FloatArray
+    @JvmStatic external fun finishSpeechStream(handle: Long): FloatArray
+    @JvmStatic external fun destroySpeechStream(handle: Long)
+
     // The face: the shared layered controller (a speech clip, the person's own face followed live, blinks on top).
     // Use a face from one thread.
     @JvmStatic external fun createFace(shapeNames: Array<String>): Long
     @JvmStatic external fun setFaceSpeech(handle: Long, frames: FloatArray, fps: Double)
+    @JvmStatic external fun appendFaceSpeech(handle: Long, frames: FloatArray, fps: Double)
     @JvmStatic external fun faceWeights(handle: Long, now: Double, heard: Double, weights: FloatArray)
     @JvmStatic external fun setFaceLive(handle: Long, names: Array<String>, values: FloatArray, mirror: Boolean)
+    /** which 0: the resting face's values; 1: gains; 2: mouthClose per unit, `most` the most of it. See native.cpp. */
+    @JvmStatic external fun setFaceLiveTable(handle: Long, which: Int, names: Array<String>, values: FloatArray, most: Float, mirror: Boolean)
+    @JvmStatic external fun setFaceLiveBrows(handle: Long, rise: FloatArray?, mirror: Boolean)
+    @JvmStatic external fun browHeights(points: FloatArray, heights: FloatArray): Boolean
+    @JvmStatic external fun restingValue(values: FloatArray, count: Int): Float
     @JvmStatic external fun faceLiveActivity(handle: Long): Float
     @JvmStatic external fun destroyFace(handle: Long)
 
@@ -30,5 +43,13 @@ object Native {
     @JvmStatic external fun loadAvatar(handle: Long, avatarDir: String, resources: String, scene: String, width: Int, height: Int, extra: String): String?
     @JvmStatic external fun resizeRenderer(handle: Long, width: Int, height: Int)
     @JvmStatic external fun drawFrame(handle: Long, weights: FloatArray, yaw: Float, force: Boolean): Boolean
+    /** Where each blendshape acts in the picture as drawn now: per shape x, y (fractions of the picture) and 1 when it faces the camera. */
+    @JvmStatic external fun anchors(handle: Long, out: FloatArray): Int
+    // Off screen, for a video (VideoExport.kt): loadAvatar and destroyRenderer as above; the frame comes back as the
+    // planes of a YUV 4:2:0 picture and, when rgba is not null, as it was drawn.
+    @JvmStatic external fun createOffscreenRenderer(width: Int, height: Int): Long
+    @JvmStatic external fun drawFrameYuv(handle: Long, weights: FloatArray, yaw: Float, width: Int, height: Int,
+                                         y: java.nio.ByteBuffer, yRow: Int, u: java.nio.ByteBuffer, uRow: Int, uStep: Int,
+                                         v: java.nio.ByteBuffer, vRow: Int, vStep: Int, rgba: ByteArray?): Boolean
     @JvmStatic external fun destroyRenderer(handle: Long)
 }

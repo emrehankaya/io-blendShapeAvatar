@@ -43,7 +43,18 @@ class AvatarView(
     @Volatile private var clock: (() -> Double?)? = clock
     /** The person's own face, followed live (LiveFace.latest): while it gives measurements the avatar mirrors them. */
     @Volatile var live: (() -> LiveFace.Frame?)? = null
+    /**
+     * Called on the drawing thread after every picture, while set, with the weights the face has and where each
+     * blendshape acts in the picture (Native.anchors): what the filters lay over the avatar. The arrays are reused.
+     */
+    @Volatile var onDrawn: ((FloatArray, FloatArray) -> Unit)? = null
+    private val anchors = FloatArray(shapeNames.size * 3)
+    /** Called on the drawing thread with the weights of every picture drawn while a face is followed (for a recording). */
+    @Volatile var onLiveWeights: ((FloatArray) -> Unit)? = null
+    @Volatile private var stream: StreamPlayback? = null
+    private var streamTaken = 0         // values of the stream's frames already given to the face; drawing thread only
     private var liveStamp = -1
+    private var liveRestStamp = -1
     private var liveYaw = 0f
     private var renderer = 0L           // touched only on the drawing thread
     private var face = 0L               // likewise
@@ -113,6 +124,23 @@ class AvatarView(
         }
     }
 
+    /**
+     * Speech that is still arriving (null: none): the face speaks its frames as they come, at the moment the
+     * stream says is being heard, and the take set with setSpeech waits until the stream is taken away again.
+     */
+    fun setStream(stream: StreamPlayback?) {
+        this.stream = null
+        handler.post {
+            streamTaken = 0
+            if (stream != null) {
+                if (face != 0L) Native.setFaceSpeech(face, FloatArray(0), 30.0)
+            } else {
+                loadSpeech()
+            }
+            this.stream = stream
+        }
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         Choreographer.getInstance().postFrameCallback(this)
@@ -120,12 +148,21 @@ class AvatarView(
         val clock = clock
         val count = frames?.size ?: 0
         // Where in the take to be: looping on the view's clock, or where the sound is; negative = the face rests.
+        val stream = stream
         val heard = when {
+            stream != null -> {
+                val fresh = stream.framesFrom(streamTaken)
+                if (fresh.isNotEmpty()) {
+                    Native.appendFaceSpeech(face, fresh, stream.fps)
+                    streamTaken += fresh.size
+                }
+                stream.advance() ?: -1.0
+            }
             count == 0 -> -1.0
             clock == null -> t % (count / 30.0)
             else -> clock.invoke() ?: -1.0
         }
-        if (clock != null && heard >= 0 && heard.toInt() != loggedSecond) {     // once per second of speech
+        if (stream == null && clock != null && heard >= 0 && heard.toInt() != loggedSecond) {     // once per second of speech
             loggedSecond = heard.toInt()
             Log.i("AvatarProto", "SPEECH heard %.3f s, frame %d of %d".format(heard, minOf((heard * 30).toInt(), count - 1), count))
         } else if (heard < 0) {
@@ -135,16 +172,31 @@ class AvatarView(
             if (frame.stamp != liveStamp) {
                 liveStamp = frame.stamp
                 // Named for the picture as shown, which is how the avatar faces the person: no swap (see LiveFace).
+                if (frame.restStamp != liveRestStamp) {
+                    // The resting face has been measured (again): the avatar counts from there, with the brows'
+                    // gains and the lips' seal the iPhone uses.
+                    liveRestStamp = frame.restStamp
+                    Native.setFaceLiveTable(face, 0, frame.names, frame.rest ?: FloatArray(0), 0f, false)
+                    Native.setFaceLiveTable(face, 1, LiveFace.avatarGains.keys.toTypedArray(), LiveFace.avatarGains.values.toFloatArray(), 0f, false)
+                    Native.setFaceLiveTable(face, 2, LiveFace.avatarLipSeal.keys.toTypedArray(), LiveFace.avatarLipSeal.values.toFloatArray(),
+                        LiveFace.avatarLipSealMost, false)
+                }
+                Native.setFaceLiveBrows(face, frame.browRise, false)
                 Native.setFaceLive(face, frame.names, frame.values, false)
                 liveYaw = frame.yaw
             }
         }
         Native.faceWeights(face, t, heard, weights)
+        if (live != null) onLiveWeights?.invoke(weights)
         // The slow sway gives way to the person's own head turn while their face is followed: a face turned
         // to the right of the small picture turns the avatar to the right of the screen (the limit keeps it in view).
         val followed = Native.faceLiveActivity(face)
         val yaw = (12 * sin(t * 0.4)).toFloat() * (1 - followed) + (-liveYaw).coerceIn(-40f, 40f) * followed
         val drawn = Native.drawFrame(renderer, weights, yaw, force)
+        onDrawn?.let {
+            Native.anchors(renderer, anchors)
+            it(weights, anchors)
+        }
         onFrame?.invoke(drawn, frameTimeNanos)
     }
 

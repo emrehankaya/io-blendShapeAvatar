@@ -29,18 +29,25 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *   home (the chosen avatar, alive)  ->  capture  ->  processing  ->  the speaking avatar
  *
  * Without arguments the app opens on the home screen. For checks from a computer:
- *   adb shell am start -n com.emrehan.avatarproto/.MainActivity --ei capture 1     opens the camera
+ *   adb shell am start -n com.emrehan.avatarproto/.MainActivity --ei capture 1     opens the camera (--ez guidelog true: every
+ *                                    measurement of the guidance goes to the log as a GUIDEALL line)
  *   ... --es process <session>       makes the avatar from the capture session <app folder>/<session> (the app makes the folder
  *                                    if it is missing: one made with adb cannot be listed). --ez nodepth true uses the photos
  *                                    only; --ez nonormals true leaves the normal model out. Prints PROCESS lines.
  *   ... --es speech <clip>           the chosen avatar speaks that clip (--ef volume 0 plays it silently); leaves
- *                                    speech_take.pack in the app folder for tools/compare_speech.py
+ *                                    speech_take.pack in the app folder for tools/compare_speech.py. --ez stream true hands
+ *                                    the clip over in pieces, as a voice service would (STREAM lines); --ez stall true stops
+ *                                    the sending for a second and a half, three seconds in. --es video dikey|kare|yatay
+ *                                    makes a video of the clip instead (VIDEO lines; the file goes to <app folder>/Videolar);
+ *                                    --es videoframes 0,45,90 also keeps those frames as drawn in <app folder>/video_check.
+ *                                    --es overlay points|values and --ez clay true open the screen with those filters on
  *   ... --ei selftest 1              the developer screen's self test (SPEEDTEST, AVATAR, RENDER, FPS lines)
  *   ... --ei live 1                  the chosen avatar full screen, moved by a recorded clip's weights in a loop
  *   ... --ei perf 180                the same, measured for 180 s (PERF lines)
  *   ... --es guidetest <folder>      runs the capture guidance's face measurement on the photos in <app folder>/<folder>
  *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines)
  *   ... --es livetest <folder>       runs the mirror's face measurement on the photos in <app folder>/<folder>
+ *   ... --ei thumbs 1                draws every avatar's small picture again, as the drawing is now (THUMBS lines)
  */
 class MainActivity : Activity(), Navigator {
     private lateinit var shared: File
@@ -81,6 +88,7 @@ class MainActivity : Activity(), Navigator {
             intent.getStringExtra("livetest") != null -> { tools(); inBackground { liveTest(intent.getStringExtra("livetest")!!) } }
             intent.getIntExtra("selftest", 0) > 0 -> { tools(); inBackground { selfTest() } }
             guideFolder != null -> { tools(); inBackground { guideTest(guideFolder) } }
+            intent.getIntExtra("thumbs", 0) > 0 -> { tools(); inBackground { redrawThumbnails() } }
             intent.getIntExtra("capture", 0) > 0 -> capture()
             else -> home()
         }
@@ -135,7 +143,8 @@ class MainActivity : Activity(), Navigator {
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1)
         }
-        show(CaptureScreen(this, shared, onFinish = { folder -> process(folder) }, onCancel = { home() }), lightBars = false)
+        show(CaptureScreen(this, shared, onFinish = { folder -> process(folder) }, onCancel = { home() },
+            logGuide = intent.getBooleanExtra("guidelog", false)), lightBars = false)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -165,7 +174,14 @@ class MainActivity : Activity(), Navigator {
     private fun showSpeaking(avatar: File, autoplay: String?) {
         show(SpeakingScreen(this, avatar, resourcesPath, shapeNames, clips(), this, autoplay,
             volume = intent.getFloatExtra("volume", 1f), dump = if (autoplay != null) File(shared, "speech_take.pack").absolutePath else "",
-            startMirror = intent.getIntExtra("mirror", 0) > 0), lightBars = false)
+            startMirror = intent.getIntExtra("mirror", 0) > 0, streamed = intent.getBooleanExtra("stream", false),
+            stall = intent.getBooleanExtra("stall", false), shared = shared, video = VideoExport.Shape.named(intent.getStringExtra("video")),
+            videoFrames = (intent.getStringExtra("videoframes") ?: "").split(",").mapNotNull { it.trim().toIntOrNull() }.toSet(),
+            overlay = when (intent.getStringExtra("overlay")) {
+                "points" -> FaceOverlayView.Kind.POINTS
+                "values" -> FaceOverlayView.Kind.VALUES
+                else -> FaceOverlayView.Kind.NONE
+            }, clay = intent.getBooleanExtra("clay", false)), lightBars = false)
     }
 
     /** The developer screen: the self test and a log of what ran. */
@@ -211,6 +227,7 @@ class MainActivity : Activity(), Navigator {
 
     override fun onPause() {
         if (screen is CaptureScreen) home()         // the camera is released whenever the app leaves the screen
+        (screen as? SpeakingScreen)?.paused()
         super.onPause()
     }
 
@@ -255,6 +272,20 @@ class MainActivity : Activity(), Navigator {
 
     // ---- checks from a computer
 
+    /** Every avatar's small picture, drawn again (after the drawing has changed: eyes, lashes). */
+    private fun redrawThumbnails() {
+        val avatars = library.avatars.mapNotNull { it.avatar }
+        var drawn = 0
+        for (avatar in avatars) {
+            val started = System.nanoTime()
+            val ok = AvatarLibrary.writeThumbnail(avatar, resourcesPath)
+            if (ok) drawn += 1
+            say("THUMBS %s: %s, %.2f s".format(avatar.parentFile?.name, if (ok) "drawn" else "could not be drawn", (System.nanoTime() - started) / 1e9))
+        }
+        runOnUiThread { library.reload() }
+        say("THUMBS done: $drawn of ${avatars.size}")
+    }
+
     /** The chosen avatar full screen, moved by a recorded clip's weights in a loop; with seconds > 0, measured. */
     private fun showMeasured(seconds: Int) {
         val avatar = library.current?.avatar ?: File(shared, "avatar_selftest").takeIf { File(it, "avatar.job").exists() }
@@ -284,15 +315,16 @@ class MainActivity : Activity(), Navigator {
         val dir = File(shared, folder).apply { mkdirs() }
         val photos = (dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
         if (photos.isEmpty()) return say("LIVETEST error: ${dir.path} içinde .jpg yok")
-        val face = LiveFace(this)
+        val face = LiveFace(this, video = false)       // unrelated photos: each face is found anew
         for (photo in photos) {
             var bitmap = BitmapFactory.decodeFile(photo.path, BitmapFactory.Options().apply { inSampleSize = 4 }) ?: continue
             val turn = when (runCatching { android.media.ExifInterface(photo.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
                 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
             }
             if (turn != 0f) bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
-            val frame = face.measure(Bitmap.createScaledBitmap(bitmap, 240, 320, true))
-            say("LIVETEST ${photo.name}: " + (frame?.let { "${it.values.size} values; " + face.describe(it) } ?: "no face"))
+            val frame = face.measure(Bitmap.createScaledBitmap(bitmap, LiveFace.WIDTH, LiveFace.HEIGHT, true))
+            say("LIVETEST ${photo.name}: " + (frame?.let { "${it.values.size} values; " + face.describe(it) +
+                "; heights " + (it.brows?.joinToString(" ") { h -> "%.3f".format(h) } ?: "-") } ?: "no face"))
         }
         face.close()
         say("LIVETEST done")

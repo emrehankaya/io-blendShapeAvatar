@@ -30,6 +30,20 @@ std::string str(JNIEnv* env, jstring s) {
     env->ReleaseStringUTFChars(s, chars);
     return out;
 }
+
+// A Java array of strings, kept alive for as long as the C strings in `pointers` are used.
+struct Names {
+    std::vector<std::string> text;
+    std::vector<const char*> pointers;
+    Names(JNIEnv* env, jobjectArray names, jsize count) {
+        for (jsize i = 0; i < count; ++i) {
+            auto name = (jstring) env->GetObjectArrayElement(names, i);
+            text.push_back(str(env, name));
+            env->DeleteLocalRef(name);
+        }
+        for (const std::string& n : text) pointers.push_back(n.c_str());
+    }
+};
 } // namespace
 
 extern "C" {
@@ -224,6 +238,98 @@ Java_com_emrehan_avatarproto_Native_wavSamples(JNIEnv* env, jclass, jstring wavP
     return out;
 }
 
+// ---- speech that arrives piece by piece (avc_speech_stream_*): pushed whole or in pieces of any
+// size, a clip gives the same frames as speechFromWav. Use a stream from one thread at a time.
+
+namespace {
+struct Stream {
+    avc_speech_model* model = nullptr;
+    avc_speech_stream* stream = nullptr;
+    int taken = 0;          // frames handed out so far
+    int width = 0;          // values per frame
+};
+
+// The frames made since the last call, row after row.
+jfloatArray freshFrames(JNIEnv* env, Stream* s, int made) {
+    int count = std::max(made - s->taken, 0);
+    std::vector<float> out(size_t(count) * size_t(s->width));
+    int copied = count > 0 ? avc_speech_stream_read(s->stream, s->taken, count, out.data()) : 0;
+    s->taken += copied;
+    jfloatArray result = env->NewFloatArray(jsize(copied * s->width));
+    if (copied > 0) env->SetFloatArrayRegion(result, 0, jsize(copied * s->width), out.data());
+    return result;
+}
+} // namespace
+
+// sampleRate: of the samples that will be pushed (one channel, -1...1). closuresPath may be empty.
+// info gets: frames per second, seconds a frame needs beyond its own moment, values per frame. 0 on failure.
+JNIEXPORT jlong JNICALL
+Java_com_emrehan_avatarproto_Native_createSpeechStream(JNIEnv* env, jclass, jstring modelPath, jstring configPath, jstring rigPath, jstring closuresPath,
+                                                        jdouble sampleRate, jobjectArray shapeNames, jdoubleArray info) {
+    char error[256] = "";
+    avc_speech_model* model = avc_speech_model_load(str(env, modelPath).c_str(), error, sizeof(error));
+    if (!model) {
+        LOG("STREAM error: %s", error);
+        return 0;
+    }
+    avc_speech_options options;
+    avc_speech_default_options(&options);
+    std::ifstream rig(str(env, rigPath));
+    double mm = 0, seal = 0;
+    if (rig >> mm >> seal) {
+        options.jaw_mm_per_unit = mm;
+        options.seal_ratio = seal;
+    }
+    std::string config = str(env, configPath);
+    options.config_path = config.c_str();
+    Names names(env, shapeNames, env->GetArrayLength(shapeNames));
+    avc_speech_stream* made = avc_speech_stream_create(model, sampleRate, names.pointers.data(), int(names.pointers.size()), &options, error, sizeof(error));
+    if (!made) {
+        LOG("STREAM error: %s", error);
+        avc_speech_model_free(model);
+        return 0;
+    }
+    std::string closures = str(env, closuresPath);
+    if (!closures.empty() && avc_speech_stream_add_closures_json(made, closures.c_str(), error, sizeof(error)) < 0) LOG("STREAM closures: %s", error);
+    auto* s = new Stream();
+    s->model = model;
+    s->stream = made;
+    s->width = int(names.pointers.size());
+    if (info && env->GetArrayLength(info) >= 3) {
+        jdouble values[3] = {avc_speech_stream_fps(made), avc_speech_stream_lookahead(made), double(s->width)};
+        env->SetDoubleArrayRegion(info, 0, 3, values);
+    }
+    return reinterpret_cast<jlong>(s);
+}
+
+// More sound. Returns the frames it made possible (often none, for a short piece).
+JNIEXPORT jfloatArray JNICALL
+Java_com_emrehan_avatarproto_Native_pushSpeechStream(JNIEnv* env, jclass, jlong handle, jfloatArray samples) {
+    auto* s = reinterpret_cast<Stream*>(handle);
+    jsize count = env->GetArrayLength(samples);
+    jfloat* values = env->GetFloatArrayElements(samples, nullptr);
+    int made = avc_speech_stream_push(s->stream, values, size_t(count));
+    env->ReleaseFloatArrayElements(samples, values, JNI_ABORT);
+    return freshFrames(env, s, made);
+}
+
+// No more sound will come. Returns the frames the clip's end allows.
+JNIEXPORT jfloatArray JNICALL
+Java_com_emrehan_avatarproto_Native_finishSpeechStream(JNIEnv* env, jclass, jlong handle) {
+    auto* s = reinterpret_cast<Stream*>(handle);
+    char error[256] = "";
+    return freshFrames(env, s, avc_speech_stream_finish(s->stream, error, sizeof(error)));
+}
+
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_destroySpeechStream(JNIEnv*, jclass, jlong handle) {
+    auto* s = reinterpret_cast<Stream*>(handle);
+    if (!s) return;
+    avc_speech_stream_free(s->stream);
+    avc_speech_model_free(s->model);
+    delete s;
+}
+
 // ---- the face: the shared layered controller (avatar_core_control.h) as both apps use it, a speech
 // clip with blinks on top. Use a face from one thread.
 
@@ -261,6 +367,18 @@ Java_com_emrehan_avatarproto_Native_setFaceSpeech(JNIEnv* env, jclass, jlong han
     env->ReleaseFloatArrayElements(frames, values, JNI_ABORT);
 }
 
+// More frames at the end of the take the speech layer plays (a take that is still being made: streamed speech).
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_appendFaceSpeech(JNIEnv* env, jclass, jlong handle, jfloatArray frames, jdouble fps) {
+    auto* face = reinterpret_cast<Face*>(handle);
+    jsize count = env->GetArrayLength(frames);
+    int shapes = avc_controller_shape_count(face->controller);
+    if (count == 0 || shapes == 0) return;
+    jfloat* values = env->GetFloatArrayElements(frames, nullptr);
+    avc_controller_append_clip(face->controller, face->speech, values, int(count) / shapes, fps);
+    env->ReleaseFloatArrayElements(frames, values, JNI_ABORT);
+}
+
 // The weights for this moment. now: seconds on the view's own clock (drives the blinks); heard: seconds
 // into the speech clip, negative while nothing is playing.
 JNIEXPORT void JNICALL
@@ -289,6 +407,57 @@ Java_com_emrehan_avatarproto_Native_setFaceLive(JNIEnv* env, jclass, jlong handl
     jfloat* v = env->GetFloatArrayElements(values, nullptr);
     avc_controller_set_live(face->controller, AVC_FACE_LIVE, pointers.data(), v, int(count), mirror ? 1 : 0);
     env->ReleaseFloatArrayElements(values, v, JNI_ABORT);
+}
+
+// What the live layer makes of the tracker's values (avatar_core_control.h; names and mirror as in setFaceLive).
+// which 0: the values of the person's resting face, counted from there on (an empty array forgets them);
+// 1: how strongly the avatar answers each value; 2: how much mouthClose to add per unit of a value whose avatar
+// shape parts the lips further than the tracker means, `most` being the most of it that may be added.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setFaceLiveTable(JNIEnv* env, jclass, jlong handle, jint which, jobjectArray names, jfloatArray values, jfloat most, jboolean mirror) {
+    auto* face = reinterpret_cast<Face*>(handle);
+    jsize count = std::min(env->GetArrayLength(names), env->GetArrayLength(values));
+    Names text(env, names, count);
+    jfloat* v = env->GetFloatArrayElements(values, nullptr);
+    if (which == 0) avc_controller_set_live_rest(face->controller, AVC_FACE_LIVE, text.pointers.data(), v, int(count), mirror ? 1 : 0);
+    else if (which == 1) avc_controller_set_live_gains(face->controller, AVC_FACE_LIVE, text.pointers.data(), v, int(count), mirror ? 1 : 0);
+    else avc_controller_set_live_seal(face->controller, AVC_FACE_LIVE, text.pointers.data(), v, int(count), most, mirror ? 1 : 0);
+    env->ReleaseFloatArrayElements(values, v, JNI_ABORT);
+}
+
+// How far each half of each brow is above where it rests, as the camera's picture shows it (four values in the
+// order of browHeights); null: the picture has nothing to say and the tracker's own brow values count as they are.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setFaceLiveBrows(JNIEnv* env, jclass, jlong handle, jfloatArray rise, jboolean mirror) {
+    auto* face = reinterpret_cast<Face*>(handle);
+    float values[4] = {0, 0, 0, 0};
+    bool seen = rise && env->GetArrayLength(rise) == 4;
+    if (seen) env->GetFloatArrayRegion(rise, 0, 4, values);
+    avc_controller_set_live_brows(face->controller, AVC_FACE_LIVE, values, seen ? 1 : 0, mirror ? 1 : 0);
+}
+
+// The brows' heights from MediaPipe's 478 face points (x, y, z in pixels): the left brow's outer half, its inner
+// half, the right brow's outer half, its inner half (avc_brow_heights). False when the points cannot be a face.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_browHeights(JNIEnv* env, jclass, jfloatArray points, jfloatArray heights) {
+    if (env->GetArrayLength(points) < 478 * 3 || env->GetArrayLength(heights) < 4) return JNI_FALSE;
+    jfloat* p = env->GetFloatArrayElements(points, nullptr);
+    float out[4] = {0, 0, 0, 0};
+    int failed = avc_brow_heights(p, out);
+    env->ReleaseFloatArrayElements(points, p, JNI_ABORT);
+    if (failed) return JNI_FALSE;
+    env->SetFloatArrayRegion(heights, 0, 4, out);
+    return JNI_TRUE;
+}
+
+// Where a value rests, from the first `count` of what it has been lately (avc_resting_value).
+JNIEXPORT jfloat JNICALL
+Java_com_emrehan_avatarproto_Native_restingValue(JNIEnv* env, jclass, jfloatArray values, jint count) {
+    jsize n = std::min(env->GetArrayLength(values), jsize(count));
+    jfloat* v = env->GetFloatArrayElements(values, nullptr);
+    float rest = avc_resting_value(v, int(n));
+    env->ReleaseFloatArrayElements(values, v, JNI_ABORT);
+    return rest;
 }
 
 // 0..1: how much the live face counts right now.
@@ -355,6 +524,81 @@ Java_com_emrehan_avatarproto_Native_drawFrame(JNIEnv* env, jclass, jlong handle,
     env->ReleaseFloatArrayElements(weights, values, JNI_ABORT);
     screen->renderer->setYaw(yaw);
     return screen->renderer->draw(force) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Where each blendshape acts in the picture as it is drawn now (avatar::Renderer::anchors): x, y as fractions of the
+// picture and 1 when the point faces the camera, per shape. Returns the number of shapes written.
+JNIEXPORT jint JNICALL
+Java_com_emrehan_avatarproto_Native_anchors(JNIEnv* env, jclass, jlong handle, jfloatArray out) {
+    auto* screen = reinterpret_cast<Screen*>(handle);
+    size_t shapes = size_t(env->GetArrayLength(out)) / 3;
+    std::vector<float> values(shapes * 3);
+    size_t written = screen->renderer->anchors(values.data(), shapes);
+    env->SetFloatArrayRegion(out, 0, jsize(written * 3), values.data());
+    return jint(written);
+}
+
+// ---- drawing off screen, for a video: the same renderer without a surface.
+
+JNIEXPORT jlong JNICALL
+Java_com_emrehan_avatarproto_Native_createOffscreenRenderer(JNIEnv*, jclass, jint width, jint height) {
+    auto* screen = new Screen();
+    try {
+        screen->renderer = new avatar::Renderer(nullptr, width, height);
+        return reinterpret_cast<jlong>(screen);
+    } catch (const std::exception& e) {
+        LOG("RENDER error: %s", e.what());
+        delete screen;
+        return 0;
+    }
+}
+
+// One frame with these weights and camera angle, drawn off screen and handed over as a video encoder wants it:
+// the three planes of a YUV 4:2:0 picture (BT.709, video range), each a direct buffer with the distance between
+// its rows and between its samples (the planes of MediaCodec's input Image). rgba, when not null, also receives
+// the picture as it was drawn (width x height x 4, top row first). False when the frame could not be read.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_drawFrameYuv(JNIEnv* env, jclass, jlong handle, jfloatArray weights, jfloat yaw, jint width, jint height,
+                                                 jobject yPlane, jint yRow, jobject uPlane, jint uRow, jint uStep, jobject vPlane, jint vRow, jint vStep,
+                                                 jbyteArray rgba) {
+    auto* screen = reinterpret_cast<Screen*>(handle);
+    jsize count = env->GetArrayLength(weights);
+    jfloat* values = env->GetFloatArrayElements(weights, nullptr);
+    screen->renderer->setWeights(values, (size_t) count);
+    env->ReleaseFloatArrayElements(weights, values, JNI_ABORT);
+    screen->renderer->setYaw(yaw);
+    std::vector<uint8_t> picture;
+    if (!screen->renderer->drawAndRead(picture) || picture.size() != size_t(width) * size_t(height) * 4) return JNI_FALSE;
+    if (rgba && env->GetArrayLength(rgba) >= jsize(picture.size())) {
+        env->SetByteArrayRegion(rgba, 0, jsize(picture.size()), reinterpret_cast<const jbyte*>(picture.data()));
+    }
+    auto* y = static_cast<uint8_t*>(env->GetDirectBufferAddress(yPlane));
+    auto* u = static_cast<uint8_t*>(env->GetDirectBufferAddress(uPlane));
+    auto* v = static_cast<uint8_t*>(env->GetDirectBufferAddress(vPlane));
+    if (!y || !u || !v) return JNI_FALSE;
+    // The planes must hold what is written here.
+    jlong needY = jlong(yRow) * (height - 1) + width;
+    jlong needC = jlong(height / 2 - 1), cols = jlong(width / 2 - 1);
+    if (env->GetDirectBufferCapacity(yPlane) < needY || env->GetDirectBufferCapacity(uPlane) < needC * uRow + cols * uStep + 1 ||
+        env->GetDirectBufferCapacity(vPlane) < needC * vRow + cols * vStep + 1) return JNI_FALSE;
+    const uint8_t* p = picture.data();
+    for (int row = 0; row < height; ++row) {
+        const uint8_t* in = p + size_t(row) * size_t(width) * 4;
+        uint8_t* out = y + size_t(row) * size_t(yRow);
+        for (int col = 0; col < width; ++col, in += 4) out[col] = uint8_t(((47 * in[0] + 157 * in[1] + 16 * in[2] + 128) >> 8) + 16);
+    }
+    for (int row = 0; row < height / 2; ++row) {
+        const uint8_t* a = p + size_t(2 * row) * size_t(width) * 4;
+        const uint8_t* b = a + size_t(width) * 4;
+        uint8_t* outU = u + size_t(row) * size_t(uRow);
+        uint8_t* outV = v + size_t(row) * size_t(vRow);
+        for (int col = 0; col < width / 2; ++col, a += 8, b += 8) {
+            int r = (a[0] + a[4] + b[0] + b[4] + 2) >> 2, g = (a[1] + a[5] + b[1] + b[5] + 2) >> 2, bl = (a[2] + a[6] + b[2] + b[6] + 2) >> 2;
+            outU[size_t(col) * size_t(uStep)] = uint8_t(((-26 * r - 87 * g + 112 * bl + 128) >> 8) + 128);
+            outV[size_t(col) * size_t(vStep)] = uint8_t(((112 * r - 102 * g - 10 * bl + 128) >> 8) + 128);
+        }
+    }
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL

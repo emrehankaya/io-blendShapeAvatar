@@ -88,6 +88,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "iris") in >> irisTexture >> irisSide >> irisRadius;
         else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
         else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
+        else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "part") {
             Part p;
             in >> p.name >> p.material >> p.offset >> p.count >> p.color[0] >> p.color[1] >> p.color[2] >> p.roughness >> p.texture >> p.texW >> p.texH;
@@ -103,6 +104,14 @@ bool Job::parse(const std::string& text, std::string& error) {
     if (!vertexCount || parts.empty()) {
         error = "job is missing mesh or parts";
         return false;
+    }
+    if (clay) {
+        for (Part& p : parts) {
+            if (p.material != "skin") continue;
+            p.color[0] = 0.74f; p.color[1] = 0.74f; p.color[2] = 0.76f;
+            p.texture = "-";
+            p.texW = p.texH = 0;
+        }
     }
     return true;
 }

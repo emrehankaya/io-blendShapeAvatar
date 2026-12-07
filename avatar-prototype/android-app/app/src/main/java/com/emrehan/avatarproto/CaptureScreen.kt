@@ -151,11 +151,12 @@ class ScanOverlay(context: Context) : View(context) {
  * folder capture_<date>_<time>, made when the first photo is about to be taken.
  * onFinish gets the session's folder; onCancel is called when the person gives up.
  */
-class CaptureScreen(context: Context, private val root: File, private val onFinish: (File) -> Unit, private val onCancel: () -> Unit) :
+class CaptureScreen(context: Context, private val root: File, private val onFinish: (File) -> Unit, private val onCancel: () -> Unit,
+                    logGuide: Boolean = false) :
     LinearLayout(context), SurfaceHolder.Callback {
 
     private val camera = FrontCamera(context)
-    private val guide = FaceGuide(context)
+    private val guide = FaceGuide(context, logGuide)
     private var folder = newFolder()
     private val shots = ArrayList<String>()
     private var ready = false
@@ -345,7 +346,7 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
                     gravity = Gravity.CENTER_HORIZONTAL
                     addView(Ui.chip(context, "Elle çek", Color.argb(if (guide.available) 31 else 61, 255, 255, 255), Color.WHITE, Icon.Kind.CAMERA, 44).apply { setOnClickListener { shoot() } },
                         LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(Ui.label(context, if (guide.available) "Poz uygun olunca fotoğraf kendiliğinden çekilir" else "Bu telefonda canlı ölçüm yok", 12f, Color.argb(128, 255, 255, 255)).apply {
+                    addView(Ui.label(context, if (guide.available) "Poz uygun olunca telefon hafifçe titrer; öylece durun, fotoğraf kendiliğinden çekilir" else "Bu telefonda canlı ölçüm yok", 12f, Color.argb(128, 255, 255, 255)).apply {
                         setPadding(0, Ui.dp(context, 8), 0, 0)
                     }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 })

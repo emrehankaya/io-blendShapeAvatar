@@ -22,26 +22,28 @@ Bu dal (`prototype`) çalışmanın tamamını taşır; `main` dalında yalnızc
 6. **Sürme.**
    - **Ses:** bir konuşma klibi → mel spektrogramı → dudak modeli → blendshape ağırlıkları.
    - **Canlı ayna:** ön kamera kişinin yüzünü izler, avatar aynadaki gibi aynısını yapar.
-   - **Filtreler (iPhone):** her blendshape'in yüzdeki yeri ve o anki değeri, avatarın üstünde gösterilebilir.
-7. **Video.** Konuşan avatar, sesiyle birlikte telefonda bir `.mp4` dosyasına yazılır (iPhone).
+   - **Filtreler:** her blendshape'in yüzdeki yeri ve o anki değeri, avatarın üstünde gösterilebilir.
+7. **Video.** Konuşan avatar, sesiyle birlikte telefonda bir `.mp4` dosyasına yazılır.
 
-## Durum (4 Aralık 2026)
+## Durum (7 Aralık 2026)
 
 | | iPhone 13 | Galaxy A56 | Mac |
 |---|---|---|---|
-| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,1 sn; 4 Aralık'tan beri normal modeli olmadan, uygulama 196 MB) | çalışıyor (15,2 sn; normal modeli işlemcide) | Python başvurusu |
-| Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
-| Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | yazıldı, **yalnızca emülatörde** görüldü | – |
-| Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | yazıldı, **yalnızca emülatörde** denendi | aynı kod, komut satırından |
-| Canlı ayna | çalışıyor, telefonda denendi (ARKit); 7 Aralık: kaşlar ARKit'in kastettiği kadar hareket ediyor; ARKit bu telefonda iki kaşı ayırmadığı için hangi kaşın kalktığı artık kamera görüntüsünden ölçülüyor (kayıt üzerinde ölçüldü, sınandı ve canlı yüzle denendi: tek kaş ayrı kalkıyor) | yazıldı, **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
-| Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | yok (ortak kod hazır) | aynı kod, komut satırından |
-| Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | yok | `speak.py` |
-| Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod derlemeye bağlandı, **telefonda denenmedi** | aynı kod; C++ ile Python birebir aynı |
-| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; kullanıcı telefonda baktı: iyi görünüyor | aynı ortak kod ve dosyalar, derleniyor, **telefonda denenmedi** | aynı kod |
-| Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | ortalama 43 fps (hafif kademede 60) | – |
+| Çekimden avatara, telefonda | çalışıyor (yaklaşık 4,1 sn; 4 Aralık'tan beri normal modeli olmadan, uygulama 196 MB) | çalışıyor (7 Aralık'ta bugünkü kodla 18,5 sn; 3 Aralık'ta 15,2 sn; normal modeli işlemcide) | Python başvurusu |
+| Yönlendirmeli otomatik çekim | çalışıyor, telefonda denendi | yazıldı; 7 Aralık'ta yan çekim sınırı kayıtlı fotoğraflarla ölçülüp 28°'den 24°'ye indirildi; **telefonda yüzle denenmedi** | – |
+| Avatar kitaplığı ve dört ekranlık akış | çalışıyor, telefonda denendi | oluşturma ve konuşan avatar ekranları 7 Aralık'ta telefonda görüldü; ana ekran ve çekim ekranı **yalnızca emülatörde** | – |
+| Sesle konuşma | çalışıyor (8 sn'lik klip 0,1 sn'de hazır) | çalışıyor, 7 Aralık'ta telefonda sessiz oynatmayla görüldü (ses kulakla dinlenmedi) | aynı kod, komut satırından |
+| Canlı ayna | çalışıyor, telefonda denendi (ARKit); 7 Aralık: kaşlar ARKit'in kastettiği kadar hareket ediyor; ARKit bu telefonda iki kaşı ayırmadığı için hangi kaşın kalktığı artık kamera görüntüsünden ölçülüyor (kayıt üzerinde ölçüldü, sınandı ve canlı yüzle denendi: tek kaş ayrı kalkıyor) | 7 Aralık: iPhone'daki dinlenme ölçümü, kaş ve dudak düzeltmeleri, kayıt taşındı; kayıtlı fotoğraflarda ölçüm çalışıyor; **canlı yüzle hiç çalışmadı** (MediaPipe) | – |
+| Parça parça gelen sesle konuşma (akış) | çalışıyor, telefonda denendi: kareler toplu işlemeyle birebir aynı, ilk ses 0,26 sn'de; kaynak gerçek ağ değil | çalışıyor (7 Aralık), telefonda sessiz denendi: ilk ses 0,25 sn'de, gönderim durunca bekleyip sürdürüyor | aynı kod, komut satırından |
+| Konuşmayı video dosyası yapma | çalışıyor, telefonda denendi (8,3 sn'lik klip 1080×1920, sesli, 5,5 sn'de); dosya ayrıca sayısal olarak doğrulandı | çalışıyor (7 Aralık): aynı klip 1080×1920, sesli, 24,6 sn'de; dosya sayısal olarak doğrulandı, ses ile dudak 0,02 ms içinde çakışıyor; paylaşma düğmeleri denenmedi | `speak.py` |
+| Gözler kişinin fotoğrafından (iris resmi, göz akı rengi, iris boyu) | çalışıyor (5 Aralık), telefonda üretildi ve çizimi doğrulandı | aynı ortak kod; 7 Aralık'ta telefonda avatar üretildi, irisler ekran görüntüsünde görüldü | aynı kod; C++ ile Python birebir aynı |
+| Kirpikler ve üst kapak gölgesi (şablonun kendi kartları ve kabuğu, her avatarın kapağına bağlanır) | çalışıyor (7 Aralık): Mac'te beş avatarda ve telefonda kamerasız çizimde bakıldı, 63–69 fps; eski avatarlar da alıyor; kullanıcı telefonda baktı: iyi görünüyor | aynı ortak kod; 7 Aralık'ta telefonda çizildi, 60 sn'de ortalama 36,5 fps (en düşük 33) | aynı kod |
+| Çizim hızı, 3 dakika ekranda | ortalama 59,6 fps | 3 Aralık: ortalama 43 fps (hafif kademede 60); 7 Aralık, kirpiklerle, 60 sn: 36,5 fps | – |
 
-Galaxy A56 ölçümleri 3 Aralık'ta, o günkü arayüzle alındı; 4 Aralık'ta yazılan Android
-ekranları telefon elde olmadığı için gerçek cihazda görülmedi.
+Galaxy A56'da 7 Aralık'ta yapılan bütün denemeler kamera açılmadan yapıldı: kayıtlı çekimlerden
+avatar üretildi, konuşma, akış, video ve filtreler sessiz olarak çalıştırıldı. Çekim kılavuzu ve
+canlı ayna bu telefonda gerçek bir yüzle henüz denenmedi. Ayrıntı: `avatar-prototype/README.md`,
+"Android'i iPhone ile eşitleme".
 
 ### Ölçülen doğruluk
 

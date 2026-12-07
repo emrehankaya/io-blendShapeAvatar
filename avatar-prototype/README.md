@@ -796,9 +796,8 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
 
 **Henüz olmayanlar (5.0'ın kalanı):**
 
-- **Android'de akışla ses** yok (ortak kodda ve iPhone'da var; aşağıdaki bölüm). Mikrofondan
-  canlı ses iki uygulamada da yok.
-- **Android'de video çıktısı** yok (iPhone'da var; aşağıdaki bölüm).
+- Mikrofondan canlı ses iki uygulamada da yok. (Android'de akışla ses ve video çıktısı
+  7 Aralık'ta eklendi; "Android'i iPhone ile eşitleme" bölümü.)
 - **Başka bir mel ön işlemi isteyen model:** mel ayarları (80 bant, 16 karelik pencere) kodda
   sabit; ayar dosyası yalnızca çıktı tarafını kapsıyor.
 - "Elle değerler" katmanı ve katman gücü yazıldı ama hiçbir ekran kullanmıyor ve yalnızca
@@ -828,8 +827,8 @@ kipte de çalışır (`ios-capture/Sources/UI/FaceOverlay.swift`):
 - Başlatırken açmak için: `-filter points`, `-filter values`, `-filter clay` (virgülle birkaçı).
 
 Simülatörde ses kipinde görüldü (noktalar yüzün doğru yerlerinde, konuşurken değerler değişiyor);
-canlı kipte iPhone 13'te elle denendi ve düzgün çalıştığı söylendi (4 Aralık). Android'de yok
-(çizicideki işlev ortak, ekranı yazılmadı).
+canlı kipte iPhone 13'te elle denendi ve düzgün çalıştığı söylendi (4 Aralık). Android'e
+7 Aralık'ta eklendi (`FaceOverlayView.kt`; A56'da ses kipinde görüldü).
 
 **Dinlenirken dudaklar.** Telefonda üretilen avatarlarda dudaklar dinlenirken yaklaşık 1 mm aralık
 kalıyordu (fotoğraflarda ağız kapalı olduğu hâlde dişler görünüyordu): Mac yolunun avatarı yazarken
@@ -1105,7 +1104,7 @@ erken siliniyordu (sonuç her çalıştırmada değişiyordu); düzeltildi.
   (yaklaşık 0,3 sn önceden) gönderen biri olmazsa dudak kapanışı uygulanmaz.
 - Yalnızca WAV. Bluetooth kulaklık gibi gecikmeli çıkışlarda uyum denenmedi (çıkış gecikmesi
   hesaba katılıyor).
-- Mikrofondan canlı ses yok. Android uygulamasına bağlanmadı (ortak kod orada derleniyor).
+- Mikrofondan canlı ses yok. Android uygulamasına 7 Aralık'ta bağlandı (`SpeechStream.kt`).
 
 ### Telefonda video çıktısı (iPhone, 4 Aralık 2026)
 
@@ -1168,7 +1167,7 @@ yazdırır; çizilen üç kareyi PNG olarak `tmp/video_check/` altına bırakır
 - Klip, ağırlıkların bittiği yerden biraz uzunsa (bu klipte 243'e karşı 248 kare) son
   karelerde yüz dinlenme hâlindedir.
 - Canlı ayna kipi videoya yazılmaz; yalnızca ses klipleri.
-- Android'de yok.
+- Android'de 7 Aralık'ta eklendi (`VideoExport.kt`; "Android'i iPhone ile eşitleme" bölümü).
 
 ## Android uygulaması (`android-app/`, 3 Aralık 2026)
 
@@ -1525,7 +1524,8 @@ iPhone'dakinden farklı olanlar:
   → yukarı/aşağı). Resim ekranda göründüğü hâliyle alındığı için "sağa dönük" ekranın sağı
   demektir; halkanın dolan yanı telefonun önizlemeyi ayna gibi gösterip göstermemesine bağlı değildir.
 - **Eşikler ayrı ayarlandı** (MediaPipe'ın okuduğu değerlere göre): ön görünüm için sapma en
-  çok 8°, yan görünüm için 28°–50°. Kayıtlı sekiz fotoğrafta bu hesap ön çekimlerde 1–2°,
+  çok 8°, yan görünüm için 28°–50° (7 Aralık'ta 24°–50° yapıldı; ölçümü "Android'i iPhone ile
+  eşitleme" bölümünde). Kayıtlı sekiz fotoğrafta bu hesap ön çekimlerde 1–2°,
   yan çekimlerde 20°–27° okudu; yani eski yan çekimler (istenen ~35° yerine daha az
   dönülmüş) bu eşiği geçmezdi.
 - **Adımlar üç tane:** fotoğrafların incelenmesi (yüz noktaları, cilt maskesi, varsa
@@ -1554,7 +1554,9 @@ fotoğraflarda çalıştırır).
 
 **Görülmeyenler:**
 
-- **Gerçek telefonda hiçbir ekran görülmedi** (Galaxy A56 4 Aralık'ta elde değildi).
+- **Gerçek telefonda hiçbir ekran görülmedi** (Galaxy A56 4 Aralık'ta elde değildi). 7 Aralık'ta
+  A56'da oluşturma, konuşan avatar, akış, video sayfası ve filtreler kamera açılmadan görüldü
+  (aşağıdaki "Android'i iPhone ile eşitleme" bölümü); ana ekran ve çekim ekranı hâlâ görülmedi.
 - **Otomatik çekim Android'de gerçek bir yüzle hiç çalışmadı:** bekleme süresi, "sabit
   durma" eşikleri, açı eşikleri ve halkanın dolan yanı telefonda denenmeli.
 - Hata ekranı, "hiç avatar yok" ekranı, silme onayı, sahne değiştirme, duraklat/sürdür ve
@@ -1569,9 +1571,95 @@ kurulu NDK'lar en çok clang 20 içeriyor ve bağlama tek bir eksik simgeyle (`s
 başarısız oluyordu. `app/src/main/cpp/libcxx_shim.cpp` bu işlevi sağlar. Temiz çözüm clang 21
 tabanlı bir NDK kurup bu dosyayı silmektir.
 
-**Android'de henüz olmayanlar:** sesle sürüşün gerçek telefonda denenmesi (yukarıda), daha
+**Android'de henüz olmayanlar:** çekim kılavuzunun ve canlı aynanın gerçek yüzle denenmesi, daha
 hızlı ya da daha küçük bir normal modeli ve 449 MB'lık model dosyasının dağıtımı. Android
 telefonlarda derinlik sensörü olmadığı için yalnızca fotoğraf yolu kullanılacak.
+
+### Android'i iPhone ile eşitleme (Galaxy A56, 7 Aralık 2026)
+
+4–7 Aralık arasında iPhone uygulamasına eklenenlerin Android karşılıkları yazıldı ve Galaxy A56'da
+(SM-A566B, Android 15) **kamera açılmadan** denendi. Kamera isteyen denemeler (çekim kılavuzu ve
+canlı ayna, gerçek yüzle) kullanıcının onayını bekliyor; aşağıda "denenmedi" diye yazılanlar bunlardır.
+
+| Ne | Android'deki yeri | A56'da nasıl doğrulandı |
+|---|---|---|
+| Ortak çizicideki değişiklikler: ön dişlerin aydınlatılması, dinlenen dudakların kapanması, gözlerin fotoğraftan alınması, kirpikler ve kapak gölgesi | kod ortak (`filament_renderer/`, `core/`); yalnızca dosyalar APK'ya girdi | `--es process capture_20261204_140429`: avatar 18,5 sn'de oluştu, konuşma ekranı açıldı (kahverengi irisler ve kirpik çizgisi ekran görüntüsünde) |
+| Canlı katman: dinlenen yüzün ölçülmesi, kaş kazançları, dudak mührü, kaş yüksekliklerinin resimden ölçülmesi, sakin yüzde dinlenmenin yenilenmesi, "Nötrle", "Hareketi kaydet" | `LiveFace.kt`, `AvatarView.kt`, `native.cpp` (`setFaceLiveTable`, `setFaceLiveBrows`, `browHeights`, `restingValue`) | yalnızca `--es livetest`: kayıtlı beş fotoğrafın her birinde 52 değer ve dört kaş yüksekliği ölçüldü. **Canlı yüzle denenmedi** |
+| Parça parça gelen ses (akış) | `SpeechStream.kt` (`SpeechStream`, `StreamPlayback`, `ClipStreamer`), `AvatarView.setStream` | sessiz oynatmada: ilk ses ilk parçadan 0,25 sn sonra, hiç bekleme yok, en yavaş parça 18 ms'de kareye döndü; `--ez stall true` ile gönderim 1,5 sn durdurulunca bir kez bekledi ve 8,23 sn'nin tamamını bitirdi |
+| Konuşmayı video dosyası yapma | `VideoExport.kt`, `ExportSheet.kt`, `native.cpp` (`createOffscreenRenderer`, `drawFrameYuv`) | 1080×1920, 8,4 sn'lik video 24,6 sn'de (çizim 16,0 sn, kodlama 8,6 sn), 8,3 MB; dosya Mac'te sayısal olarak doğrulandı (aşağıda) |
+| Filtreler: blendshape noktaları, tüm değerler, yalnız şekil | `FaceOverlayView.kt`, `native.cpp` (`anchors`); "yalnız şekil" artık ortak çizicide bir iş satırı (`clay 1`) | ses kipinde iki ekran görüntüsü (`--es overlay points`, `--es overlay values --ez clay true`): noktalar yüzün doğru yerlerinde, tablo 55 değeri gösteriyor |
+| Çekim kılavuzu: yan çekimde istenen dönüş | `FaceGuide.kt`, `CaptureScreen.kt` | kayıtlı fotoğraflarda ölçüldü (aşağıda). **Yüzle denenmedi** |
+| Küçük resimlerin yeniden çizilmesi | `--ei thumbs 1` (`MainActivity.redrawThumbnails`) | telefondaki tek avatarın resmi 0,9 sn'de kirpikli hâliyle çizildi |
+
+**Hız (kirpikler ve kapak gölgesiyle).** `--ei perf 60`, ekranda 1080×2340, 60 sn: ortalama
+36,5 kare/sn, en düşük 33, 30'un altında geçen saniye yok, en uzun boşluk 67 ms; ısı "hafif",
+bellek en çok 617 MB. 3 Aralık'ta (kirpikler yokken, 3 dakikada) ortalama 43 idi; fark bu ölçümle
+kirpiklere mal edilemez (süre ve telefonun o anki durumu farklı; ölçüm sırasında telefon şarjdaydı),
+ama 30 kare/sn hedefinin payı daraldı.
+
+**Çekimden avatara (telefonda, bugünkü kodla).** Toplam 18,5 sn: modellerin yüklenmesi 0,34 +
+normal modeli 1,29, yüz noktaları 0,11, cilt maskesi 0,82, normaller 8,77, oturtma 0,22, doku 4,57 sn
+(3 fotoğraf, derinlik yok, normal modeli işlemcide). 3 Aralık'taki ölçüm 15,2 sn idi.
+
+**Canlı katman.** iPhone'daki `LiveFace.swift`'in karşılığıdır; ölçümü ARKit değil MediaPipe yapar
+(küçük önizlemenin 480×640 kopyası, video kipinde). Dinlenme ölçümü, kazançlar
+(`browInnerUp` 1,95; `browOuterUp`, `browDown` 1,46) ve dudak mührü tablosu iPhone'dakilerin
+aynısıdır; ortak kod hem ARKit'in (`_L`) hem MediaPipe'ın (`Left`) adlarını tanır. Kayıtlar
+`<uygulama klasörü>/Kayitlar/canli_…/` altına yazılır (ham değerler, avatarın değerleri, kaş
+ölçümleri, 478 nokta ve küçük resimler; yalnızca telefonda durur). Bilinmeyenler: MediaPipe'ın
+değerleri ARKit'inkilerle aynı ölçekte değildir, dolayısıyla **kopyalanan kazançların ve mührün bu
+telefonda doğru olduğu gösterilmedi**; sakin yüz eşiği (0,12) MediaPipe'ın titreşimine göre
+ayarlanmadı; yön (hangi kaş, hangi göz) ve saniyedeki ölçüm sayısı görülmedi.
+
+**Akış.** Ses `AudioTrack` ile akış kipinde çalınır; gelen ses uygulamada tutulur ve ses
+sistemine azar azar verilir (çeyrek saniyelik tampon), böylece bekleme hemen başlar. Duyulan an
+ses sisteminin kendi zaman damgalarından okunur. Kareler ortak koddan gelir; akışla toplu işlemenin
+aynı kareleri verdiği ortak kodun sınamasında gösterilmiştir, telefonda ayrıca karşılaştırılmadı.
+Ses kulakla dinlenmedi (denemeler sessizdi).
+
+**Video.** Her kare ekran dışında çizilir, C++ tarafında YUV 4:2:0'a (BT.709, video aralığı)
+çevrilip `MediaCodec`'in H.264 kodlayıcısına verilir; ses AAC'ye kodlanır, ikisi `MediaMuxer` ile
+`.mp4` olur. Dosya `<uygulama klasörü>/Videolar/` altına yazılır; "Galeriye kaydet" ve "Paylaş"
+bir kopyasını telefonun videoları arasına (`Movies/Avatar Prototip`) koyar (uygulamada dosya
+paylaşım sağlayıcısı yok, başka uygulamalara o kopya verilir). Çizim sürerken ekrandaki avatar
+çekilir, yerinde küçük resmi durur; uygulama arka plana alınırsa video yarıda bırakılır.
+
+- *Dosyanın denetimi (Mac, ffmpeg):* H.264 High, 1080×1920, 30 kare/sn, 252 kare; AAC-LC, tek
+  kanal, 16 kHz. Dosyadan çözülen 0, 4, 64 ve 154. kareler telefonda çizilip saklanan aynı karelerle
+  karşılaştırıldı: ortalama fark 255'te 2,0–2,2, yüzde 99'luk dilim 5–7.
+- *Ses gecikmesi:* A56'nın AAC kodlayıcısı sesi dosyaya 2048 örnek (16 kHz'te 128 ms) geç koyuyor
+  ve dosya bunu belirtmiyor; ilk denemede dosyadaki ses klibin 128,0 ms gerisindeydi, yani dudaklar
+  sesten önce oynuyordu. Düzeltme: gecikme her videoda ölçülür (kodlanan ses yeniden çözülüp kliple
+  üst üste konur), video o kadarını örten sayıda dinlenen yüz karesiyle (30 kare/sn'de 4) başlar,
+  sese de ikisini tam buluşturan sessizlik (85 örnek) eklenir. Sonra: dosyadaki ses klibin 133,31 ms
+  gerisinde, görüntüde konuşma 133,33 ms'de başlıyor. iPhone'da bu yoktur (orada yazıcı gecikmeyi
+  kendisi giderir); Android videosu bu yüzden 4 kare uzundur.
+- *iPhone'dan farklar:* aynı klip iPhone 13'te 5,5 sn'de, A56'da 24,6 sn'de hazırlanıyor (kare
+  başına çizim ve geri okuma 64 ms). Kare biçimi 1080×1080 iken 15,9 sn.
+- *Denenmeyenler:* "Paylaş" ve "Galeriye kaydet" düğmelerine basılmadı; yatay biçim, vazgeçme,
+  arka plana alma ve hata ekranı çalışırken görülmedi; ses kulakla dinlenmedi; gecikme ölçümü
+  yalnızca bu telefonda ve bu klipte görüldü (ölçülemezse 2048 örnek varsayılır).
+
+**Çekim kılavuzu.** iPhone'un çektiği 14 oturumun fotoğrafları Android kılavuzunun ölçüsünden
+(MediaPipe, 240×320) geçirildi. 28 yan fotoğrafta sapma en az 17,3°, onda birlik dilim 19,4°,
+ortanca 29,0°, en çok 42,4°; 13'ü 28°'nin, 9'u 24°'nin, 5'i 22°'nin altında. Yani Android'in eski
+28° sınırı, avatar üretilmiş yan fotoğrafların yarıya yakınını reddederdi ve kişiden iPhone'un
+istediğinden daha çok dönmesini isterdi (iPhone'un kendi sınırı, kendi ölçüsüyle 20°, yaklaşık 23°
+gerçek dönüşe denk). Sınır **24°** yapıldı (poz tutulurken 20°); üst sınır 50° (tutulurken 55°).
+Ekrandaki ipucu iPhone'daki gibi: "Poz uygun olunca telefon hafifçe titrer; öylece durun, fotoğraf
+kendiliğinden çekilir". Ölçülmeyen: MediaPipe'ın duran bir başta ne kadar oynadığı; "sabit durma"
+eşikleri (4°, 0,03, 0,04) bu yüzden değişmedi. Bunu ölçmek için `--ei capture 1 --ez guidelog true`
+her ölçümü günlüğe yazar (`GUIDEALL` satırları).
+
+**Ekran.** Konuşan avatar ekranı iPhone'daki düzene geldi: üstte geri ve "yeni çekim" simgeleri ile
+sahneler, sağda filtre düğmesi; ses panelinde "Ses seç" (klipler ve "Parça parça gelsin (akış)"
+anahtarı), oynat/duraklat (akışta durdur), "Video"; canlı panelde "Nötrle" ve "Hareketi kaydet".
+Uygulama ekrandan ayrılınca canlı kipte kamera bırakılır.
+
+**Mac'ten denetim anahtarları (yeni):** `--es speech <klip> --ez stream true [--ez stall true]`,
+`--es speech <klip> --es video dikey|kare|yatay [--es videoframes 0,4,64]`,
+`--es overlay points|values`, `--ez clay true`, `--es livetest <klasör>`, `--ei thumbs 1`,
+`--ez guidelog true`. Kamera açanlar yalnızca `--ei capture 1` ve `--ei mirror 1`'dir.
 
 ## Sahne ve ışık (Filament)
 

@@ -47,11 +47,14 @@ sealed class GuideAdvice {
  * landmarks are found in it; the head's angles come from where the landmarks lie in depth.
  *
  * The angle formulas and the limits below were set on saved capture photos (see the README):
- * about 1-2 degrees of yaw for the front shots, 20-27 for the side shots, face height 0.35-0.48.
+ * about 1-2 degrees of yaw for the front shots, 17-42 for the side shots, face height 0.28-0.54.
  * Because the picture is taken as it is shown, "towards the right" means the right of the screen
  * whether or not the phone shows the front camera as a mirror.
+ *
+ * logAll: every measurement is written to the log (GUIDEALL lines), not one a second; for measuring
+ * how much the readings of a still head waver.
  */
-class FaceGuide(context: Context) {
+class FaceGuide(context: Context, private val logAll: Boolean = false) {
     private val landmarker: FaceLandmarker? = runCatching {
         FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
@@ -82,6 +85,10 @@ class FaceGuide(context: Context) {
                         if (!running) return@request
                         val reading = if (result == PixelCopy.SUCCESS) read(picture) else null
                         val now = System.nanoTime()
+                        if (logAll) {
+                            Log.i("AvatarProto", reading?.let { "GUIDEALL %.3f yaw %.2f pitch %.2f roll %.2f height %.4f centre %.4f,%.4f".format(java.util.Locale.US,
+                                now / 1e9, it.yaw, it.pitch, it.roll, it.height, it.centerX, it.centerY) } ?: "GUIDEALL %.3f no face".format(java.util.Locale.US, now / 1e9))
+                        }
                         if (now - lastLog > 1_000_000_000L) {       // once a second, for checking the guidance from a computer
                             lastLog = now
                             Log.i("AvatarProto", reading?.let { "GUIDE yaw %.0f pitch %.0f roll %.0f height %.2f centre %.2f,%.2f".format(it.yaw, it.pitch, it.roll, it.height, it.centerX, it.centerY) } ?: "GUIDE no face")
@@ -146,7 +153,13 @@ class FaceGuide(context: Context) {
          *
          * holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
          * measurement that wavers about a limit does not stop the count (as on the iPhone, where people found the
-         * side shots hard to get; the limits themselves are this detector's own and have not been tried on a face).
+         * side shots hard to get).
+         *
+         * A side shot asks for 24 degrees of turn (20 while holding). It used to ask for 28: of the 28 side photos the
+         * iPhone has taken, 13 read less than that here (17-27 degrees) although avatars were made from them, so this
+         * phone asked people to turn further than the iPhone does. The iPhone's own limit, 20 in its detector's
+         * reading, is about 23 degrees of real turn. How much this detector's readings waver for a still head has
+         * not been measured on a phone yet (see `steady`).
          */
         fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, holding: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable
@@ -165,7 +178,7 @@ class FaceGuide(context: Context) {
                 turned = -r.yaw * firstSide
                 if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
             }
-            if (turned < 28 - 5 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
+            if (turned < 24 - 4 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
             if (turned > 50 + 5 * give) return GuideAdvice.Adjust("Biraz geri dönün")
             return GuideAdvice.Good
         }

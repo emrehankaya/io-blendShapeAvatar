@@ -152,7 +152,7 @@ object Ui {
 
 /** The few icons the screens need, drawn as simple shapes in one colour. */
 class Icon(private val kind: Kind, color: Int) : Drawable() {
-    enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK }
+    enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK, TARGET, RECORD, STOP, FILM, WAVES, LAYERS, CLOSE, SHARE, SAVE, RETRY, WARNING, PERSON }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -186,6 +186,66 @@ class Icon(private val kind: Kind, color: Int) : Drawable() {
             }
             Kind.CHECK -> canvas.drawPath(Path().apply { moveTo(px(0.14f), py(0.54f)); lineTo(px(0.4f), py(0.8f)); lineTo(px(0.88f), py(0.22f)) }, line.apply { strokeWidth = s * 0.13f })
             Kind.SOUND -> for ((u, h) in listOf(0.14f to 0.2f, 0.32f to 0.42f, 0.5f to 0.3f, 0.68f to 0.46f, 0.86f to 0.16f)) canvas.drawLine(px(u), py(0.5f - h), px(u), py(0.5f + h), line)
+            Kind.TARGET -> {      // a dot in a viewfinder
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.12f, fill)
+                for ((u, v) in listOf(0.1f to 0.1f, 0.9f to 0.1f, 0.1f to 0.9f, 0.9f to 0.9f)) {
+                    val du = if (u < 0.5f) 0.2f else -0.2f
+                    val dv = if (v < 0.5f) 0.2f else -0.2f
+                    canvas.drawPath(Path().apply { moveTo(px(u + du), py(v)); lineTo(px(u), py(v)); lineTo(px(u), py(v + dv)) }, line)
+                }
+            }
+            Kind.RECORD -> {
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.4f, line)
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.2f, fill)
+            }
+            Kind.STOP -> canvas.drawRoundRect(RectF(px(0.18f), py(0.18f), px(0.82f), py(0.82f)), s * 0.1f, s * 0.1f, fill)
+            Kind.FILM -> {
+                canvas.drawRoundRect(RectF(px(0.08f), py(0.18f), px(0.92f), py(0.82f)), s * 0.1f, s * 0.1f, line)
+                canvas.drawLine(px(0.3f), py(0.18f), px(0.3f), py(0.82f), line)
+                canvas.drawLine(px(0.7f), py(0.18f), px(0.7f), py(0.82f), line)
+            }
+            Kind.WAVES -> {       // a dot sending waves both ways
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.1f, fill)
+                for ((r, sweep) in listOf(0.24f to 70f, 0.42f to 60f)) {
+                    val box = RectF(px(0.5f - r), py(0.5f - r), px(0.5f + r), py(0.5f + r))
+                    canvas.drawArc(box, -sweep / 2, sweep, false, line)
+                    canvas.drawArc(box, 180 - sweep / 2, sweep, false, line)
+                }
+            }
+            Kind.LAYERS -> for ((v, a) in listOf(0.3f to 255, 0.5f to 170, 0.7f to 110)) {
+                val old = line.alpha
+                line.alpha = line.alpha * a / 255
+                canvas.drawPath(Path().apply { moveTo(px(0.08f), py(v)); lineTo(px(0.5f), py(v - 0.2f)); lineTo(px(0.92f), py(v)); lineTo(px(0.5f), py(v + 0.2f)); close() }, line)
+                line.alpha = old
+            }
+            Kind.CLOSE -> {
+                line.strokeWidth = s * 0.13f
+                canvas.drawLine(px(0.2f), py(0.2f), px(0.8f), py(0.8f), line)
+                canvas.drawLine(px(0.8f), py(0.2f), px(0.2f), py(0.8f), line)
+            }
+            Kind.SHARE -> {       // an arrow leaving a tray
+                canvas.drawPath(Path().apply { moveTo(px(0.2f), py(0.5f)); lineTo(px(0.2f), py(0.9f)); lineTo(px(0.8f), py(0.9f)); lineTo(px(0.8f), py(0.5f)) }, line)
+                canvas.drawLine(px(0.5f), py(0.08f), px(0.5f), py(0.62f), line)
+                canvas.drawPath(Path().apply { moveTo(px(0.32f), py(0.26f)); lineTo(px(0.5f), py(0.08f)); lineTo(px(0.68f), py(0.26f)) }, line)
+            }
+            Kind.SAVE -> {        // an arrow into a tray
+                canvas.drawPath(Path().apply { moveTo(px(0.14f), py(0.62f)); lineTo(px(0.14f), py(0.9f)); lineTo(px(0.86f), py(0.9f)); lineTo(px(0.86f), py(0.62f)) }, line)
+                canvas.drawLine(px(0.5f), py(0.08f), px(0.5f), py(0.64f), line)
+                canvas.drawPath(Path().apply { moveTo(px(0.3f), py(0.44f)); lineTo(px(0.5f), py(0.64f)); lineTo(px(0.7f), py(0.44f)) }, line)
+            }
+            Kind.RETRY -> {
+                canvas.drawArc(RectF(px(0.14f), py(0.14f), px(0.86f), py(0.86f)), -50f, 300f, false, line)
+                canvas.drawPath(Path().apply { moveTo(px(0.56f), py(0.08f)); lineTo(px(0.74f), py(0.24f)); lineTo(px(0.52f), py(0.34f)) }, line)
+            }
+            Kind.WARNING -> {
+                canvas.drawPath(Path().apply { moveTo(px(0.5f), py(0.1f)); lineTo(px(0.94f), py(0.86f)); lineTo(px(0.06f), py(0.86f)); close() }, line.apply { strokeWidth = s * 0.08f })
+                canvas.drawLine(px(0.5f), py(0.38f), px(0.5f), py(0.6f), line)
+                canvas.drawCircle(px(0.5f), py(0.73f), s * 0.045f, fill)
+            }
+            Kind.PERSON -> {
+                canvas.drawCircle(px(0.5f), py(0.3f), s * 0.2f, fill)
+                canvas.drawPath(Path().apply { moveTo(px(0.12f), py(0.94f)); quadTo(px(0.14f), py(0.56f), px(0.5f), py(0.56f)); quadTo(px(0.86f), py(0.56f), px(0.88f), py(0.94f)); close() }, fill)
+            }
             Kind.SPARK -> canvas.drawPath(Path().apply {
                 moveTo(px(0.5f), py(0.04f)); quadTo(px(0.54f), py(0.46f), px(0.96f), py(0.5f)); quadTo(px(0.54f), py(0.54f), px(0.5f), py(0.96f))
                 quadTo(px(0.46f), py(0.54f), px(0.04f), py(0.5f)); quadTo(px(0.46f), py(0.46f), px(0.5f), py(0.04f)); close()

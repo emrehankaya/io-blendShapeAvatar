@@ -45,6 +45,8 @@ struct Job {
     // Draw the eyelashes and the lids' shadow, where the drawing data has them (lashes.txt); `lashes 0` in a job
     // leaves them out, for comparing.
     bool lashes = true;
+    // `clay 1` in a job: the skin without the photographs, in one plain colour, so that the head's shape is seen on its own.
+    bool clay = false;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;
