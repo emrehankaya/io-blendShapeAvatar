@@ -784,6 +784,70 @@ Unity'yi seçmemenin nedenleri hız değildi (yerel uygulamaya gömme, hazır te
 olmaması, uygulamanın yeniden yazılması) ve bunlar duruyor. Ölçülmeyen: Unity'de bizim
 malzemelerin eşdeğeri yazılsaydı hızın ne olacağı.
 
+### Telefonun kaynak kullanımı: işlemci, bellek, ısı (`tools/phone_trace.py`, 8 Aralık 2026)
+
+Uygulamanın telefona maliyeti uygulamanın dışından, platformun kendi araçlarıyla ölçülür;
+bunun için uygulamalara kod eklenmedi. iPhone'da Xcode'un Instruments aracı komut satırından
+(`xctrace`) kullanılır: uygulama kendi modlarından biriyle başlatılır, Activity Monitor şablonu
+(işlemin işlemci süresi ve belleği, saniyede bir) ve Thermal State aracıyla kaydedilir; pil
+sıcaklığı o sırada Mac'ten `idevicediagnostics` ile okunur. Kayıt `out/health/<ad>.trace`
+olarak kalır (Instruments'ta açılabilir), özeti `out/health/<ad>.json`. Android'de aynı araç
+`adb` ile sistemin kendisine sorar (`/proc`, `dumpsys meminfo`, `dumpsys thermalservice`,
+`dumpsys battery`, SurfaceFlinger'ın kare sayacı).
+
+```bash
+.venv/bin/python tools/phone_trace.py iphone <UDID> konusma15 --seconds 930 -- -perf capture_YYYYMMDD_HHMMSS 900
+.venv/bin/python tools/phone_trace.py iphone <UDID> uretim --seconds 90 -- -process capture_YYYYMMDD_HHMMSS -once
+.venv/bin/python tools/phone_trace.py iphone <UDID> video --seconds 90 -- -export latest
+.venv/bin/python tools/phone_trace.py iphone <UDID> gpu30 --seconds 45 --gpu -- -perf capture_YYYYMMDD_HHMMSS 30     # ekran kartı
+.venv/bin/python tools/phone_trace.py iphone <UDID> sizinti --seconds 100 --template Leaks -- -perf capture_YYYYMMDD_HHMMSS 60
+.venv/bin/python tools/phone_trace.py android <seri> konusma15 --until "PERF done" -- --ei perf 900
+```
+
+**iPhone 13 (iOS 26.2.1, hata ayıklama derlemesi, kabloya bağlı, beş fotoğraflı oturum):**
+
+| Adım | Süre | İşlemci (bir çekirdeğin %'si; telefonda 6 çekirdek) | Bellek |
+|---|---|---|---|
+| Ana ekran, boşta (avatar canlı) | 45 sn | ortalama 31 | 204 MB |
+| Konuşan avatar, tam ekran | 15 dk | ortalama 41, %95'i 42'nin altında | 252 MB, baştan sona aynı |
+| Avatar üretimi (`-process`, beş fotoğraf) | 12 sn | ortalama 168, en çok 425 | **tepe 1.054 MB** |
+| Video yazma (`-export`, 8,3 sn'lik klip) | 5 sn | ortalama 39 | 251 MB |
+
+- **15 dakikada bellek büyümüyor.** Dakika dakika 252 MB; ikinci yarıdaki eğim dakikada 0,00 MB.
+  İşlemci yükü de dakika dakika %41.
+- **Kare hızı 15 dakika boyunca aynı:** ortalama 59,65 kare/sn (uygulamanın kendi sayacı,
+  `perf_<oturum>.json`), dakika ortalamaları 59,5–59,7, en düşük saniye 51, 30'un altında saniye
+  yok. 900 saniyenin 28'i 55'in altında; her dakikada bir saniye 51–53'e iniyor.
+- **Isı:** telefon bu kayda soğuk başlamadı. Önceki kayıtlardan ve o sırada telefonda açık olan
+  başka şeylerden ötürü ısı durumu "serious", pil 38,4 °C idi. 15 dakika boyunca konuşan avatar
+  çizilirken telefon **soğudu**: pil 36,1 °C'ye indi, ısı durumu 716. saniyede "fair"e döndü.
+  Kare hızı "serious" durumda da düşmedi. Yani bu iş telefonu o sıcaklıkta tutacak kadar
+  ısıtmıyor; dengenin nerede olduğu (dinlenmiş telefonla 32 °C'den başlayıp nereye çıktığı)
+  ölçülmedi. iOS uygulamaya ve Instruments'a derece vermez, yalnızca dört basamaklı ısı durumunu;
+  derece olarak okunabilen tek değer pilin sıcaklığıdır.
+- **Ekran kartı** (GPU aracı, 30 sn, telefon serinken): zamanın %78'inde meşgul. Ekrana çıkan
+  1.699 karenin 7'si iki ekran yenilemesi ya da daha uzun kaldı, biri üç ya da daha uzun (en uzun
+  117 ms); Instruments'ın saydığı 59,5 kare/sn, uygulamanın saydığıyla aynı. Yüzde, ekran
+  kartının bütün işini sayar (sistemin ekranı birleştirmesi dahil) ve kayıt açıkken ölçüldü.
+- **Sızıntı yok** (Leaks şablonu, 60 sn konuşan avatar): Instruments sızan blok bulmadı; sonda
+  144 MB tutuluyor. Aynı kayıt 60 saniyede 1.850 MB'ın 1,81 milyon parça hâlinde ayrılıp geri
+  verildiğini gösteriyor (kare başına yaklaşık 500 ayırma): sızıntı değil, ama azaltılabilecek
+  bir yük.
+- **Avatar üretiminin tepe belleği yaklaşık 1 GB** (iki kayıtta da 1.054 MB; saniyede bir
+  örnekle, yani gerçek tepe biraz daha yüksek olabilir). Konuşmanın dört katı. iPhone 13'te
+  (4 GB) sorun çıkarmadı; daha az bellekli telefonlarda sistemin uygulamayı kapatma sınırına
+  yaklaşabilir. Nereden geldiği (beş fotoğrafın açılmış hâlleri, doku pişirmenin ara
+  görüntüleri) incelenmedi.
+- **Ölçülmeyenler:** canlı ayna (kamerayı açar), akışlı ses, enerji tüketimi (telefon kabloda,
+  pil akımı anlamsız), yayın derlemesi, başka bir iPhone. Galaxy A56 ölçüm sırasında bağlı
+  değildi; aracın Android yolu yazıldı ama telefonda çalıştırılmadı.
+
+Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klasörüne çok yazar
+(ölçülen: saniyede yaklaşık 12 ve 30 MB). 15 dakikalık ilk denemede Display aracı açıktı,
+8,8 GB yazdı ve Mac'in diskini doldurdu; kayıt yarıda kaldı ve telefonu da ısıttı. Araç artık
+uzun kayıtlarda bu iki aracı açmıyor, diske sığmayacak kaydı başlatmıyor, disk azalırsa
+kaydı durduruyor ve `xctrace`'in geride bıraktığı çalışma dosyasını siliyor.
+
 ## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
 
 İş planının 5.0 hedefinin ilk adımı: avatarın yüzünü süren kod iki telefonda ve Mac'te **tek
