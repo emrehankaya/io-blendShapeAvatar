@@ -22,3 +22,4 @@ ProjectSettings/*
 Packages/packages-lock.json
 Assets/DefaultVolumeProfile.asset*
 Assets/UniversalRenderPipelineGlobalSettings.asset*
+.utmp/
