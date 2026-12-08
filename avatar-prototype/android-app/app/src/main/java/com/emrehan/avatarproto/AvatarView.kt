@@ -32,7 +32,9 @@ class AvatarView(
     private val shapeNames: Array<String>,
     private val quality: String = "",       // extra render-job lines, e.g. "msaa 1\nshadowtype pcf"
     private val force: Boolean = false,     // draw every refresh even when Filament advises skipping
-    private val frameRate: Float = 0f,      // ask the display for this refresh rate (0 = leave it alone)
+    // Ask the display for this refresh rate (0 = leave it alone). 60 unless told otherwise: on a 120 Hz screen the
+    // avatar was drawn 81 times a second, the processor's work follows the frame count, and the phone heated.
+    private val frameRate: Float = DEFAULT_FRAME_RATE,
     clock: (() -> Double?)? = null,
     private val onFrame: ((Boolean, Long) -> Unit)? = null,
 ) : SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
@@ -224,6 +226,9 @@ class AvatarView(
     }
 
     companion object {
+        /** Frames a second every avatar view asks the display for. */
+        const val DEFAULT_FRAME_RATE = 60f
+
         /**
          * How many frames may be on their way to the screen at once (Native.setFramesAhead; 0: no limit), for the
          * views made from here on. A Galaxy A56 draws about 80 frames a second on a display that asks for 120;

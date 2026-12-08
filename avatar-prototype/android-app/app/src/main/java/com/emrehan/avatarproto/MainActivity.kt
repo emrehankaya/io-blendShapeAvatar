@@ -48,6 +48,8 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    pictures; no camera), to see what it costs the drawing (TRACK lines);
  *                                    --ei trackrate 15: so many measurements a second at most (30 otherwise);
  *                                    --ez trackgpu true: the measurement's models on the graphics chip
+ *                                    --ef rate 30: ask the display for that many frames a second instead of 60
+ *                                    (--ef rate 0: leave the display alone, 120 on a 120 Hz screen)
  *   ... --es guidetest <folder>      runs the capture guidance's face measurement on the photos in <app folder>/<folder>
  *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines).
  *                                    --es mirrorpictures <folder>: it follows the stored pictures in <app folder>/<folder>
@@ -312,7 +314,7 @@ class MainActivity : Activity(), Navigator {
         val monitor = if (seconds > 0) PerformanceMonitor(this, seconds) else null
         val quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n")      // e.g. --es quality "msaa 1;shadowtype pcf"
         val view = AvatarView(this, avatar.absolutePath, resourcesPath, "ev", frames, shapeNames, quality,
-            force = intent.getBooleanExtra("force", true), frameRate = intent.getFloatExtra("rate", 0f)) { drawn, time -> monitor?.frame(drawn, time) }
+            force = intent.getBooleanExtra("force", true), frameRate = intent.getFloatExtra("rate", AvatarView.DEFAULT_FRAME_RATE)) { drawn, time -> monitor?.frame(drawn, time) }
         val scale = intent.getFloatExtra("scale", 1f)                                   // e.g. --ef scale 0.75: draw smaller, let the screen enlarge it
         if (scale < 1f) view.holder.setFixedSize((resources.displayMetrics.widthPixels * scale).toInt(), (resources.displayMetrics.heightPixels * scale).toInt())
         closeScreen()

@@ -921,6 +921,21 @@ oturum; 8 çekirdek, 8 GB):**
   - Kitaplığa göre: %38 libc (çoğu `ioctl` ve `syscall`, yani çekirdeğe ve grafik sürücüsüne
     giden çağrılar), %29 Samsung'un iki grafik kitaplığı (bu telefonda OpenGL ES, Vulkan
     üzerinde çalışıyor), %21 uygulamanın kendi kitaplığı (Filament dahil).
+- **Uygulama artık ekrandan 60 kare/sn istiyor** (`AvatarView.DEFAULT_FRAME_RATE`; ana ekran,
+  konuşma ekranı, ayna ve ölçüm modu aynı görünümü kullanıyor). Ölçüm modunda `--ef rate 0`
+  sınırı kaldırır, `--ef rate 30` 30 ister. Sınırdan sonra ölçülen (telefon serin):
+
+  | Ekran | Kare hızı | İşlemci döngüsü (20 sn) |
+  |---|---|---|
+  | Tam görünüm (`--ei perf`), yeni varsayılan | 59,5 kare/sn | 9,7 milyar |
+  | Aynısı, sınırsız (`--ef rate 0`) | 82,2 | 15,5 milyar |
+  | Ana ekran | 60 (ekran 60 Hz kipine geçiyor) | 7,7 milyar |
+  | Konuşma ekranı (`--es speech`, sessiz) | 60 (15 sn'de 903 kare, düşen yok) | sayılmadı |
+
+  Uygulama kapanınca ekran 120 Hz'e dönüyor. Yukarıdaki 15 dakikalık ölçümler sınırsız hızla
+  yapıldı; yeni varsayılanın karşılığı "60'a sınırlı" sütunu. Sayılmayanlar: ana ekranın
+  sınırdan önceki döngü sayısı, ayna modu (kamerayı açar), sesle dudak arasındaki gecikme
+  (81 karede 29 ms ölçülmüştü; 60 karede ölçülmedi).
 - **Ölçülmeyenler:** ekran kartının meşguliyeti (adb vermiyor), hafif kademedeki (MSAA'sız, düz
   gölge) ısınma, 30 kare/sn'ye sınırlı hızda ısınma, şarjsız ısınma,
   canlı ayna (kamerayı açar), akışlı ses.
@@ -930,6 +945,7 @@ oturum; 8 çekirdek, 8 GB):**
 120 Hz olduğu için saniyede 81 kare çiziyor (iPhone 60); gereken 30.
 İki yüzde doğrudan karşılaştırılamaz: yüzde, çekirdeğin o andaki hızına göre ölçülüyor.
 iPhone'da döngü sayısı ölçülmedi.
+Bu ölçümlerden sonra A56 uygulaması 60 kare/sn'ye sınırlandı (yukarıda).
 
 Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klasörüne çok yazar
 (ölçülen: saniyede yaklaşık 12 ve 30 MB). 15 dakikalık ilk denemede Display aracı açıktı,
