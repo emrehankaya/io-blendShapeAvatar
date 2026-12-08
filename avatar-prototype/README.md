@@ -877,8 +877,26 @@ oturum; 8 çekirdek, 8 GB):**
   önce 24,6 sn ölçülmüştü.
 - **Boşta ana ekran bile bir çekirdeğin %75'ini kullanıyor** (iPhone'da %31): ana ekrandaki canlı
   avatar tam hızda çiziliyor.
-- **Ölçülmeyenler:** ekran kartının meşguliyeti (adb vermiyor), 60 kare/sn'ye sınırlanmış ya da
-  hafif kademedeki ısınma, şarjsız ısınma, canlı ayna (kamerayı açar), akışlı ses.
+- **60 kare/sn'ye sınırlamak ısınmayı azaltıyor ama gidermiyor** (`--ei perf 900 --ef rate 60`,
+  tam görünüm, aynı gün; telefon kasa 34,4 °C'ye soğuduktan sonra, pil 33,2 °C ile ilk ölçümden
+  3 °C sıcak başladı):
+
+  | 15 dakikada | Sınırsız (ortalama 80,7 kare/sn) | 60'a sınırlı (ortalama 59,3) |
+  |---|---|---|
+  | Kasa (SKIN) | 34,1 → 44,7 °C (+10,6) | 34,4 → 42,1 °C (+7,7) |
+  | İşlemci (AP), en çok | 53,9 °C | 49,1 °C |
+  | Pil | 30,2 → 36,8 °C | 33,2 → 35,1 °C |
+  | "light" / "moderate" | 212. sn / 374. sn | 298. sn / 763. sn |
+  | İşlemci (bir çekirdeğin %'si) | 91 | 84 |
+  | Bellek | 540 MB | 540 MB |
+
+  Kare sayısı dörtte bir azaldı, kasadaki ısınma yaklaşık dörtte bir azaldı, işlemci yükü ise
+  yalnızca %91'den %84'e indi: yükün çoğu kare sayısına bağlı değil. Telefon yine "moderate"e
+  ulaştı, 6,5 dakika geç. Yani ısınmanın ana nedeni fazladan çizilen kareler değil; sınırlı
+  ölçümde 30 saniyelik ortalamalar 57,3–60,0, en düşük saniye 52, 30'un altında saniye yok.
+- **Ölçülmeyenler:** ekran kartının meşguliyeti (adb vermiyor), hafif kademedeki (MSAA'sız, düz
+  gölge) ısınma, işlemci yükünün kare sayısından bağımsız kısmının kaynağı, şarjsız ısınma,
+  canlı ayna (kamerayı açar), akışlı ses.
 
 **iPhone ile yan yana:** iPhone 13 aynı işi bir çekirdeğin %41'i ve 252 MB ile yapıyor ve
 ısınmıyor; A56 %91 ve 540 MB ile yapıyor ve 15 dakikada kasası 10 °C ısınıyor. A56 ekranı
