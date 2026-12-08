@@ -839,8 +839,50 @@ olarak kalır (Instruments'ta açılabilir), özeti `out/health/<ad>.json`. Andr
   yaklaşabilir. Nereden geldiği (beş fotoğrafın açılmış hâlleri, doku pişirmenin ara
   görüntüleri) incelenmedi.
 - **Ölçülmeyenler:** canlı ayna (kamerayı açar), akışlı ses, enerji tüketimi (telefon kabloda,
-  pil akımı anlamsız), yayın derlemesi, başka bir iPhone. Galaxy A56 ölçüm sırasında bağlı
-  değildi; aracın Android yolu yazıldı ama telefonda çalıştırılmadı.
+  pil akımı anlamsız), yayın derlemesi, başka bir iPhone.
+
+**Galaxy A56 (Android 16, hata ayıklama derlemesi, kabloya bağlı ve şarj olurken, üç fotoğraflı
+oturum; 8 çekirdek, 8 GB):**
+
+| Adım | Süre | İşlemci (bir çekirdeğin %'si) | Bellek (PSS) |
+|---|---|---|---|
+| Ana ekran, boşta (avatar canlı) | 43 sn | ortalama 75 | 388 MB |
+| Konuşan avatar, tam ekran | 15 dk | ortalama 91, dakika dakika 89–92 | 540 MB (grafik 332, yerel 187) |
+| Avatar üretimi (`--es process`, normal modeliyle) | 20,6 sn | ortalama 297, en çok 441 | **tepe 1.554 MB** (yerel 1.310) |
+| Video yazma (8,4 sn'lik klip) | 16,0 sn | ortalama 96 | 571 MB |
+
+- **Telefon ısınıyor.** Serin başladı (pil 30,2 °C, kasa 34,1 °C, ısı durumu "none"). 15 dakikada:
+
+  | | Başta | 4. dk | 8. dk | 12. dk | Sonda |
+  |---|---|---|---|---|---|
+  | Kasa (SKIN) | 34,1 °C | 40,5 | 42,9 | 44,5 | 44,7 |
+  | İşlemci (AP) | 36,4 °C | 48,9 | 52,1 | 53,5 | 53,9 (en çok) |
+  | Pil | 30,2 °C | 32,1 | 34,4 | 36,0 | 36,8 |
+  | Isı durumu | none | light (212. sn) | moderate (374. sn) | moderate | moderate |
+
+  Telefonun kendi eşikleri kasa sıcaklığına göre: 40 °C "light", 42 °C "moderate", 45 °C
+  "severe". Kayıt 44,7 °C'de bitti ve sıcaklık hâlâ yavaşça yükseliyordu (son 2 dakikada
+  0,2 °C); daha uzun bir oturumda "severe"e ulaşıp ulaşmadığı ölçülmedi. Telefon bu sırada şarj
+  oluyordu; ısının bir kısmı ondan.
+- **Kare hızı ısındıkça biraz düşüyor ama eşiğin çok üstünde.** Ortalama 80,7 kare/sn, 30'un
+  altında saniye yok, yüzde 1'lik dilim 78. İlk 11 dakikada 30 saniyelik ortalamalar 81,0–81,3;
+  sonra 80,7 → 78,5'e iniyor. SurfaceFlinger aynı sürede ekrana 72.649 kare saydı (saniyede
+  80,9), hiçbiri düşürülmedi.
+- **Bellek büyümüyor:** 540 MB, ikinci yarıdaki eğim dakikada +0,07 MB.
+- **Avatar üretiminin tepe belleği 1,55 GB.** Tepe, yüzey normali modeli çalışırken (yerel
+  bellek 1.310 MB; model dosyası 449 MB); model bitince 499 MB'a iniyor, doku pişirmede 877 MB'a
+  çıkıyor. 8 GB'lık bu telefonda sorun çıkarmadı; 4 GB'lık bir Android'de risk. Süre bu kayıtta
+  20,6 sn (telefon "moderate" ısı durumundaydı; serinken 17,4–18,5 sn ölçülmüştü).
+- **Video yazma 16,0 sn** (çizim 10,8 sn, kodlama 5,3 sn); blendshape'ler işlemciye alınmadan
+  önce 24,6 sn ölçülmüştü.
+- **Boşta ana ekran bile bir çekirdeğin %75'ini kullanıyor** (iPhone'da %31): ana ekrandaki canlı
+  avatar tam hızda çiziliyor.
+- **Ölçülmeyenler:** ekran kartının meşguliyeti (adb vermiyor), 60 kare/sn'ye sınırlanmış ya da
+  hafif kademedeki ısınma, şarjsız ısınma, canlı ayna (kamerayı açar), akışlı ses.
+
+**iPhone ile yan yana:** iPhone 13 aynı işi bir çekirdeğin %41'i ve 252 MB ile yapıyor ve
+ısınmıyor; A56 %91 ve 540 MB ile yapıyor ve 15 dakikada kasası 10 °C ısınıyor. A56 ekranı
+120 Hz olduğu için saniyede 81 kare çiziyor (iPhone 60); gereken 30.
 
 Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klasörüne çok yazar
 (ölçülen: saniyede yaklaşık 12 ve 30 MB). 15 dakikalık ilk denemede Display aracı açıktı,

@@ -343,7 +343,7 @@ def run_android(args, extra: list[str]) -> dict:
             break
         state["t"] = round(time.time() - began, 1)
         samples.append(state)
-        if time.time() - last_memory >= 10:
+        if time.time() - last_memory >= args.memory_every:
             last_memory = time.time()
             parts = android_memory(serial)
             if parts:
@@ -362,7 +362,8 @@ def run_android(args, extra: list[str]) -> dict:
         out["cpu_percent_of_one_core"] = stats(cpu)
     if memory:
         totals = [(m["t"], m["total"]) for m in memory]
-        out["memory_mb"] = {"start": totals[0][1], "end": totals[-1][1], "max": max(v for _, v in totals), "rise_per_minute": rise_per_minute(totals)}
+        settled = [v for t, v in totals if t >= min(15, totals[-1][0] / 2)]       # past the app's launch
+        out["memory_mb"] = {"settled": settled[0], "end": totals[-1][1], "max": max(v for _, v in totals), "rise_per_minute": rise_per_minute(totals)}
         out["memory_by_kind_mb_at_most"] = {key: max(m.get(key, 0) for m in memory) for key in memory[-1] if key not in ("t", "total")}
     states = [s["thermal"] for s in samples if "thermal" in s]
     if states:
@@ -380,7 +381,7 @@ def run_android(args, extra: list[str]) -> dict:
         for sensor, value in s.get("sensors_c", {}).items():
             sensors.setdefault(sensor, []).append(value)
     if sensors:
-        out["sensors_c"] = {sensor: {"start": v[0], "end": v[-1], "max": max(v)} for sensor, v in sensors.items()}
+        out["sensors_c"] = {sensor: {"start": v[0], "end": v[-1], "max": max(v)} for sensor, v in sensors.items() if max(v) > 0}
     layers = []
     for block in frames.split("layerName = ")[1:]:
         if ANDROID_PACKAGE not in block.splitlines()[0]:
@@ -452,6 +453,7 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=120, help="end the run after this long at the latest")
     parser.add_argument("--until", help="Android: end the run when a line of the app matches this")
     parser.add_argument("--every", type=float, default=3, help="seconds between two readings made from here")
+    parser.add_argument("--memory-every", type=float, default=10, help="Android: seconds between two readings of the memory by kind (each takes the phone about a second)")
     parser.add_argument("--template", default="Activity Monitor", help="iPhone: the Instruments template")
     parser.add_argument("--instrument", action="append", default=[], help="iPhone: one more instrument (may be given more than once)")
     parser.add_argument("--display", action="store_true", help="iPhone: add the Display instrument: every frame the screen showed (about 12 MB a second)")
