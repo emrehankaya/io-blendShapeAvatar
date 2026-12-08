@@ -40,6 +40,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
@@ -148,7 +151,7 @@ def main():
         work = out / folder.name
         (work / "avatar").mkdir(parents=True, exist_ok=True)
         write_pack(work / "capture_input.pack", capture_pack(shots))
-        run = subprocess.run([str(ROOT / "core/build/capture_cli"), str(ROOT / "assets/core/template_ict.pack"), str(work / "capture_input.pack"),
+        run = subprocess.run([str(CLI_DIR / "capture_cli"), str(ROOT / "assets/core/template_ict.pack"), str(work / "capture_input.pack"),
                               str(ROOT / "assets/core/render_ict"), str(work / "avatar"), str(work / "result.pack")], capture_output=True, text=True)
         (work / "capture_input.pack").unlink()          # three photos and depth maps: not kept twice
         if run.returncode != 0:

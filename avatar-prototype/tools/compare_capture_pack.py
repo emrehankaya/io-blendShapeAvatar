@@ -20,6 +20,9 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
 sys.path.insert(0, str(ROOT))
 from avatarproto.capture import load_capture  # noqa: E402
 from avatarproto.landmarks import skin_mask  # noqa: E402
@@ -60,7 +63,7 @@ def main():
     out = phone / "avatar_mac_own"
     out.mkdir(exist_ok=True)
     write_pack(phone / "mac_capture_input.pack", pack)
-    run = subprocess.run([str(ROOT / "core/build/capture_cli"), str(ROOT / "assets/core/template_ict.pack"), str(phone / "mac_capture_input.pack"),
+    run = subprocess.run([str(CLI_DIR / "capture_cli"), str(ROOT / "assets/core/template_ict.pack"), str(phone / "mac_capture_input.pack"),
                           str(ROOT / "assets/core/render_ict"), str(out)], capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit(f"capture_cli failed: {run.stderr}")

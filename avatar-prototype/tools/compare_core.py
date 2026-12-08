@@ -14,6 +14,11 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
+OTHER = bool(__import__("os").environ.get("AVC_CLI_DIR"))      # another writing is under test: keep its files apart
+TAG = CLI_DIR.name if OTHER else "core"
 sys.path.insert(0, str(ROOT))
 from avatarproto.pack import read_pack  # noqa: E402
 
@@ -25,11 +30,11 @@ def angle(A, B):
 def compare(fixture: Path) -> float:
     """Largest distance, in mm, between a vertex from the C++ core and the same vertex from Python."""
     fixture = fixture if fixture.is_absolute() else ROOT / fixture
-    cli, tpl = ROOT / "core/build/fit_cli", ROOT / "assets/core/template_ict.pack"
+    cli, tpl = CLI_DIR / "fit_cli", ROOT / "assets/core/template_ict.pack"
     exp = read_pack(fixture / "expected.pack")
     worst = 0.0
     for mode in ("photo", "depth"):
-        out = fixture / f"core_{mode}.pack"
+        out = fixture / f"{TAG}_{mode}.pack"
         run = subprocess.run([str(cli), str(tpl), str(fixture / "input.pack"), str(out), mode, "3"], capture_output=True, text=True)
         if run.returncode != 0:
             raise RuntimeError(f"fit_cli failed: {run.stderr}")
