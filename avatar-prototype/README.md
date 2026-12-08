@@ -2547,11 +2547,28 @@ kullanıcının beş fotoğrafı: doku 9,4 sn, çekimden avatara 13,2 sn, pay 0,
 (telefonla). Uygulamada yalnızca üçten çok fotoğrafta açık (`AvatarPipeline.textureDetail`; `-detail <texel>` ile
 elle, 0 tek bant); üç fotoğraflı akış ve Android değişmedi.
 
+**Üç fotoğrafa karşı beş, yan yana (8 Aralık) ve karar.** Aynı çekimden iki avatar: eski uygulamanın kullanacağı
+üç fotoğraf (ön ve iki yakın yan; 24 mm, tek bant) ve beşi (50 mm, çene −5 mm, iki bant; telefonun ürettiği doku).
+İkisi de her fotoğrafın kendi kamerasından çizilip fotoğrafın yanına kondu. Önden aynılar (beşli biraz daha
+dolgun); yakın yandan (28°) üçlüde sakal çene köşesinde kesiliyor, beşlide çene boyunca sürüyor; uzak yandan (48°)
+ve profilden üçlüde yanağın yarısı ve sakalın arkası düz ten rengi, beşlide kulağa kadar dokulu; sakal kıllarının
+keskinliği aynı. **Kullanıcı beş fotoğrafı daha iyi buldu: iPhone'da beş fotoğraf kalıyor.** İkisinde de fotoğrafa
+göre eksik kalanlar (fotoğraf sayısından bağımsız): sakal fotoğraftakinden açık ve seyrek (nedeni incelenmedi),
+çene altına inen sakal yok, bir yan sıcak öbür yan soğuk ton.
+
+Bu sayfaların ilk halinde avatarların ağzı aralıktı ve dişler görünüyordu: yanlış olan sayfaydı, avatar değil.
+Mac'teki karşılaştırma çizimi oturtulmuş noktaları olduğu gibi çiziyordu; telefonun çizicisi ise her poza iç
+dudakları kapatacak kadar `mouthClose` ekler ("Dinlenirken dudaklar"). Bu avatarda telefonun ölçtüğü: dudaklar
+dinlenirken 1,72 mm aralık, eklenen `mouthClose` 0,0493 (Mac'te `close_neutral_lips` 0,0502); telefonun kendi
+çiziminde (`device_render.png`) ağız önden ve yandan kapalı, diş görünmüyor. Karşılaştırma çizimi artık aynı
+kapatmayı yapıyor. Kapatma orta hattı ölçer: ondan sonra dudak çizgisi boyunca en çok 0,36 mm aralık kalıyor
+(orta hattın 4–8 mm yanında); telefonun çizicisi o açıklıkta ağzın içini kararttığı için orada görünmedi.
+
 **Henüz bilinmeyenler.** Beş fotoğrafla oturtma biraz daha geniş bir yüz veriyor (çene genişliği 122,7 → 125,4 mm,
 elmacık 151,4 → 153,3 mm); hangisinin gerçeğe yakın olduğu ölçülmedi (bu kişinin gerçek taraması yok). İki bantlı
 harman tek kişide, tek çekimde görüldü; K1–K8'in yalnızca üç fotoğrafı var, beş fotoğraflı başka çekim yok. Süre
 3 sn kadar uzadı (bulanıklık bütün dokuda hesaplanıyor; yalnız yüzün kapladığı dikdörtgende yapılırsa kısalır).
-Beş fotoğrafın kalıp kalmayacağı kullanıcının kararı; beğenilmezse üç fotoğrafa dönülecek. FaceScape görüntüleri
+FaceScape görüntüleri
 yayımlanamaz: sayfalar `out/views_study/` altında kalır; kullanıcının görüntüleri `out/six_trial/` ve
 `out/five_trial/` altında.
 
