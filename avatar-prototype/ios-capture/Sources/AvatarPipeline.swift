@@ -3,6 +3,7 @@ import CoreML
 import Foundation
 import ImageIO
 import MediaPipeTasksVision
+import NativeCore
 import SwiftUI
 import UIKit
 
@@ -241,6 +242,146 @@ final class AvatarPipeline {
             for i in shots.indices { try estimateNormals(&shots[i], model: normalModel) }
             usedNormals = true
             lap("Yüzey normalleri (\(shots.count) çekim)")
+        }
+
+        // Steps 5 to 9 in this app's own Swift (the module NativeCore) when that writing is chosen (CoreChoice);
+        // below it the same steps with the shared C++ code. Both leave the same files and the same Outcome.
+        if CoreChoice.swift {
+            guard let templatePath = Bundle.main.path(forResource: "template_ict", ofType: "pack") else {
+                throw Failure.message("template_ict.pack uygulama paketinde yok.")
+            }
+            let template: HeadTemplate
+            do { template = try HeadTemplate(path: templatePath) } catch { throw Failure.message("Şablon okunamadı: \(error)") }
+            lap("Şablonu yükleme")
+
+            var views: [FitView] = []
+            for shot in shots {
+                var v = FitView()
+                v.width = shot.width
+                v.height = shot.height
+                v.fx = shot.K[0]; v.fy = shot.K[1]; v.cx = shot.K[2]; v.cy = shot.K[3]
+                v.landmarks = shot.landmarks
+                if let normals = shot.normals, !normals.isEmpty {
+                    v.normals = normals
+                    v.normalMask = shot.normalMask.isEmpty ? nil : shot.normalMask
+                    v.nw = normalSide
+                    v.nh = normalSide
+                    v.normalOriginX = shot.normalOrigin.x
+                    v.normalOriginY = shot.normalOrigin.y
+                    v.normalScale = shot.normalScale
+                }
+                if useDepth, let depth = shot.depth {
+                    v.depth = depth
+                    v.dw = shot.depthWidth
+                    v.dh = shot.depthHeight
+                    v.dfx = shot.depthK[0]; v.dfy = shot.depthK[1]; v.dcx = shot.depthK[2]; v.dcy = shot.depthK[3]
+                }
+                views.append(v)
+            }
+            let result: FitResult
+            do { result = try fitHead(template: template, views: views, options: FitOptions()) } catch { throw Failure.message("Oturtma başarısız: \(error)") }
+            outcome.stages.append(StageTime(name: "Oturtma", seconds: result.secondsFit))
+            if result.secondsRefine > 0 {
+                outcome.stages.append(StageTime(name: "Yüzey düzeltmesi (derinlik)", seconds: result.secondsRefine))
+            }
+            clock = CFAbsoluteTimeGetCurrent()
+
+            // Keep inputs and result next to the capture, for checking on the Mac.
+            let saved = folder.appendingPathComponent(useDepth ? "device_fit.pack" : "device_fit_photo.pack")
+            if (try? saveCapture(path: saved.path, views: views, result: result)) != nil { outcome.savedTo = saved }
+            lap("Sonucu kaydetme")
+
+            if bakeTexture {
+                progress?(.texture)
+                var textureViews: [TextureView] = []
+                for (i, shot) in shots.enumerated() {
+                    var tv = TextureView()
+                    tv.width = shot.width
+                    tv.height = shot.height
+                    tv.fx = shot.K[0]; tv.fy = shot.K[1]; tv.cx = shot.K[2]; tv.cy = shot.K[3]
+                    tv.R = Array(result.rotations[9 * i ..< 9 * i + 9])
+                    tv.t = Array(result.translations[3 * i ..< 3 * i + 3])
+                    tv.pixels = shot.rgba
+                    tv.channels = 4
+                    tv.landmarks = shot.landmarks
+                    // Further round the face than the face itself, the neck (the segmenter's "body skin") is skin too.
+                    let skin = shot.body.count == shot.skin.count && !shot.skin.isEmpty ? zip(shot.skin, shot.body).map { min($0 + $1, 1) } : shot.skin
+                    if !skin.isEmpty {
+                        tv.skinMask = skin
+                        tv.mw = shot.skinWidth
+                        tv.mh = shot.skinHeight
+                    }
+                    if !shot.hair.isEmpty {
+                        tv.hairMask = shot.hair
+                        tv.hw = shot.hairWidth
+                        tv.hh = shot.hairHeight
+                    }
+                    textureViews.append(tv)
+                }
+                var textureOptions = TextureOptions()
+                textureOptions.reach = reach
+                if wide { textureOptions.belowChin = belowChin }
+                textureOptions.detailSigma = textureDetail(shots: shots.count)
+                let texture: BakedTexture
+                do {
+                    texture = try NativeCore.bakeTexture(template: template, points: result.points, views: textureViews, options: textureOptions)
+                } catch {
+                    throw Failure.message("Doku pişirilemedi: \(error)")
+                }
+                outcome.textureCoverage = Double(texture.coverage)
+                lap("Doku pişirme")
+                let size = texture.size
+                if let provider = CGDataProvider(data: Data(texture.rgb) as CFData),
+                   let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: size * 3,
+                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) {
+                    let url = folder.appendingPathComponent(useDepth ? "device_texture.png" : "device_texture_photo.png")
+                    if let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) {
+                        CGImageDestinationAddImage(destination, image, nil)
+                        CGImageDestinationFinalize(destination)
+                    }
+                }
+                lap("Dokuyu kaydetme")
+
+                // The avatar as the renderer draws it: positions, normals, texture and its job lines.
+                progress?(.avatar)
+                let avatarFolder = folder.appendingPathComponent(useDepth ? "avatar" : "avatar_photo")
+                try FileManager.default.createDirectory(at: avatarFolder, withIntermediateDirectories: true)
+                guard let resources = Bundle.main.resourcePath else { throw Failure.message("Avatar yazılamadı: uygulama paketi bulunamadı") }
+                do {
+                    try writeAvatar(template: template, points: result.points, textureRGB: texture.rgb, textureSize: texture.size,
+                                    skinTone: texture.skinTone, irisRGB: irisColor(views: textureViews), staticDir: resources, outDir: avatarFolder.path)
+                } catch {
+                    throw Failure.message("Avatar yazılamadı: \(error)")
+                }
+                // The person's own iris and the colour of the white of their eyes, from the front photo.
+                let irisRead: Bool
+                do {
+                    irisRead = try addEyes(template: template, points: result.points, views: textureViews, outDir: avatarFolder.path)
+                } catch {
+                    throw Failure.message("Gözler yazılamadı: \(error)")
+                }
+                print("eyes: \(irisRead ? "iris read from the photo" : "too little of the eyes shows; an iris is painted")")
+                outcome.avatarFolder = avatarFolder
+                lap("Avatar dosyalarını yazma")
+
+                // Draw it once off screen, as a check that can be compared with the Mac's picture.
+                if renderCheck {
+                    let sheet = try AvatarScene.testSheet(avatarFolder: avatarFolder)
+                    lap("Çizim (3 kare, 640 px)")
+                    AvatarScene.savePNG(rgba: sheet.pixels, width: sheet.width, height: sheet.height,
+                                        to: folder.appendingPathComponent(useDepth ? "device_render.png" : "device_render_photo.png"))
+                    lap("Çizimi kaydetme")
+                }
+            }
+
+            let modes = result.coefficients.count
+            outcome.coefficientRMS = (result.coefficients.reduce(0) { $0 + $1 * $1 } / Double(max(modes, 1))).squareRoot()
+            outcome.vertexCount = result.vertexCount
+            outcome.shots = shots.count
+            outcome.withDepth = useDepth && shots.contains { $0.depth != nil }
+            outcome.withNormals = usedNormals
+            return outcome
         }
 
         // 5. Fit.

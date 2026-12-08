@@ -585,7 +585,7 @@ class SpeakingScreen(
         refresh()
         thread {
             val rate = IntArray(1)
-            val samples = Native.wavSamples(wav.absolutePath, rate)
+            val samples = Core.wavSamples(wav.absolutePath, rate)
             val source = samples?.let { runCatching { SpeechStream(res, rate[0].toDouble(), shapeNames, File(wav.parentFile, "$name.closures.json")) }.getOrNull() }
             post {
                 busy = false
@@ -637,10 +637,10 @@ class SpeakingScreen(
             val closures = File(wav.parentFile, "$name.closures.json")
             val info = DoubleArray(7)
             val started = System.nanoTime()
-            val flat = Native.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
+            val flat = Core.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
                 "$res/blendshapes.txt", "$res/rig.txt", "$res/speech_model.txt", dump, info)
             val rate = IntArray(1)
-            val samples = flat?.let { Native.wavSamples(wav.absolutePath, rate) }
+            val samples = flat?.let { Core.wavSamples(wav.absolutePath, rate) }
             post {
                 busy = false
                 if (closed) return@post

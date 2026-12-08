@@ -4,6 +4,8 @@ import SwiftUI
 @main
 struct TrueDepthCaptureApp: App {
     init() {
+        // Which writing does the fit, the texture, the speech and the face: this app's own Swift, or with `-shared` the shared C++ code.
+        print("CORE \(CoreChoice.name)")
         // `devicectl device process launch --console ... -speedtest` runs the speed test without
         // the UI and prints the timings, so they can be collected from the Mac.
         if CommandLine.arguments.contains("-speedtest") {
@@ -150,9 +152,9 @@ struct TrueDepthCaptureApp: App {
                 let coreML = CommandLine.arguments.contains("-coreml")
                 for run in 1...2 {
                     let started = CFAbsoluteTimeGetCurrent()
-                    let take = try await SpeechDriver.prepare(wav: found.wav, closures: found.closures, engine: coreML ? .coreML : .shared)
+                    let take = try await SpeechDriver.prepare(wav: found.wav, closures: found.closures, engine: coreML ? .coreML : SpeechDriver.preferred)
                     print(String(format: "SPEECH run %d  %@ (%@): %d frames, mel %.0f ms, model %.0f ms, total %.0f ms, jaw gain %.3f, %d closures",
-                                 run, clip, coreML ? "Core ML" : "shared C++", take.frames.count, take.secondsMel * 1000, take.secondsModel * 1000,
+                                 run, clip, coreML ? "Core ML" : (CoreChoice.swift ? "Swift" : "shared C++"), take.frames.count, take.secondsMel * 1000, take.secondsModel * 1000,
                                  (CFAbsoluteTimeGetCurrent() - started) * 1000, take.jawGain, take.closureCount))
                     if run == 2 {
                         var out: [String: Any] = ["fps": take.fps, "model_names": take.modelNames, "model_scores": take.modelScores,
@@ -338,10 +340,9 @@ struct TrueDepthCaptureApp: App {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
         }
         for (name, useDepth) in [("photo", Int32(0)), ("depth", Int32(1))] {
-            var timing = avc_fixture_timing()
-            var error = [CChar](repeating: 0, count: 256)
-            if avc_run_fixture(template, fixture, useDepth, 5, nil, &timing, &error, error.count) != 0 {
-                print("SPEEDTEST error: \(String(cString: error))")
+            let ran = CoreChoice.runFixture(template: template, fixture: fixture, useDepth: useDepth == 1, repeats: 5)
+            guard let timing = ran.timing else {
+                print("SPEEDTEST error: \(ran.error)")
                 return
             }
             print(String(format: "SPEEDTEST %@ %@: template %.0f ms, fit %.0f ms, free surface %.0f ms, coefficient rms %.3f",

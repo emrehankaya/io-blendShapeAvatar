@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import MediaPipeTasksVision
+import NativeCore
 import QuartzCore
 
 /// How high each of the person's brows stands, measured in the camera's own picture.
@@ -91,7 +92,7 @@ final class LiveBrows {
             }
         }
         if historyAt.count >= 10, rest == nil || now - restAt >= 1 {
-            let found = history.map { avc_resting_value($0, Int32($0.count)) }
+            let found = history.map { CoreChoice.swift ? restingValue($0) : avc_resting_value($0, Int32($0.count)) }
             // Half of the way to the new value each second, so that the avatar's brows do not jump.
             rest = rest.map { zip($0, found).map { $0 + 0.5 * ($1 - $0) } } ?? found
             restAt = now
@@ -154,6 +155,7 @@ final class LiveBrows {
                 points[3 * i + 1] = p.y * Float(height)
                 points[3 * i + 2] = p.z * Float(width)
             }
+            if CoreChoice.swift { return browHeights(landmarksXYZ: points) }
             var out: [Float] = [0, 0, 0, 0]
             guard avc_brow_heights(points, &out) == 0 else { return nil }
             return out

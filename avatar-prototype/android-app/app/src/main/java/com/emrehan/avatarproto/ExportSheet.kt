@@ -128,7 +128,7 @@ class ExportSheet(
         }
         thread {
             val rate = IntArray(1)
-            val samples = Native.wavSamples(wav.absolutePath, rate)
+            val samples = Core.wavSamples(wav.absolutePath, rate)
             if (samples != null && rate[0] > 0) body.post {
                 clipSeconds = samples.size.toDouble() / rate[0]
                 if (phase == Phase.IDLE) show()
@@ -169,10 +169,10 @@ class ExportSheet(
             try {
                 val closures = File(wav.parentFile, "$clipName.closures.json")
                 val info = DoubleArray(7)
-                val take = Native.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
+                val take = Core.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
                     "$res/blendshapes.txt", "$res/rig.txt", "$res/speech_model.txt", "", info)
                 val rate = IntArray(1)
-                val samples = Native.wavSamples(wav.absolutePath, rate)
+                val samples = Core.wavSamples(wav.absolutePath, rate)
                 if (take == null || samples == null) throw VideoExport.Failure("Ses işlenemedi.")
                 result = VideoExport.run(avatar, res, scene, shapeNames, take, 30.0, samples, rate[0], shape,
                     VideoExport.file(shared, avatar, clipName, scene, shape), dumpFrames, VideoExport.checkFolder(shared)) { done, all ->

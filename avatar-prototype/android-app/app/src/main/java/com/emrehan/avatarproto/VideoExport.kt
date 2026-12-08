@@ -131,8 +131,8 @@ object VideoExport {
             renderer = Native.createOffscreenRenderer(width, height)
             if (renderer == 0L) throw Failure("Çizim başlatılamadı.")
             Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "")?.let { throw Failure("Çizim hazırlanamadı: $it") }
-            face = Native.createFace(shapeNames)
-            Native.setFaceSpeech(face, take, fps)
+            face = Core.createFace(shapeNames)
+            Core.setFaceSpeech(face, take, fps)
 
             var videoTrack = -1
             var soundTrack = -1
@@ -206,7 +206,7 @@ object VideoExport {
                 val clock = System.nanoTime()
                 // Frame n of the take covers audio time [n / fps, (n + 1) / fps): ask for the middle of it. Before the
                 // speech begins the face rests.
-                Native.faceWeights(face, t, if (i >= lead) (i - lead + 0.5) / fps else -1.0, weights)
+                Core.faceWeights(face, t, if (i >= lead) (i - lead + 0.5) / fps else -1.0, weights)
                 val wanted = picture != null && i in dumpFrames
                 val drawn = Native.drawFrameYuv(renderer, weights, sway(t), width, height,
                     planes[0].buffer, planes[0].rowStride, planes[1].buffer, planes[1].rowStride, planes[1].pixelStride,
@@ -242,7 +242,7 @@ object VideoExport {
             runCatching { video?.stop() }
             runCatching { video?.release() }
             runCatching { muxer?.release() }
-            if (face != 0L) Native.destroyFace(face)
+            if (face != 0L) Core.destroyFace(face)
             if (renderer != 0L) Native.destroyRenderer(renderer)
             if (!finished) to.delete()
         }

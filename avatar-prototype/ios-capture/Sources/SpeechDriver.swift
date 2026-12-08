@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NativeCore
 
 /// Turns a speech clip into blendshape weights for the avatar, one row per video frame.
 ///
@@ -12,7 +13,9 @@ import Foundation
 /// The path this replaced is kept as `.coreML` for checking one against the other on a phone: the
 /// main app's own mel code and Core ML model (Sources/Audio, copied), shaped here in Swift.
 enum SpeechDriver {
-    enum Engine { case shared, coreML }
+    enum Engine { case shared, swift, coreML }
+    /// The writing chosen at launch (CoreChoice): this app's own Swift, or the shared C++ code.
+    static var preferred: Engine { CoreChoice.swift ? .swift : .shared }
 
     struct Settings {
         var jawOpeningMM = 10.0     // how far a model output of 0.1 should open the lips
@@ -57,9 +60,10 @@ enum SpeechDriver {
     /// Shapes that pull the lips apart; faded out while the lips must be shut.
     private static let openers = ["mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"]
 
-    static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = .shared) async throws -> Take {
+    static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = preferred) async throws -> Take {
         switch engine {
         case .shared: return try prepareShared(wav: wav, closures: closureURL)
+        case .swift: return try prepareSwift(wav: wav, closures: closureURL)
         case .coreML: return try await prepareWithCoreML(wav: wav, closures: closureURL)
         }
     }
@@ -91,6 +95,33 @@ enum SpeechDriver {
         return Take(fps: options.fps, frames: frames, modelNames: (0..<modelWidth).map { String(cString: avc_speech_model_name(model, Int32($0))) },
                     modelScores: scores, shapedScores: [], jawGain: take.jaw_gain, closureCount: Int(take.closure_count),
                     secondsMel: take.seconds_mel, secondsModel: take.seconds_model)
+    }
+
+    /// This app's own Swift (NativeCore): the same work as prepareShared, from the same files.
+    private static func prepareSwift(wav: URL, closures closureURL: URL?) throws -> Take {
+        guard let pack = Bundle.main.path(forResource: "speech_model", ofType: "pack"),
+              let config = Bundle.main.path(forResource: "speech_model", ofType: "txt"),
+              let names = Bundle.main.path(forResource: "blendshapes", ofType: "txt") else {
+            throw Failure("Ses modeli (speech_model.pack, speech_model.txt) uygulama paketinde yok.")
+        }
+        let model: NativeCore.SpeechModel
+        do { model = try NativeCore.SpeechModel(packPath: pack) } catch { throw Failure("Ses modeli yüklenemedi: \(error)") }
+        var options = SpeechOptions()
+        options.jawMMPerUnit = rig.jawMMPerUnit
+        options.sealRatio = rig.sealRatio
+        options.configPath = config
+        let take: SpeechTake
+        do {
+            take = try speechFromWav(model: model, wavPath: wav.path, closuresJSONPath: closureURL?.path, avatarNamesPath: names, options: options)
+        } catch {
+            throw Failure("Ses işlenemedi: \(error)")
+        }
+        let modelWidth = take.modelWidth, avatarWidth = take.avatarWidth
+        let frames = (0..<take.frameCount).map { f in Array(take.avatarFrames[f * avatarWidth ..< (f + 1) * avatarWidth]) }
+        let scores = (0..<take.frameCount).map { f in take.modelScores[f * modelWidth ..< (f + 1) * modelWidth].map(Double.init) }
+        return Take(fps: options.fps, frames: frames, modelNames: (0..<modelWidth).map { model.name($0) },
+                    modelScores: scores, shapedScores: [], jawGain: take.jawGain, closureCount: take.closureCount,
+                    secondsMel: take.secondsMel, secondsModel: take.secondsModel)
     }
 
     /// The path used before: the main app's mel code and Core ML model, shaped in Swift.

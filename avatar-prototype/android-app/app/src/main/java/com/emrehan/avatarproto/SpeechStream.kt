@@ -27,7 +27,7 @@ class SpeechStream(resources: String, sampleRate: Double, shapeNames: Array<Stri
 
     init {
         val info = DoubleArray(3)
-        handle = Native.createSpeechStream("$resources/speech_model.pack", "$resources/speech_model.txt", "$resources/rig.txt",
+        handle = Core.createSpeechStream("$resources/speech_model.pack", "$resources/speech_model.txt", "$resources/rig.txt",
             closures?.takeIf { it.exists() }?.absolutePath ?: "", sampleRate, shapeNames, info)
         if (handle == 0L) throw IllegalStateException("Ses akışı başlatılamadı")
         fps = info[0]
@@ -36,13 +36,13 @@ class SpeechStream(resources: String, sampleRate: Double, shapeNames: Array<Stri
     }
 
     /** More sound. Returns the frames it made possible, row after row (often none, for a short piece). */
-    fun push(samples: FloatArray): FloatArray = Native.pushSpeechStream(handle, samples)
+    fun push(samples: FloatArray): FloatArray = Core.pushSpeechStream(handle, samples)
 
     /** No more sound will come. Returns the frames the clip's end allows. */
-    fun finish(): FloatArray = Native.finishSpeechStream(handle)
+    fun finish(): FloatArray = Core.finishSpeechStream(handle)
 
     fun close() {
-        if (handle != 0L) Native.destroySpeechStream(handle)
+        if (handle != 0L) Core.destroySpeechStream(handle)
         handle = 0L
     }
 }

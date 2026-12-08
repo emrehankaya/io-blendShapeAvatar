@@ -59,6 +59,8 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    drawing. --es quality "msaa 1;shadowtype pcf": a lighter drawing on this screen
  *   ... --es livetest <folder>       runs the mirror's face measurement on the photos in <app folder>/<folder>
  *   ... --ei thumbs 1                draws every avatar's small picture again, as the drawing is now (THUMBS lines)
+ *   ... --ez shared true             with any of the above: the shared C++ code does the fit, the texture, the speech and the
+ *                                    face instead of this app's own Kotlin (Core.kt), to compare the two (a CORE line says which)
  *   ... --ei ahead N                 with any of the above: at most N frames on their way to the screen at once (1 as it
  *                                    comes; 0: no limit, as it was until 7 Dec 2026). DRAW lines say how late a frame is shown
  */
@@ -78,6 +80,9 @@ class MainActivity : Activity(), Navigator {
         // Dialogs and menus follow the phone's light or dark setting, like the screens do.
         setTheme(if (Ui.dark(this)) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
+        // Which writing of the on-phone work answers: this app's own Kotlin, or (--ez shared true) the shared C++ code.
+        Core.kotlin = !intent.getBooleanExtra("shared", false)
+        Log.i("AvatarProto", "CORE ${Core.writing}")
         shared = getExternalFilesDir(null) ?: filesDir
         resourcesPath = unpackAssets().absolutePath
         shapeNames = File(resourcesPath, "blendshapes.txt").readLines().filter { it.isNotBlank() }.toTypedArray()
@@ -411,15 +416,15 @@ class MainActivity : Activity(), Navigator {
             val res = resourcesPath
             val template = "$res/template_ict.pack"
             say("Hız testi (3 çekim, 5 denemenin en iyisi)")
-            say("SPEEDTEST " + Native.runFixture(template, "$res/bench_fixture.pack", false, 5))
-            say("SPEEDTEST " + Native.runFixture(template, "$res/bench_fixture.pack", true, 5))
+            say("SPEEDTEST " + Core.runFixture(template, "$res/bench_fixture.pack", false, 5))
+            say("SPEEDTEST " + Core.runFixture(template, "$res/bench_fixture.pack", true, 5))
 
             val fixture = File(shared, "texture_input.pack")
             if (!fixture.exists()) return say("SELFTEST done (texture_input.pack yok: doku ve çizim atlandı)")
             // Its own folder: the self test must not replace an avatar made from a capture.
             val avatar = File(shared, "avatar_selftest").apply { mkdirs() }
             var started = System.nanoTime()
-            say("AVATAR " + Native.avatarFromFixture(template, fixture.absolutePath, res, avatar.absolutePath))
+            say("AVATAR " + Core.avatarFromFixture(template, fixture.absolutePath, res, avatar.absolutePath))
             say("AVATAR toplam %.2f s".format((System.nanoTime() - started) / 1e9))
             started = System.nanoTime()
             val side = 640

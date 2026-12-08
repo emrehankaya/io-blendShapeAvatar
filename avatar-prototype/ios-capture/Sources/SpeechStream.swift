@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NativeCore
 
 /// Speech that arrives piece by piece (a voice being generated or sent over a network while the
 /// avatar is already speaking), turned into the avatar's blendshape weights as it comes.
@@ -12,8 +13,9 @@ final class SpeechStream {
     let fps: Double
     let lookahead: Double
     let width: Int                      // values per frame: the avatar's shapes, in drawing order
-    private let model: OpaquePointer
-    private let stream: OpaquePointer
+    private let model: OpaquePointer?            // the shared C++ code's model and stream, or
+    private let stream: OpaquePointer?
+    private let own: SpeechFrameStream?          // this app's own Swift (CoreChoice)
     private var taken = 0               // frames handed out so far
 
     /// sampleRate: of the samples that will be pushed (one channel, -1...1).
@@ -23,6 +25,28 @@ final class SpeechStream {
               let config = Bundle.main.path(forResource: "speech_model", ofType: "txt") else {
             throw SpeechDriver.Failure("Ses modeli (speech_model.pack, speech_model.txt) uygulama paketinde yok.")
         }
+        if CoreChoice.swift {
+            let names = AvatarScene.blendshapeNames
+            var options = SpeechOptions()
+            options.jawMMPerUnit = SpeechDriver.rig.jawMMPerUnit
+            options.sealRatio = SpeechDriver.rig.sealRatio
+            options.configPath = config
+            let made: SpeechFrameStream
+            do {
+                made = try SpeechFrameStream(model: try NativeCore.SpeechModel(packPath: pack), sampleRate: sampleRate, avatarNames: names, options: options)
+            } catch {
+                throw SpeechDriver.Failure("Ses akışı başlatılamadı: \(error)")
+            }
+            model = nil
+            stream = nil
+            own = made
+            width = names.count
+            fps = made.fps
+            lookahead = made.lookahead
+            if let closures { _ = try? made.addClosuresJSON(path: closures.path) }
+            return
+        }
+        own = nil
         var error = [CChar](repeating: 0, count: 256)
         guard let model = avc_speech_model_load(pack, &error, error.count) else {
             throw SpeechDriver.Failure("Ses modeli yüklenemedi: \(String(cString: error))")
@@ -52,23 +76,29 @@ final class SpeechStream {
     }
 
     deinit {
-        avc_speech_stream_free(stream)
-        avc_speech_model_free(model)
+        if let stream { avc_speech_stream_free(stream) }
+        if let model { avc_speech_model_free(model) }
     }
 
     /// More sound. Returns the frames it made possible, row after row (often none, for a short piece).
     func push(_ samples: [Float]) -> [Float] {
-        fresh(upTo: Int(avc_speech_stream_push(stream, samples, samples.count)))
+        fresh(upTo: own.map { $0.push(samples) } ?? Int(avc_speech_stream_push(stream, samples, samples.count)))
     }
 
     /// No more sound will come. Returns the frames the clip's end allows.
     func finish() -> [Float] {
+        if let own { return fresh(upTo: (try? own.finish()) ?? -1) }
         var error = [CChar](repeating: 0, count: 256)
         return fresh(upTo: Int(avc_speech_stream_finish(stream, &error, error.count)))
     }
 
     private func fresh(upTo made: Int) -> [Float] {
         guard made > taken else { return [] }
+        if let own {
+            let out = own.read(first: taken, count: made - taken)
+            taken += out.count / max(width, 1)
+            return out
+        }
         var out = [Float](repeating: 0, count: (made - taken) * width)
         let copied = Int(avc_speech_stream_read(stream, Int32(taken), Int32(made - taken), &out))
         taken += copied
@@ -256,6 +286,9 @@ final class ClipStreamer {
 
     /// A WAV's samples as one channel at the file's own rate.
     static func samples(of wav: URL) throws -> (samples: [Float], sampleRate: Double) {
+        if CoreChoice.swift {
+            do { return try readWav(wav.path) } catch { throw SpeechDriver.Failure("Ses dosyası okunamadı: \(error)") }
+        }
         var pointer: UnsafeMutablePointer<Float>?
         var count = 0
         var rate = 0.0

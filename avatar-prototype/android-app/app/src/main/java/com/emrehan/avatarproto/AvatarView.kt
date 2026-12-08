@@ -84,7 +84,7 @@ class AvatarView(
                     return@post
                 }
                 Native.setFramesAhead(renderer, framesAhead)
-                face = Native.createFace(shapeNames)
+                face = Core.createFace(shapeNames)
                 loadSpeech()
                 started = System.nanoTime()
                 running = true
@@ -113,7 +113,7 @@ class AvatarView(
         Choreographer.getInstance().removeFrameCallback(this)
         if (renderer != 0L) Native.destroyRenderer(renderer)
         renderer = 0L
-        if (face != 0L) Native.destroyFace(face)
+        if (face != 0L) Core.destroyFace(face)
         face = 0L
     }
 
@@ -123,7 +123,7 @@ class AvatarView(
         val rows = frames ?: emptyArray()
         val flat = FloatArray(rows.size * shapeNames.size)
         rows.forEachIndexed { f, row -> row.copyInto(flat, f * shapeNames.size) }
-        Native.setFaceSpeech(face, flat, 30.0)
+        Core.setFaceSpeech(face, flat, 30.0)
     }
 
     /** Another take for the face to speak (null: none), and the clock that says where its sound is. */
@@ -145,7 +145,7 @@ class AvatarView(
         handler.post {
             streamTaken = 0
             if (stream != null) {
-                if (face != 0L) Native.setFaceSpeech(face, FloatArray(0), 30.0)
+                if (face != 0L) Core.setFaceSpeech(face, FloatArray(0), 30.0)
             } else {
                 loadSpeech()
             }
@@ -165,7 +165,7 @@ class AvatarView(
             stream != null -> {
                 val fresh = stream.framesFrom(streamTaken)
                 if (fresh.isNotEmpty()) {
-                    Native.appendFaceSpeech(face, fresh, stream.fps)
+                    Core.appendFaceSpeech(face, fresh, stream.fps)
                     streamTaken += fresh.size
                 }
                 stream.advance() ?: -1.0
@@ -188,22 +188,22 @@ class AvatarView(
                     // The resting face has been measured (again): the avatar counts from there, with the brows'
                     // gains and the lips' seal the iPhone uses.
                     liveRestStamp = frame.restStamp
-                    Native.setFaceLiveTable(face, 0, frame.names, frame.rest ?: FloatArray(0), 0f, false)
+                    Core.setFaceLiveTable(face, 0, frame.names, frame.rest ?: FloatArray(0), 0f, false)
                     val gains = LiveFace.avatarGains + LiveFace.lidGains(frame.names, frame.rest)
-                    Native.setFaceLiveTable(face, 1, gains.keys.toTypedArray(), gains.values.toFloatArray(), 0f, false)
-                    Native.setFaceLiveTable(face, 2, LiveFace.avatarLipSeal.keys.toTypedArray(), LiveFace.avatarLipSeal.values.toFloatArray(),
+                    Core.setFaceLiveTable(face, 1, gains.keys.toTypedArray(), gains.values.toFloatArray(), 0f, false)
+                    Core.setFaceLiveTable(face, 2, LiveFace.avatarLipSeal.keys.toTypedArray(), LiveFace.avatarLipSeal.values.toFloatArray(),
                         LiveFace.avatarLipSealMost, false)
                 }
-                Native.setFaceLiveBrows(face, frame.browRise, false)
-                Native.setFaceLive(face, frame.names, frame.values, false)
+                Core.setFaceLiveBrows(face, frame.browRise, false)
+                Core.setFaceLive(face, frame.names, frame.values, false)
                 liveYaw = frame.yaw
             }
         }
-        Native.faceWeights(face, t, heard, weights)
+        Core.faceWeights(face, t, heard, weights)
         if (live != null) onLiveWeights?.invoke(weights)
         // The slow sway gives way to the person's own head turn while their face is followed: a face turned
         // to the right of the small picture turns the avatar to the right of the screen (the limit keeps it in view).
-        val followed = Native.faceLiveActivity(face)
+        val followed = Core.faceLiveActivity(face)
         val yaw = (12 * sin(t * 0.4)).toFloat() * (1 - followed) + (-liveYaw).coerceIn(-40f, 40f) * followed
         val drawn = Native.drawFrame(renderer, weights, yaw, force)
         if (t.toInt() != lateSecond) {          // once a second: how far behind its weights the picture is

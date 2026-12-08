@@ -248,7 +248,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                 val kept = FloatArray(browCount)
                 var n = 0
                 for (i in 0 until browCount) if (now - browHistoryAt[i] <= 45) kept[n++] = browHistory[k][i]
-                Native.restingValue(kept, n)
+                Core.restingValue(kept, n)
             }
             val old = browRest
             browRest = if (old == null) fresh else FloatArray(4) { old[it] + 0.5f * (fresh[it] - old[it]) }
@@ -491,7 +491,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
             }
             lastPoints = points
             val heights = FloatArray(4)
-            if (Native.browHeights(points, heights)) {
+            if (Core.browHeights(points, heights)) {
                 found = heights
                 rise = followBrows(heights, abs(yaw) <= 12)
             }

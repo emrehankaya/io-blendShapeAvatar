@@ -11,6 +11,18 @@ packages:                          # the FFT the copied mel-spectrogram code use
     url: https://github.com/dhrebeniuk/pocketfft
     exactVersion: 0.0.1
 targets:
+  NativeCore:                      # the on-phone work written again in Swift (the twin of ../core), a module of its own
+    type: library.static           # so that it is built with optimisation in every configuration, as the C++ is
+    platform: iOS
+    sources:
+      - NativeCore
+    settings:
+      base:
+        PRODUCT_NAME: NativeCore
+        SWIFT_VERSION: "5.0"
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+        SWIFT_COMPILATION_MODE: wholemodule
+        SKIP_INSTALL: YES
   TrueDepthCapture:
     type: application
     platform: iOS
@@ -23,6 +35,7 @@ targets:
       - path: ../filament_renderer # the shared Filament renderer; main.cpp is the Mac test program
         includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
     dependencies:                  # Filament's iOS libraries (assets/filament-ios, v1.81.0; static)
+      - target: NativeCore
       - framework: ../assets/filament-ios/filament/lib/libfilament.xcframework
         embed: false
       - framework: ../assets/filament-ios/filament/lib/libbackend.xcframework

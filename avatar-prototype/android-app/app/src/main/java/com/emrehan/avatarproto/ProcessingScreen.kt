@@ -167,7 +167,7 @@ class ProcessingScreen(
                 for (stage in prepared.stages) Log.i("AvatarProto", "PROCESS %s: %.2f s".format(stage.name, stage.seconds))
                 post { enter(1) }
                 val folder = File(session, "avatar").apply { mkdirs() }
-                val report = Native.avatarFromCapture("$res/template_ict.pack", input.absolutePath, res, folder.absolutePath, File(shared, "device_fit.pack").absolutePath)
+                val report = Core.avatarFromCapture("$res/template_ict.pack", input.absolutePath, res, folder.absolutePath, File(shared, "device_fit.pack").absolutePath)
                 Log.i("AvatarProto", "PROCESS çekirdek: $report")
                 if (report.startsWith("error:")) throw IllegalStateException(report.removePrefix("error:").trim())
                 post { enter(2) }

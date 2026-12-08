@@ -27,11 +27,9 @@ final class SpeedTestModel: ObservableObject {
             var found: [Row] = []
             var failure = ""
             for (name, useDepth) in [("Yalnızca fotoğraf", Int32(0)), ("Derinlikle (TrueDepth)", Int32(1))] {
-                var timing = avc_fixture_timing()
-                var error = [CChar](repeating: 0, count: 256)
-                let status = avc_run_fixture(template, fixture, useDepth, 5, nil, &timing, &error, error.count)
-                if status != 0 {
-                    failure = String(cString: error)
+                let ran = CoreChoice.runFixture(template: template, fixture: fixture, useDepth: useDepth == 1, repeats: 5)
+                guard let timing = ran.timing else {
+                    failure = ran.error
                     break
                 }
                 if found.isEmpty {
