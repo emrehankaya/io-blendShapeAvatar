@@ -55,6 +55,11 @@ struct ContentView: View {
                CommandLine.arguments[i + 1] == "speak", path.isEmpty, let avatar = library.current?.avatarFolder {
                 path = [.speak(avatar: avatar)]
             }
+            // "-open remake": makes the shown avatar again from its own photos, as the home screen's menu does.
+            if let i = CommandLine.arguments.firstIndex(of: "-open"), i + 1 < CommandLine.arguments.count,
+               CommandLine.arguments[i + 1] == "remake", path.isEmpty, let current = library.current {
+                path = [.processing(session: current.folder)]
+            }
         }
     }
 }

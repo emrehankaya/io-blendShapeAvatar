@@ -107,6 +107,8 @@ struct ProcessingScreen: View {
 
     @StateObject private var model = ProcessingModel()
     @State private var showDetail = false
+    /// The session already had an avatar when this screen opened: it is being made again from the same photos.
+    @State private var again = false
 
     private var photos: [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: session, includingPropertiesForKeys: nil)) ?? [])
@@ -146,12 +148,15 @@ struct ProcessingScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            again = FileManager.default.fileExists(atPath: session.appendingPathComponent("avatar/avatar.job").path)
+            print("PROCESSING \(session.lastPathComponent): \(again ? "again, from the same photos" : "first time")")
             model.run(session: session)
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: model.phase) { _, phase in
             switch phase {
             case .done(let avatar):
+                print("PROCESSING done in \(String(format: "%.1f", model.totalSeconds)) s")
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { onDone(avatar) }
             case .failed:
@@ -164,7 +169,7 @@ struct ProcessingScreen: View {
 
     private var title: String {
         switch model.phase {
-        case .running: return "Avatarınız oluşturuluyor"
+        case .running: return again ? "Avatarınız yeniden oluşturuluyor" : "Avatarınız oluşturuluyor"
         case .done: return "Avatarınız hazır"
         case .failed(let title, _, _): return title
         }
@@ -172,7 +177,8 @@ struct ProcessingScreen: View {
 
     private var subtitle: String {
         switch model.phase {
-        case .running: return "Her şey bu telefonda yapılıyor; fotoğraflarınız telefondan çıkmaz."
+        case .running: return again ? "Aynı fotoğraflardan, bu telefonda. Bitince eskisinin yerini alır."
+                                    : "Her şey bu telefonda yapılıyor; fotoğraflarınız telefondan çıkmaz."
         case .done: return "\(Format.seconds(model.totalSeconds)) sürdü."
         case .failed(_, let body, _): return body
         }

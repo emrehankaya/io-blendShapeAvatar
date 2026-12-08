@@ -7,6 +7,7 @@ struct HomeScreen: View {
     @Binding var path: [Route]
     @State private var showTools = false
     @State private var deleting: CaptureEntry?
+    @State private var remaking: CaptureEntry?
 
     var body: some View {
         Group {
@@ -34,6 +35,15 @@ struct HomeScreen: View {
             Button("Vazgeç", role: .cancel) {}
         } message: { entry in
             Text("\(Format.day(entry.date)) tarihli çekimin fotoğrafları ve avatarı bu telefondan silinir. Geri alınamaz.")
+        }
+        // The photos of every capture stay on the phone, so its avatar can be made again from them: with the
+        // method as it is today, which may have changed since the avatar was made.
+        .confirmationDialog("Avatar yeniden oluşturulsun mu?", isPresented: Binding(get: { remaking != nil }, set: { if !$0 { remaking = nil } }),
+                            titleVisibility: .visible, presenting: remaking) { entry in
+            Button("Yeniden oluştur") { path.append(.processing(session: entry.folder)) }
+            Button("Vazgeç", role: .cancel) {}
+        } message: { entry in
+            Text("\(Format.day(entry.date)) tarihli çekimin \(entry.photos.count) fotoğrafından avatar yeniden oluşturulur ve şimdikinin yerini alır. Fotoğraflar değişmez; yeni çekim gerekmez.")
         }
     }
 
@@ -64,6 +74,7 @@ struct HomeScreen: View {
                     }
                     Spacer()
                     Menu {
+                        Button { remaking = current } label: { Label("Aynı fotoğraflarla yeniden oluştur", systemImage: "arrow.triangle.2.circlepath") }
                         Button(role: .destructive) { deleting = current } label: { Label("Bu avatarı sil", systemImage: "trash") }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -95,6 +106,7 @@ struct HomeScreen: View {
                                     withAnimation(.easeInOut(duration: 0.25)) { library.selectedID = entry.id }
                                 }
                                 .contextMenu {
+                                    Button { remaking = entry } label: { Label("Yeniden oluştur", systemImage: "arrow.triangle.2.circlepath") }
                                     Button(role: .destructive) { deleting = entry } label: { Label("Sil", systemImage: "trash") }
                                 }
                             }

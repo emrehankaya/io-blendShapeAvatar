@@ -211,6 +211,17 @@ yerinde artık boş alan değil hata metni görünür. Dar ve uzun görünümde 
 kamera, kulaklar kesilmesin diye en çok dörtte bir geri çekilir; kare ve 4:5 görünümler ile
 Mac karşılaştırma çizimleri değişmedi.
 
+**Aynı fotoğraflarla yeniden oluşturma (8 Aralık 2026).** Her çekimin fotoğrafları telefonda
+durduğu için avatarı yeniden çekim yapmadan baştan oluşturulabilir; yöntem değiştiğinde eski
+avatarlar böyle yenilenir. Ana ekranda seçili avatarın "…" menüsünde "Aynı fotoğraflarla
+yeniden oluştur", "Avatarlarım" sırasında basılı tutunca "Yeniden oluştur"; onay sorulur, sonra
+oluşturma ekranı açılır ("Avatarınız yeniden oluşturuluyor") ve yeni avatar eskisinin yerine
+yazılır. Avatar dosyaları ancak oturtma ve doku bittikten sonra yazıldığı için bu adımlardaki
+bir hata eski avatarı bozmaz. iPhone 13'te kamera açılmadan denendi (`-open remake`: gösterilen
+avatarı yeniden oluşturur): üç fotoğraflı bir çekim 5,3 sn, avatar dosyaları ve küçük resim
+yenilendi, fotoğraflar yerinde. Menüye elle dokunulmadı. Android uygulamasına da aynı menü
+eklendi; derlendi, telefonda denenmedi (Galaxy A56 bağlı değildi).
+
 **Canlı yönlendirme (hedef 2.0).** Çekim sırasında kameranın video kareleri saniyede yaklaşık
 sekiz kez iOS'un yüz algılayıcısından (Vision) geçer; yüzün büyüklüğü, konumu ve baş açıları
 tek bir öneriye çevrilir ("Biraz yaklaşın", "Telefonu göz hizasına kaldırın", "Biraz daha

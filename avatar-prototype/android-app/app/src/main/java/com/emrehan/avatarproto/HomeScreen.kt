@@ -126,8 +126,9 @@ class HomeScreen(
             addView(Ui.iconButton(context, Icon.Kind.MORE, Ui.subtle(context), Ui.secondary(context), 40, "Avatar seçenekleri").apply {
                 setOnClickListener { anchor ->
                     PopupMenu(context, anchor).apply {
-                        menu.add("Bu avatarı sil")
-                        setOnMenuItemClickListener { confirmDelete(current); true }
+                        menu.add(0, 1, 0, "Aynı fotoğraflarla yeniden oluştur")
+                        menu.add(0, 2, 1, "Bu avatarı sil")
+                        setOnMenuItemClickListener { item -> if (item.itemId == 1) confirmRemake(current) else confirmDelete(current); true }
                     }.show()
                 }
             }, LinearLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
@@ -199,7 +200,14 @@ class HomeScreen(
             library.selectedId = entry.id
             rebuild()
         }
-        setOnLongClickListener { confirmDelete(entry); true }
+        setOnLongClickListener { anchor ->
+            PopupMenu(context, anchor).apply {
+                menu.add(0, 1, 0, "Yeniden oluştur")
+                menu.add(0, 2, 1, "Sil")
+                setOnMenuItemClickListener { item -> if (item.itemId == 1) confirmRemake(entry) else confirmDelete(entry); true }
+            }.show()
+            true
+        }
     }
 
     /** A capture without an avatar: a touch makes it. */
@@ -224,6 +232,19 @@ class HomeScreen(
             }
         }, LinearLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
         setOnClickListener { go.process(entry.folder) }
+    }
+
+    /**
+     * The photos of every capture stay on the phone, so its avatar can be made again from them: with the
+     * method as it is today, which may have changed since the avatar was made.
+     */
+    private fun confirmRemake(entry: AvatarLibrary.Entry) {
+        AlertDialog.Builder(context)
+            .setTitle("Avatar yeniden oluşturulsun mu?")
+            .setMessage("${Ui.day(entry.date)} tarihli çekimin ${entry.photos.size} fotoğrafından avatar yeniden oluşturulur ve şimdikinin yerini alır. Fotoğraflar değişmez; yeni çekim gerekmez.")
+            .setPositiveButton("Yeniden oluştur") { _, _ -> go.process(entry.folder) }
+            .setNegativeButton("Vazgeç", null)
+            .show()
     }
 
     private fun confirmDelete(entry: AvatarLibrary.Entry) {

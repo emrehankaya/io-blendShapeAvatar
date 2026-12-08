@@ -59,6 +59,8 @@ class ProcessingScreen(
     private var stepBegan = began
     private var total = 0.0
     private var failure: Triple<String, String, String>? = null     // title, body, detail
+    /** The session already had an avatar when this screen opened: it is being made again from the same photos. */
+    private val again = File(session, "avatar/avatar.job").exists()
     private var finished = false
     private var closed = false
 
@@ -105,6 +107,7 @@ class ProcessingScreen(
         addView(View(context), LayoutParams(1, 0, 1f))
         addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        Log.i("AvatarProto", "PROCESS ${session.name}: ${if (again) "again, from the same photos" else "first time"}")
         run()
         ticker.post(object : Runnable {
             override fun run() {
@@ -205,8 +208,8 @@ class ProcessingScreen(
     private fun refresh() {
         val now = System.nanoTime()
         val failed = failure
-        title.text = failed?.first ?: if (finished) "Avatarınız hazır" else "Avatarınız oluşturuluyor"
-        subtitle.text = failed?.second ?: if (finished) "${Ui.seconds(total)} sürdü." else "Her şey bu telefonda yapılıyor; fotoğraflarınız telefondan çıkmaz."
+        title.text = failed?.first ?: if (finished) "Avatarınız hazır" else if (again) "Avatarınız yeniden oluşturuluyor" else "Avatarınız oluşturuluyor"
+        subtitle.text = failed?.second ?: if (finished) "${Ui.seconds(total)} sürdü." else if (again) "Aynı fotoğraflardan, bu telefonda. Bitince eskisinin yerini alır." else "Her şey bu telefonda yapılıyor; fotoğraflarınız telefondan çıkmaz."
 
         val running = failed == null && !finished
         val all = steps.sumOf { it.expected }
