@@ -678,6 +678,71 @@ ses, etiketsiz (EXIF yönü 1) dosyalarda yön bulma. Canlı görünüm ekranı 
 gözle kontrol edildi (düzgün görünüyor); ölçümle doğrulanan kısım ekran dışı çizim. Tek bir
 iPhone 13'te, tek bir çekimde sınandı.
 
+### Filament'e karşı Unity, hedef telefonda (`unity-compare/`, 8 Aralık 2026)
+
+Araştırma raporu, çizim motoru seçilmeden önce Filament ile Unity'nin hedef telefonda yan
+yana denenmesini önermişti; o gün yapılmamıştı. Burada yapıldı: aynı avatar (telefonda
+üretilmiş, 24.947 köşe, 55 şekil, 2048² doku) iki motorda da aynı sahnede, aynı
+hareketle çizildi ve süre ölçüldü.
+
+`unity-compare/` küçük bir Unity 6 (6000.0.66f2, URP 17) projesidir. Avatarı telefonun
+yazdığı dosyalardan çalışma anında kurar (`Assets/Scripts/Bench.cs`), sahneyi ve bütün
+ayarları koddan üretir (`Assets/Editor/CompareBuild.cs`), editör penceresi açılmadan
+derlenir:
+
+```bash
+cd unity-compare
+sh prepare.sh ../out/unity_compare/avatar 0.0493     # telefondan alınan avatar klasörü, dudak dozu
+U=/Applications/Unity/Hub/Editor/6000.0.66f2/Unity.app/Contents/MacOS/Unity
+COMPARE_TEAM=<ekip> $U -batchmode -quit -projectPath "$PWD" -executeMethod CompareBuild.IOS      # Builds/ios (Xcode projesi)
+$U -batchmode -quit -projectPath "$PWD" -executeMethod CompareBuild.Android                      # Builds/android/UnityCompare.apk
+```
+
+Uygulama açılınca üç kareyi çizer (`unity_sheet.png`), ekran dışında üç boyutta 300'er kare
+ölçer, sonra 60 saniye ekranda çizer; sonuç `Documents/unity_result.json`. Filament tarafı
+aynı gün aynı telefonda `-fps <oturum>` ve `-perf <oturum> 60` ile ölçüldü.
+
+**Eşit tutulanlar:** avatar, kamera (85 mm, aynı uzaklık ve açı), 4x MSAA, HDR + nötr ton
+eşleme, gölgeli tek yön ışığı + aynı HDRI'dan ortam ışığı, 300 karelik aynı hareket (çene,
+göz kırpma, baş dönüşü), her karenin ekran kartında bitmesinin beklenmesi.
+
+**Eşit olmayanlar:** Unity'de URP'nin hazır "Lit" malzemesi var. Bizim Filament'te
+yazdığımız ten, göz, ağız içi malzemeleri, kirpikler, kapak gölgesi, kıvrımlardaki
+ortam gölgesi (AO) ve yumuşak (PCSS) gölge Unity tarafında yok. Unity şekilleri ekran kartında topluyor,
+Filament'te işlemcide toplanıyor. Yani Unity piksel başına daha az iş yapıyor.
+
+**iPhone 13:**
+
+| Ölçü | Filament | Unity |
+|---|---|---|
+| Ekran dışı, 1170×1560 | 71 fps (14,1 ms) | 107 fps (9,4 ms) |
+| Ekran dışı, 1170×2532 | 64 fps (15,7 ms) | 79 fps (12,7 ms) |
+| Ekranda 60 sn, tam ekran, ortalama | 59,5 fps | 59,9 fps |
+| Ekranda en düşük saniye | 53 fps | 59 fps |
+| Bellek | 252 MB (tepe 277) | 470 MB |
+| Isı durumu | baştan sona "nominal" | ölçülmedi |
+
+- İkisi de eşiğin (≥ 30 fps) iki katından hızlı; ekranda ikisi de 60 Hz sınırında.
+- Ekran dışında Unity 1,5 kat (3:4) ve 1,2 kat (tam ekran) hızlı. İki boyuttan çıkan
+  hesap: Filament'te kare başına sabit iş ~11 ms, piksel başına ~1,5 ms/MP; Unity'de sabit
+  iş ~4 ms, piksel başına ~3 ms/MP. Yani fark sabit işten geliyor, piksel başına Filament
+  daha ucuz. Filament'teki sabit işin neye gittiği ayrılmadı.
+- Unity'nin belleği 1,9 kat. Sınama uygulaması bellek için ayarlanmadı (avatar dosyaları
+  bellekte kalıyor); bir kısmı bundan.
+- Unity uygulaması 112 MB: 65 MB motor, 47 MB veri (çoğu avatar ve HDRI). Filament'in
+  bizim uygulamadaki payı ayrıca ölçülmedi.
+- **Görüntü:** Filament'teki çizim belirgin biçimde daha iyi: gözler canlı, kirpik var,
+  çene altı gölgesi yumuşak. Unity'de gözler mat, kirpik yok, boyunda sert bir gölge
+  çizgisi var. Bu Unity'nin sınırı değil; aynı görüntü için bizim malzemelerin Unity'de
+  yeniden yazılması gerekir. Görüntüler kullanıcının yüzü olduğu için depoda değil
+  (`out/unity_compare/`).
+
+**Galaxy A56:** ölçülmedi; telefon bağlı değildi.
+
+**Sonuç:** Karar değişmiyor. Unity hız açısından geride değil, ekran dışında önde; ama iki
+motor da eşiği rahat geçiyor, Unity'yi seçmemenin nedenleri hız değildi (yerel uygulamaya
+gömme, hazır ten/göz malzemesi olmaması, uygulamanın yeniden yazılması) ve bunlar duruyor.
+
 ## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
 
 İş planının 5.0 hedefinin ilk adımı: avatarın yüzünü süren kod iki telefonda ve Mac'te **tek

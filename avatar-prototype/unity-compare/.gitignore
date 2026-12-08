@@ -1,0 +1,24 @@
+# The prototype's own .gitignore leaves out "assets/", which on a Mac also means Unity's "Assets/": take it back.
+!Assets/
+# Unity's own working folders and what the build script generates
+Library/
+Temp/
+Logs/
+obj/
+UserSettings/
+Builds/
+Assets/Generated/
+Assets/Generated.meta
+*.csproj
+*.sln
+# the avatar's arrays and picture, and the sky, are copied in before a build (unity-compare/prepare.sh)
+Assets/Resources/
+Assets/Resources.meta
+Assets/Env/
+Assets/Env.meta
+# what Unity writes by itself on first opening; everything the comparison depends on is set in CompareBuild.cs
+ProjectSettings/*
+!ProjectSettings/ProjectVersion.txt
+Packages/packages-lock.json
+Assets/DefaultVolumeProfile.asset*
+Assets/UniversalRenderPipelineGlobalSettings.asset*
