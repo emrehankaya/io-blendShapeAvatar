@@ -219,8 +219,11 @@ oluşturma ekranı açılır ("Avatarınız yeniden oluşturuluyor") ve yeni ava
 yazılır. Avatar dosyaları ancak oturtma ve doku bittikten sonra yazıldığı için bu adımlardaki
 bir hata eski avatarı bozmaz. iPhone 13'te kamera açılmadan denendi (`-open remake`: gösterilen
 avatarı yeniden oluşturur): üç fotoğraflı bir çekim 5,3 sn, avatar dosyaları ve küçük resim
-yenilendi, fotoğraflar yerinde. Menüye elle dokunulmadı. Android uygulamasına da aynı menü
-eklendi; derlendi, telefonda denenmedi (Galaxy A56 bağlı değildi).
+yenilendi, fotoğraflar yerinde. Android uygulamasına da aynı menü eklendi; Galaxy A56'da
+kamera açılmadan denendi (`--es process <çekim>`, menünün açtığı ekranın aynısı): avatarı olan
+üç fotoğraflı bir çekim 19,1 sn'de yeniden oluşturuldu, avatar dosyaları ve küçük resim
+yenilendi, fotoğraflar yerinde. İki telefonda da menüye elle dokunulmadı; menünün açtığı yol
+komut satırından çalıştırıldı.
 
 **Canlı yönlendirme (hedef 2.0).** Çekim sırasında kameranın video kareleri saniyede yaklaşık
 sekiz kez iOS'un yüz algılayıcısından (Vision) geçer; yüzün büyüklüğü, konumu ve baş açıları
