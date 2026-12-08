@@ -1231,6 +1231,14 @@ hazırlanma süresi görünür; "Paylaş ya da kaydet" iOS'un paylaşım sayfas�
 ve biçim yeniden yapılırsa eskisinin yerine yazılır. Video çizilirken ekrandaki canlı avatar
 yerini durağan resmine bırakır (aynı anda tek çizim motoru).
 
+**Önizlemede ses (8 Aralık 2026).** Kullanıcı, oluşturduğu videoda ses gelmediğini bildirdi.
+Dosyada ses vardı (ortalama −24,7 dB); sessiz olan sayfadaki önizlemeydi. Uygulama sesini,
+telefonun sessiz anahtarına uymayan türe (`.playback`) ancak konuşma ekranında bir klip
+çalınınca geçiriyordu; klip çalmadan (ya da aynadan sonra) video yapılırsa önizleme, telefon
+sessizdeyken sessiz çalıyordu. Önizleme artık çalmadan önce sesi kendisi bu türe geçiriyor.
+iPhone 13'te, kamera açılmadan (`-open speak -videorun -mute`) görülen: önce
+`SoloAmbient`, düzeltmeyle `Playback`. Sesin kendisi kulakla dinlenmedi.
+
 **Arayüzsüz sınama:**
 
 ```bash

@@ -138,6 +138,14 @@ struct ExportSheet: View {
         }
         .onChange(of: model.phase) { _, phase in
             if phase == .done, let url = model.outcome?.url {
+                // The video is played as sound that is meant to be heard. Until a clip has been played on the
+                // speaking screen the app's sound is still of the kind the phone's silent switch turns off, and a
+                // video made straight away (or after the mirror) played without its sound.
+                let session = AVAudioSession.sharedInstance()
+                let before = session.category.rawValue
+                try? session.setCategory(.playback, mode: .default)
+                try? session.setActive(true)
+                print("VIDEO preview: sound category \(before) -> \(session.category.rawValue)")
                 let fresh = AVPlayer(url: url)
                 player = fresh
                 // "-mute" on the command line: no sound (for checking the screen from a computer).
