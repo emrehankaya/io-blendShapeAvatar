@@ -890,17 +890,46 @@ oturum; 8 çekirdek, 8 GB):**
   | İşlemci (bir çekirdeğin %'si) | 91 | 84 |
   | Bellek | 540 MB | 540 MB |
 
-  Kare sayısı dörtte bir azaldı, kasadaki ısınma yaklaşık dörtte bir azaldı, işlemci yükü ise
-  yalnızca %91'den %84'e indi: yükün çoğu kare sayısına bağlı değil. Telefon yine "moderate"e
-  ulaştı, 6,5 dakika geç. Yani ısınmanın ana nedeni fazladan çizilen kareler değil; sınırlı
-  ölçümde 30 saniyelik ortalamalar 57,3–60,0, en düşük saniye 52, 30'un altında saniye yok.
+  Kare sayısı dörtte bir azaldı, kasadaki ısınma da yaklaşık dörtte bir azaldı. Telefon yine
+  "moderate"e ulaştı, 6,5 dakika geç. Sınırlı ölçümde 30 saniyelik ortalamalar 57,3–60,0, en
+  düşük saniye 52, 30'un altında saniye yok. Tablodaki işlemci yüzdesi yanıltıcı: %91'den %84'e
+  inmesi yükün kare sayısına bağlı olmadığını göstermiyor. Yük hafifleyince telefon
+  çekirdekleri daha düşük hızda çalıştırıyor; aynı yüzde daha az iş demek. Yapılan işi işlemci
+  döngüsü sayısı gösteriyor (sonraki madde).
+- **İşlemci yükü çizilen kare sayısıyla orantılı** (`simpleperf stat`, 20'şer saniye, tam
+  görünüm, telefon serin, ısı durumu "none"):
+
+  | Kare hızı | İşlemci döngüsü (20 sn) | Kare başına | Bir çekirdeğin %'si |
+  |---|---|---|---|
+  | Sınırsız, 82,1 kare/sn | 15,6 milyar | 9,5 milyon | 88 |
+  | 60'a sınırlı (`--ef rate 60`), 59,6 | 9,9 milyar (−%36) | 8,3 milyon | 85 |
+  | 30'a sınırlı (`--ef rate 30`), 29,6 | 5,9 milyar (−%62) | 10,0 milyon | 50 |
+
+  Kare başına iş üç hızda da 8–10 milyon döngü; üç noktadan geçen doğruya göre kare sayısından
+  bağımsız kalan pay %3 dolayında. Yani A56'daki işlemci yükünün neredeyse tamamı kare çizmekten
+  geliyor ve gerekenin (30) üstünde çizilen kareler bu işin yaklaşık %60'ı. Telefon ısınmışken
+  ("moderate") yapılan ilk sayım aynı sonucu verdi: 15,7 → 10,1 milyar. 30'a sınırlı hızda
+  ısınma ölçülmedi; o hızda en düşük saniye 19 kare (60'ta 48, sınırsızda 49).
+- **Yükün dağılımı** (sınırsız hız; `simpleperf record -g`, 10 sn, 9.830 örnek):
+  - Filament'in sürücü iş parçacığı (`FEngine::loop`): %57. Kendi içinde çizim çağrıları %30,
+    kareyi ekrana verme (`eglSwapBuffers`) %25, çizim geçişini başlatma %8, her karede
+    oluşturulan eşzamanlama nesnesi (`eglCreateSyncKHR`) %7,5.
+  - Bizim çizim iş parçacığımız (`avatar-render`): %34. Yarıya yakını (tümün %15'i)
+    blendshape'leri işlemcide toplayan `Renderer::Impl::move`. %3,4'lük bir `read` payı büyük
+    olasılıkla ölçüm modunun saniyede bir yaptığı bellek okuması; normal kullanımda yok.
+  - Geri kalan %9: sistemin kare zamanlama ve ileti iş parçacıkları.
+  - Kitaplığa göre: %38 libc (çoğu `ioctl` ve `syscall`, yani çekirdeğe ve grafik sürücüsüne
+    giden çağrılar), %29 Samsung'un iki grafik kitaplığı (bu telefonda OpenGL ES, Vulkan
+    üzerinde çalışıyor), %21 uygulamanın kendi kitaplığı (Filament dahil).
 - **Ölçülmeyenler:** ekran kartının meşguliyeti (adb vermiyor), hafif kademedeki (MSAA'sız, düz
-  gölge) ısınma, işlemci yükünün kare sayısından bağımsız kısmının kaynağı, şarjsız ısınma,
+  gölge) ısınma, 30 kare/sn'ye sınırlı hızda ısınma, şarjsız ısınma,
   canlı ayna (kamerayı açar), akışlı ses.
 
 **iPhone ile yan yana:** iPhone 13 aynı işi bir çekirdeğin %41'i ve 252 MB ile yapıyor ve
 ısınmıyor; A56 %91 ve 540 MB ile yapıyor ve 15 dakikada kasası 10 °C ısınıyor. A56 ekranı
 120 Hz olduğu için saniyede 81 kare çiziyor (iPhone 60); gereken 30.
+İki yüzde doğrudan karşılaştırılamaz: yüzde, çekirdeğin o andaki hızına göre ölçülüyor.
+iPhone'da döngü sayısı ölçülmedi.
 
 Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klasörüne çok yazar
 (ölçülen: saniyede yaklaşık 12 ve 30 MB). 15 dakikalık ilk denemede Display aracı açıktı,
