@@ -708,8 +708,8 @@ göz kırpma, baş dönüşü), her karenin ekran kartında bitmesinin beklenmes
 
 **Eşit olmayanlar:** Unity'de URP'nin hazır "Lit" malzemesi var. Bizim Filament'te
 yazdığımız ten, göz, ağız içi malzemeleri, kirpikler, kapak gölgesi, kıvrımlardaki
-ortam gölgesi (AO) ve yumuşak (PCSS) gölge Unity tarafında yok. Unity şekilleri ekran kartında topluyor,
-Filament'te işlemcide toplanıyor. Yani Unity piksel başına daha az iş yapıyor.
+ortam gölgesi (AO) ve yumuşak (PCSS) gölge Unity tarafında yok; yani Unity piksel başına daha az iş yapıyor.
+Şekiller iki motorda da işlemcide toplanıyor (Unity'de bu projenin varsayılanı).
 
 **iPhone 13:**
 
@@ -737,11 +737,38 @@ Filament'te işlemcide toplanıyor. Yani Unity piksel başına daha az iş yapı
   yeniden yazılması gerekir. Görüntüler kullanıcının yüzü olduğu için depoda değil
   (`out/unity_compare/`).
 
-**Galaxy A56:** ölçülmedi; telefon bağlı değildi.
+**Galaxy A56** (ekran 1080×2340, 120 Hz; Unity Vulkan ile çalıştı):
 
-**Sonuç:** Karar değişmiyor. Unity hız açısından geride değil, ekran dışında önde; ama iki
-motor da eşiği rahat geçiyor, Unity'yi seçmemenin nedenleri hız değildi (yerel uygulamaya
-gömme, hazır ten/göz malzemesi olmaması, uygulamanın yeniden yazılması) ve bunlar duruyor.
+| Ölçü | Filament | Unity |
+|---|---|---|
+| Ekran dışı, 1080×2340 | 55 fps (18,2 ms) | 42 fps (23,6 ms) |
+| Ekranda 60 sn, tam ekran, ortalama | 80,8 fps | 117,4 fps |
+| Aynısı, Filament'te düz (PCF) gölgeyle | 104,3 fps | (Unity'nin gölgesi zaten düz) |
+| Ekranda en düşük saniye | 45 fps (ilk saniye; sonra ≥ 80) | 113 fps |
+| Bellek | 537 MB (tepe 566) | 582 MB |
+
+- Ekranda Unity 1,45 kat hızlı ve 120 Hz sınırına yakın. Farkın çoğu Filament'in yumuşak
+  gölgesinden: gölge Unity'deki gibi düz yapılınca (`--es quality 'shadowtype pcf'`) Filament
+  104 fps, fark 1,13 kat.
+- Ekran dışında sıra tersine dönüyor (Filament 1,3 kat hızlı). Bu telefonda ekran dışı ölçüm
+  iki motorda da ekrandakinden yavaş, çünkü her karenin bitmesi bekleniyor; Unity'de süre
+  boyuttan neredeyse bağımsız (22–25 ms), yani ölçülen çoğunlukla bekleme. Bu telefon için
+  ekrandaki sayı daha anlamlı.
+- **Unity'nin kare ayarlayıcısı kapatıldı.** İlk çalıştırmada (Unity'nin varsayılanı,
+  "optimized frame pacing") uygulama ekranda tam 30,0 fps'e kilitlendi; kare maliyeti buna
+  yol açacak kadar değildi (ekran kartı 11,8 ms). `CompareBuild.Android` bunu kapatıyor;
+  tablodaki sayılar kapalıyken.
+- Eşit olmayan iki şey daha: Filament'in ekran dışı ölçümü A56'daki sınama avatarıyla
+  (aynı ağ, aynı doku boyutu, başka yüz), ekrandaki ölçümü uygulamada seçili avatarla ve
+  kayıtlı konuşma hareketiyle yapıldı; Unity ikisinde de iPhone'da üretilen avatarı ve 300
+  karelik hareketi çizdi.
+- Unity'nin A56'daki görüntüsü iPhone'dakiyle aynı.
+
+**Sonuç:** Karar değişmiyor. Unity hız açısından geride değil; hazır malzemesiyle iPhone'da
+ekran dışında, A56'da ekranda önde. Ama iki motor da iki telefonda eşiğin üstünde,
+Unity'yi seçmemenin nedenleri hız değildi (yerel uygulamaya gömme, hazır ten/göz malzemesi
+olmaması, uygulamanın yeniden yazılması) ve bunlar duruyor. Ölçülmeyen: Unity'de bizim
+malzemelerin eşdeğeri yazılsaydı hızın ne olacağı.
 
 ## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
 

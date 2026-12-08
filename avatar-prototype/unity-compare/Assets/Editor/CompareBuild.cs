@@ -164,6 +164,9 @@ public static class CompareBuild
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, Id);
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        // Unity's frame pacing holds the player at a whole fraction of the display's rate; on the Galaxy A56 that
+        // was 30 fps of a 120 Hz display, whatever the frame cost. The Filament app does not pace, so neither does this.
+        PlayerSettings.Android.optimizedFramePacing = false;
         Build(BuildTarget.Android, "Builds/android/UnityCompare.apk");
     }
 }
