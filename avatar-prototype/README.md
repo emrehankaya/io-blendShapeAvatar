@@ -953,6 +953,89 @@ Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klas
 uzun kayıtlarda bu iki aracı açmıyor, diske sığmayacak kaydı başlatmıyor, disk azalırsa
 kaydı durduruyor ve `xctrace`'in geride bıraktığı çalışma dosyasını siliyor.
 
+## Deneme: ortak kod yerine her platformda ayrı yazım (dal `platform-native`, 8 Aralık 2026)
+
+Telefonda çalışan çekirdek (`core/`: oturtma, doku, avatar dosyaları, çekimden avatara, ses,
+katmanlı yüz kontrolü) bu dalda ikinci kez yazıldı: iPhone için Swift
+(`ios-capture/NativeCore/`), Android için Kotlin
+(`android-app/app/src/main/java/com/emrehan/avatarproto/core/`). Amaç iki yolu ölçerek
+karşılaştırmak. Çizim (Filament) iki yazımda da ortak C++; denemenin dışında.
+
+İki uygulama iki yazımı birlikte taşıyor ve açılışta seçiyor: varsayılan platformun kendi
+yazımı, iPhone'da `-shared`, Android'de `--ez shared true` ortak C++. Uygulama hangisini
+kullandığını yazıyor (`CORE Swift`, `CORE Kotlin`, `CORE C++`).
+
+```bash
+ios-capture/NativeCore/build_tools.sh                         # out/native/swift/*_cli (Mac)
+AVC_CLI_DIR=out/native/swift  .venv/bin/python tests/run.py   # denetimler Swift yazımına karşı
+AVC_CLI_DIR=out/native/kotlin .venv/bin/python tests/run.py   # denetimler Kotlin yazımına karşı
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -process <çekim> -once [-shared]
+adb shell am start -n com.emrehan.avatarproto/.MainActivity --es process <çekim> [--ez shared true]
+```
+
+Kotlin sınama programları Mac'te `android-app/portcli/kotlinc.sh` ve `kotlin.sh` ile derlenip
+çalışır (Gradle'ın indirdiği derleyiciyle; ayrıca kurulum gerekmez).
+
+**Kod miktarı** (satır):
+
+| | Ortak C++ | Swift | Kotlin |
+|---|---|---|---|
+| Çekirdek | 4.142 (bir kez) | 5.209 | 5.552 |
+| Mac sınama programları | 644 | 734 | 873 |
+| Dile bağlama | 639 (JNI) + C başlıkları 517 | yok | yok |
+
+Ayrı yazımda çekirdek toplam 10.761 satır ve iki dilde; her düzeltme iki yerde yapılır.
+
+**Mac'te doğruluk.** İki yazım da deponun 17 denetiminin 17'sinden geçiyor (18.'si C++'ın
+derlenmesi, atlanır). Ortak C++ ile fark yuvarlama düzeyinde:
+
+| | Swift | Kotlin |
+|---|---|---|
+| Oturtma: köşeler | en çok 0,000015 mm | en çok 0,000015 mm |
+| Oturtma: katsayılar | en çok 1,2e-7 | en çok 1,2e-7 |
+| Doku (12,6 milyon bayt) | 28–140 bayt 1 farklı | en çok ~140 bayt 1 farklı |
+| Avatar dosyaları (doku dışında) | bayt bayt aynı | bayt bayt aynı |
+| Ses: yüz ağırlıkları | en çok 2,1e-7 | en çok 1,8e-7 |
+
+Sonuçlar bit bit aynı değil: clang arm64'te çarpma ve toplamayı tek işlemde birleştiriyor,
+Swift ve JVM birleştirmiyor.
+
+**Mac'te hız** (Mac ölçüm sırasında başka işlerle yüklüydü; yalnızca fikir verir):
+
+| | Swift / C++ | Kotlin / C++ (ısınmış) | Kotlin / C++ (ilk çalıştırma) |
+|---|---|---|---|
+| Oturtma | 1,1–1,2 | 1,3–1,5 | ~3 |
+| Doku | 0,9–1,0 | 1,1–1,7 | 1,6–2,3 |
+| Ses: ağ | 0,8–1,0 | 2,0–2,6 | 3,5–7 |
+
+Kotlin'in geride kaldığı yerlerde neden derleyici: JVM bu döngüleri vektör işlemlerine
+çevirmiyor (makine kodundan doğrulandı). Kotlin'de doku pişirme dizileri Java belleğinde
+tutuyor: Mac'te 3 çekimde en az 512 MB, 5 çekimde 1 GB Java belleği gerekti. Android bir
+uygulamanın Java belleğini sınırlar; ortak C++ bu belleği sınırın dışından alıyor.
+
+**iPhone 13'te ölçüm** (aynı çekim: 5 fotoğraf, derinlikli; kamerasız kipler; Swift çekirdek
+`-O`, C++ `-O2`):
+
+| | Swift | Ortak C++ |
+|---|---|---|
+| Hız testi: oturtma (fotoğraf / derinlikle) | 159 / 206 ms | 153 / 192 ms |
+| Avatar üretimi, toplam (3 ve 2 çalıştırma) | 11,9 – 12,3 sn | 12,0 – 12,5 sn |
+| – oturtma + yüzey düzeltmesi | 138 – 154 ms | 124 – 129 ms |
+| – doku pişirme | 8,5 – 8,9 sn | 8,6 – 9,0 sn |
+| Üretimde işlemci (ortalama) / bellek tepesi | %172 / 976 MB | %175 / 1.054 MB |
+| Ses, 8,2 sn'lik klip (243 kare) | 98 – 118 ms | 110 – 125 ms |
+| Akış: 100 ms'lik parça başına | 2,5 ms | 2,7 ms |
+| Konuşan avatar, 60 sn: işlemci / bellek | %39 / 257 MB | %41 / 252 MB |
+| Konuşan avatar: kare hızı (60 Hz ekran) | 59,2 fps, en az 47 | 59,2 fps, en az 49 |
+| Makine kodu (nesne dosyaları) | 328 KB | 268 KB |
+
+Aynı çekimden iki yazımın telefonda ürettiği avatar: oturtma sonucu bayt bayt aynı, dokuda
+12.582.912 bayttan 52'si 1 farklı, öteki dosyalar aynı. iPhone'da iki yazım arasında
+ölçülebilir bir fark yok. Bellek saniyede bir okunduğu için tepe değerleri kabadır.
+
+**Galaxy A56'da ölçüm:** henüz yapılmadı (telefon bağlı değildi). Kotlin yazımının ART
+üzerindeki hızı ve doku pişirmenin Java belleği sınırına sığıp sığmadığı orada görülecek.
+
 ## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
 
 İş planının 5.0 hedefinin ilk adımı: avatarın yüzünü süren kod iki telefonda ve Mac'te **tek
