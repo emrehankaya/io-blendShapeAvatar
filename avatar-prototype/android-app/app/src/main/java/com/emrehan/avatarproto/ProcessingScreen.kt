@@ -50,7 +50,10 @@ class ProcessingScreen(
     private val photos = (session.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
     private val steps = listOf(
         Step("Fotoğraflar inceleniyor", "Fotoğraflar incelendi", maxOf(photos.size, 1) * (if (normalModel != null) 3.7 else 0.6)),
-        Step("Yüz şekli ve cilt dokusu oluşturuluyor", "Yüz şekli ve cilt dokusu oluşturuldu", 4.2),
+        // 4.2 s is what three photos took on the Galaxy A56; baking goes by the photo, and with more than three the
+        // texture is taken from further round the face and blended in two bands (half as much again on the iPhone).
+        Step("Yüz şekli ve cilt dokusu oluşturuluyor", "Yüz şekli ve cilt dokusu oluşturuldu",
+            4.2 * maxOf(photos.size, 2) / 3 * (if (photos.size > 3) 1.5 else 1.0)),
         Step("Avatar hazırlanıyor", "Avatar hazır", 0.6),
     )
     private var current = 0

@@ -47,7 +47,7 @@ sealed class GuideAdvice {
  * landmarks are found in it; the head's angles come from where the landmarks lie in depth.
  *
  * The angle formulas and the limits below were set on saved capture photos (see the README):
- * about 1-2 degrees of yaw for the front shots, 17-42 for the side shots, face height 0.28-0.54.
+ * about 1-2 degrees of yaw for the front shots, 16-40 for the nearer side shots, face height 0.28-0.54.
  * Because the picture is taken as it is shown, "towards the right" means the right of the screen
  * whether or not the phone shows the front camera as a mirror.
  *
@@ -58,7 +58,7 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
     private val landmarker: FaceLandmarker? = runCatching {
         FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
-            .setRunningMode(RunningMode.IMAGE).setNumFaces(1)
+            .setRunningMode(RunningMode.IMAGE).setNumFaces(1).setOutputFacialTransformationMatrixes(true)
             .setMinFaceDetectionConfidence(0.4f).setMinFacePresenceConfidence(0.4f).build())
     }.getOrNull()
     private val thread = HandlerThread("guide").apply { start() }
@@ -119,7 +119,8 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
 
     /** The face in an upright picture, or null when there is none. */
     fun read(bitmap: Bitmap): FaceReading? {
-        val found = landmarker?.detect(BitmapImageBuilder(bitmap).build())?.faceLandmarks() ?: return null
+        val result = landmarker?.detect(BitmapImageBuilder(bitmap).build()) ?: return null
+        val found = result.faceLandmarks()
         if (found.isEmpty() || found[0].size < 264) return null
         val points = found[0]
         val w = bitmap.width.toDouble()
@@ -130,7 +131,14 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
         val b = points[263]
         val top = points[10]
         val chin = points[152]
-        val yaw = Math.toDegrees(atan2((b.z() - a.z()) * w, (b.x() - a.x()) * w))
+        // The turn is taken from the pose the landmarker works out for the face, as on the iPhone (TurnMeter): the
+        // face's forward axis in the picture's axes (x to its right, z towards the camera) is the third column of
+        // the matrix, which is stored a column after another. On saved photos that reading stays within 4 degrees
+        // of where the camera stood round the head, further views included. The turn used to be read from how much
+        // deeper one outer eye corner lies than the other (still the fallback when there is no pose).
+        val pose = result.facialTransformationMatrixes().orElse(null)?.firstOrNull()?.takeIf { it.size == 16 }
+        val yaw = if (pose != null) Math.toDegrees(atan2(pose[8].toDouble(), pose[10].toDouble()))
+                  else Math.toDegrees(atan2((b.z() - a.z()) * w, (b.x() - a.x()) * w))
         val roll = Math.toDegrees(atan2((b.y() - a.y()) * h, (b.x() - a.x()) * w))
         val pitch = Math.toDegrees(atan2((chin.z() - top.z()) * w, (chin.y() - top.y()) * h))
         var minY = 1f; var maxY = 0f; var sumX = 0f; var sumY = 0f
@@ -149,45 +157,71 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
          * measurements of a held head the yaw moved by 1.3 degrees at most, the pitch by 1.9, the roll by 0.7, the
          * height by 0.004 and the centre by 0.005. The limits are two to eight times that, so the readings' own
          * wavering never stops the count; all three photos were taken by the count, 0.4 s or more after the head
-         * had stopped, and are sharp.
+         * had stopped, and are sharp. The yaw was then read from the eye corners' depth; the pose's turn, read
+         * since, steps a little less from one picture to the next (median 0.30 to 0.43 degrees against 0.39 to
+         * 0.55 on the 328 saved pictures of two mirror recordings of this phone).
          */
         fun steady(a: FaceReading, b: FaceReading) =
             abs(a.yaw - b.yaw) < 4 && abs(a.pitch - b.pitch) < 4 && abs(a.roll - b.roll) < 4 && abs(a.height - b.height) < 0.03 &&
                 abs(a.centerX - b.centerX) < 0.04 && abs(a.centerY - b.centerY) < 0.04
 
+        /** The five views of a capture, in the order they are taken (the iPhone app's CaptureStep). */
+        const val FRONT = 0
+        const val SIDE = 1              // the head turned to one side: seen from about 28 degrees
+        const val SIDE_FAR = 2          // further to that side, from 45 or more: the ear shows
+        const val OTHER_SIDE = 3
+        const val OTHER_SIDE_FAR = 4
+        const val VIEWS = 5
+
+        fun isFar(step: Int) = step == SIDE_FAR || step == OTHER_SIDE_FAR
+
         /**
-         * The advice for a step (0 front, 1 one side, 2 the other side). firstSide is the sign of the
-         * yaw the first side shot was taken at (null if unknown): the second side has to be the other one.
+         * The advice for a view, by the iPhone app's rules (FaceGuide.swift). firstSide is the sign of the turn the
+         * first side shot was taken at (null if unknown): the views after it have to be on that side, then on the
+         * opposite one. Which side comes first is not checked.
          *
+         * frontYaw: the turn read when the front photo was taken (a face that looks straight at the phone reads as
+         * one to three degrees); turns are counted from there.
+         * nearTurn: the turn read at the nearer shot of the side being taken now; the further shot has to be clearly
+         * beyond that, or the two photos would show the same.
          * holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
-         * measurement that wavers about a limit does not stop the count (as on the iPhone, where people found the
-         * side shots hard to get).
+         * measurement that wavers about a limit does not stop the count.
          *
-         * A side shot asks for 24 degrees of turn (20 while holding). It used to ask for 28: of the 28 side photos the
-         * iPhone has taken, 13 read less than that here (17-27 degrees) although avatars were made from them, so this
-         * phone asked people to turn further than the iPhone does. The iPhone's own limit, 20 in its detector's
-         * reading, is about 23 degrees of real turn. In the first capture on the A56 the person turned to 32 and 33
-         * degrees by themselves, so that capture says nothing about whether 24 is easier than 28.
+         * The nearer side view asks for 25 to 38 degrees of turn, the further one for 45 to 62 (and at least 8 beyond
+         * the nearer shot). Until 9 December a capture here had three views and the side one asked for 24 to 50 in
+         * the turn read from the eye corners' depth, which reads 0.87 to 1.23 times what the landmarks' pose reads
+         * (43 saved side photos) and read 56 and 59 for the two saved further views, which the pose reads as 45 and 49.
+         *
+         * The face's place is the mean of its landmarks, which moves towards the side the face points to: on saved
+         * photos up to 0.22 off the middle in the nearer side views, 0.29 and 0.31 in the two further ones.
          */
-        fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, holding: Boolean = false): GuideAdvice {
+        fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, frontYaw: Double = 0.0,
+                   nearTurn: Double? = null, holding: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable
             val r = reading ?: return GuideAdvice.NoFace
+            val far = isFar(step)
             val give = if (holding) 1.0 else 0.0
             if (r.height < 0.26 - 0.02 * give) return GuideAdvice.Adjust("Biraz yaklaşın")
             if (r.height > 0.56 + 0.03 * give) return GuideAdvice.Adjust("Biraz uzaklaşın")
             val edge = 0.04 * give
-            if (r.centerX !in (0.25 - edge)..(0.75 + edge) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
+            val across = (if (far) 0.12 else if (step != FRONT) 0.20 else 0.25) - edge
+            if (r.centerX !in across..(1 - across) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
             if (r.pitch > 18 + 5 * give) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
             if (r.pitch < -15 - 5 * give) return GuideAdvice.Adjust("Telefonu biraz indirin")
             if (abs(r.roll) > 15 + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
-            if (step == 0) return if (abs(r.yaw) > 8 + 3 * give) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
-            var turned = abs(r.yaw)                         // how far towards the side this step asks for
-            if (step == 2 && firstSide != null) {
-                turned = -r.yaw * firstSide
-                if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
+            if (step == FRONT) return if (abs(r.yaw) > 8 + 3 * give) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
+            val yaw = r.yaw - frontYaw
+            var turned = abs(yaw)                           // how far towards the side this view asks for
+            if (firstSide != null) {
+                if (step == SIDE_FAR) turned = yaw * firstSide
+                if (step == OTHER_SIDE || step == OTHER_SIDE_FAR) {
+                    turned = -yaw * firstSide
+                    if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
+                }
             }
-            if (turned < 24 - 4 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
-            if (turned > 50 + 5 * give) return GuideAdvice.Adjust("Biraz geri dönün")
+            val least = if (far) minOf(maxOf(45.0, (nearTurn ?: 0.0) + 8), 52.0) else 25.0
+            if (turned < least - 3 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
+            if (turned > (if (far) 62 else 38) + 4 * give) return GuideAdvice.Adjust("Biraz geri dönün")
             return GuideAdvice.Good
         }
     }

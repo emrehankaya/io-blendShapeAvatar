@@ -2321,6 +2321,50 @@ sonucu uygun buldu ("bence okeydir").
 çok N kare; 0 sınırsız), `--ei mirror 1 --es mirrorpictures <klasör> --es cameratest both|pictures|preview|both15` (kayıtlı resimler
 ölçülürken kamera da çalışır, resimleri okunmadan atılır; **kamerayı açar**).
 
+### Android'de beş görünüm (9 Aralık 2026)
+
+iPhone'da 8 Aralık'ta beş görünüme geçilmişti (ön, her iki yanda bir yakın ve bir uzak; "Kaç
+fotoğraf?"); Android üçte kalmıştı. Teknik bir engel yoktu, taşınmamıştı. Şimdi Android çekimi de
+beş görünüm alıyor ve dosya adları iPhone'unkilerle aynı (`01_on`, `02_sol`, `03_sol2`, `04_sag`,
+`05_sag2`; ilk çevrilen yan hangisiyse o önce). Her görünümde üç kare çekilip en iyisi tutulduğu
+için (yukarıda, "Çekimde kalite ölçüsü") bir çekimde 15 kare çekilir, 5'i kalır.
+
+**Ne taşındı.**
+
+| Parça | Dosya | Ne yapıyor |
+|---|---|---|
+| Adımlar ve kurallar | `FaceGuide.kt` (`advice`), `CaptureScreen.kt` | iPhone'un kuralları: yakın yan 25–38°, uzak yan 45–62° ve yakın çekimden en az 8° ötede; dönüşler ön çekimde okunan değerden sayılır; ikinci yan ilkinin tersi olmak zorunda |
+| Halka | `ScanOverlay` (`CaptureScreen.kt`) | Her yan parçanın iki düzeyi var: yakın görünümde çizgiler 24 dp'ye, uzak görünümde 36 dp'ye uzar; sıradaki görünüme yaklaşıldıkça parça uyanır |
+| Yönerge | `CaptureScreen.kt` | Uzak adımlarda "Aynı yöne, kulağınız görünene dek çevirin" |
+| Doku ayarları | `CapturePipeline.kt` | Üçten çok fotoğrafta, iPhone'daki gibi: doku sınırı 50 mm, çene altı 5 mm, iki bantlı harman (8 doku pikseli), boyun cildi cilt sayılır. Pişirmenin kendisi ortak C++'ta, değişmedi |
+
+**Dönüş okuması değişti.** Android başın dönüşünü iki göz dış köşesinin derinlik farkından
+okuyordu. Kayıtlı fotoğraflarda bu okuma, iPhone'un kullandığı okumaya (MediaPipe'ın yüz için
+bulduğu poz matrisi) göre tutarsız: 43 yan fotoğrafta oranı 0,87–1,23 (ortanca 1,11); kayıtlı iki
+uzak fotoğrafta eski okuma 56° ve 59°, poz matrisi 45° ve 49° veriyor. Poz matrisi iPhone'da yan
+fotoğraflarda kameranın gerçek yerinden en çok 4° ayrılmıştı ("Kaç fotoğraf?"). Android
+artık dönüşü poz matrisinden alıyor (matris yoksa eski okumaya düşer), böylece iki telefonda
+eşikler aynı sayılar. Durağanlık sınırı (iki ölçüm arasında 4°) yerinde kaldı: A56'nın iki ayna
+kaydının 328 karesinde poz matrisinin kareden kareye adımı (ortanca 0,30–0,43°) eski okumanınkinden
+(0,39–0,55°) büyük değil.
+
+**Yüzün yeri.** Android yüzün yerini yüz noktalarının ortalamasından alır; baş döndükçe bu orta
+yüzün baktığı yana kayar. Kayıtlı fotoğraflarda yakın yan görünümlerde ortadan en çok 0,22, iki
+uzak görünümde 0,29 ve 0,31 uzakta. "Yüzünüzü ortalayın" sınırı önde 0,25, yakın yanda 0,30,
+uzak yanda 0,38 oldu (önceki: hepsinde 0,25; uzak görünüm bununla hiç çekilemezdi).
+
+**Mac'te yapılan denetim.** Kayıtlı tek beş fotoğraflı çekimin kareleri Android'in okumasıyla
+(240 × 320'ye küçültülmüş, ayna) okundu: dönüş −1,3°, −29,0°, −49,0°, 30,1°, 44,8°; beşi de kendi
+adımının kurallarından geçiyor. Uzak yan için pay dar (45° sınırına karşı 46,1° ve 47,7°).
+
+**Henüz yapılmayan.** Galaxy A56 bağlı değildi: telefonda hiçbir şey denenmedi. Bağlanınca
+kamera açılmadan yapılacaklar: kayıtlı beş fotoğrafın telefonda okunması (`--es guidetest`, artık
+her adımın alacağı yönergeyi de yazar) ve beş fotoğraflı, derinliksiz bir oturumdan avatar
+üretimi (`--es process`: süre, bellek, doku). Gerçek çekim (uzak yanın tutulabilmesi, halkanın
+görünüşü) ayrıca denenecek. Dayanak dar: uzak görünüm eşikleri tek kişinin tek çekimindeki iki
+fotoğrafa ve iPhone'daki kullanıma dayanıyor; A56'da derinlik olmadığı için beş fotoğrafın dokuya
+kazancı da orada görülmedi. iPhone ana ekranındaki "Üç fotoğraf çekin" yazısı da düzeltildi.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

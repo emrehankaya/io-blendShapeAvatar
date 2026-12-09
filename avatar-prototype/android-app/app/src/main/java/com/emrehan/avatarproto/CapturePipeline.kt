@@ -30,6 +30,14 @@ object CapturePipeline {
     private const val MAX_DEPTH_M = 5f
     private const val LANDMARKS = 478
 
+    // With more than three photos (the head also turned further to each side, so the jaw and the cheeks show back
+    // to the ears) the skin texture is taken from further round the face, the skin under the jaw counts as skin,
+    // nothing is taken from lower than 5 mm under the chin, and the photos are blended in two bands. The values
+    // and the reasons are the iPhone pipeline's (AvatarPipeline.swift: wideReach, belowChin, detailBlur).
+    private const val WIDE_REACH_M = 0.05f
+    private const val BELOW_CHIN_M = 0.005f
+    private const val DETAIL_BLUR_TEXELS = 8f
+
     // EXIF orientation -> quarter turns counter-clockwise that make the stored pixels upright.
     private val exifTurns = mapOf(1 to 0, 3 to 2, 6 to 3, 8 to 1)
 
@@ -114,8 +122,14 @@ object CapturePipeline {
         val normals = normalModel?.let { file -> timed("normal modelini yükleme") { NormalModel(file, threads, provider) } }
         val entries = ArrayList<Entry>()
         var anyDepth = false
+        val wide = metas.size > 3
         try {
             entries += Entry("view_count", 1, intArrayOf(1), ints(metas.size))
+            if (wide) {
+                entries += Entry("texture_reach", 0, intArrayOf(1), floats(floatArrayOf(WIDE_REACH_M)))
+                entries += Entry("texture_below_chin", 0, intArrayOf(1), floats(floatArrayOf(BELOW_CHIN_M)))
+                entries += Entry("texture_detail_sigma", 0, intArrayOf(1), floats(floatArrayOf(DETAIL_BLUR_TEXELS)))
+            }
             for ((index, info) in metas.withIndex()) {
                 progress?.invoke(index, metas.size)
                 val p = "v${index}_"
@@ -174,7 +188,14 @@ object CapturePipeline {
                         skin = copy
                         skinWidth = masks[3].width
                         skinHeight = masks[3].height
-                        entries += Entry(p + "skin_mask", 0, intArrayOf(skinHeight, skinWidth), copy)
+                        var forTexture = copy
+                        if (wide && masks[2].width == skinWidth && masks[2].height == skinHeight) {
+                            // Further round the face than the face itself, the neck (the segmenter's "body skin") is skin too.
+                            val face = copy.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+                            val body = ByteBufferExtractor.extract(masks[2]).apply { rewind() }.order(ByteOrder.nativeOrder()).asFloatBuffer()
+                            forTexture = floats(FloatArray(skinWidth * skinHeight) { minOf(face.get(it) + body.get(it), 1f) })
+                        }
+                        entries += Entry(p + "skin_mask", 0, intArrayOf(skinHeight, skinWidth), forTexture)
                         // The hair of the head (not a beard, not brows): the shared code keeps it out of the skin texture.
                         val hairSource = ByteBufferExtractor.extract(masks[1])
                         hairSource.rewind()

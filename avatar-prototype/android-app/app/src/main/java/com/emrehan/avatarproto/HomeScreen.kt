@@ -268,7 +268,7 @@ class HomeScreen(
             gravity = Gravity.CENTER
             setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 12), Ui.dp(context, 48))
             addView(Ui.label(context, "İlk avatarınızı oluşturun", 22f, bold = true).apply { gravity = Gravity.CENTER })
-            addView(Ui.label(context, "Üç görünüm alınır: önden ve iki yandan. Avatarınız bu telefonda hazırlanır.", 16f, Ui.secondary(context)).apply {
+            addView(Ui.label(context, "Beş görünüm alınır: önden ve her iki yandan ikişer. Avatarınız bu telefonda hazırlanır.", 16f, Ui.secondary(context)).apply {
                 gravity = Gravity.CENTER
                 setLineSpacing(0f, 1.25f)
                 setPadding(0, Ui.dp(context, 10), 0, Ui.dp(context, 24))
