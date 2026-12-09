@@ -2430,9 +2430,17 @@ kişi). A56 çekiminin beş fotoğraflı avatarında da doku kulağın önüne k
 görülüyor: çene altında dokunun bittiği yer bir çizgi olarak belli, ve bir yanda çene çizgisinde
 kazağın lacivertinden benekler var. Bu değerlendirme sayfalara bakılarak yapıldı.
 
-**Henüz yapılmayan.** A56'nın üç fotoğraflı avatarı üretilemedi (telefon o sırada bağlı değildi):
-A56'nın kendi fotoğraflarıyla beş görünümün üçe göre dokuya kazancı hâlâ yan yana
-karşılaştırılmadı. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
+**A56'da üç ve beş fotoğraf yan yana (9 Aralık).** A56 çekiminin üç fotoğrafı (ön ve iki yakın
+yan) aynı yolla telefonda işlendi: 17,8 sn (beş fotoğrafta 30,0 sn), doku payı 0,393 (beşte 0,468).
+Sonuç iPhone'dakiyle aynı yönde: önden ve yakın yandan iki avatar aynı görünüyor; uzak yandan,
+70°'den ve profilden üç fotoğraflıda sakal çene köşesinde bitiyor ve yanağın arkası düz ten rengi,
+beş fotoğraflıda sakal ve yanak dokusu kulağın önüne kadar sürüyor. Beş fotoğraflıda kazanılan
+bölgede iki kusur var, ikisi de üç fotoğraflıda yok çünkü o bölge orada düz renk: bir yanda yanağın
+arkası ve çene köşesi mavimsi ve sakalda açık benekler var; öbür yanda çene altında dokunun bittiği
+yer bir çizgi olarak belli. Nedenlerine bakılmadı.
+
+**Henüz yapılmayan.** Kazanç sayıyla ölçülmedi (değerlendirme sayfalara bakılarak yapıldı) ve tek
+kişinin tek çekimine dayanıyor. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
 kullanıma dayanıyor. A56'da tek fotoğrafta bırakılan bir çekimin klasörü telefonda kaldı (çekim
 ekranından geri tuşuyla çıkılınca silinmiyor olabilir; incelenmedi). iPhone ana ekranındaki "Üç
 fotoğraf çekin" yazısı da düzeltildi.
