@@ -2463,8 +2463,52 @@ rengi yazdırıldı (depodaki kod değişmedi).
   ağırlık da örtü hesabında tam sayıldığı için (0,25'lik toplam tam örtü) şerit dokuya giriyor ve
   görünürlüğün bittiği yerde birden kesiliyor.
 
-Koda bir düzeltme yazılmadı: renk eşitlemesini yalnız parlaklığa indirmek başka çekimlerde
-(K1–K8, önceki iPhone çekimleri) sınanmadı.
+**İki düzeltme (9 Aralık, ortak çekirdekte: `core/src/texture.cpp`, Python karşılığı
+`avatarproto/texture.py`).**
+
+- *Renk.* Yan fotoğraflar ön fotoğrafa artık yalnız parlaklıkta eşitleniyor (üç kanala tek kat);
+  renk her fotoğrafın kendisinde kaldığı gibi. Kanal kanal eşitleme, ön fotoğrafın o yandaki
+  ışığının rengini bütün başa taşıyordu.
+- *Çene altı.* Dokunun alt sınırı artık çene ucunun yüksekliğinde düz bir çizgi değil, çene
+  çizgisini izliyor (yüz çevresinin 172–152–397 arası 13 noktası, 5 mm altı; çene köşelerinin
+  dışında düz). Çene köşesi çene ucundan 3 cm kadar yukarıda olduğu için eski sınır köşenin altında
+  bir şerit bırakıyordu. Ayarın adı ve değeri (`below_chin`, 5 mm) değişmedi.
+
+Kayıtlı 11 çekimde eski ve yeni kod Mac'te yan yana çalıştırıldı (`core/build/capture_cli`; K1–K8
+üçer fotoğraf, 7 ve 9 Aralık iPhone çekimleri ve 9 Aralık A56 çekimi beşer fotoğraf). Ölçü: dokuda
+iki yanağın rengi arasındaki uzaklık (CIELAB a\*b\*, parlaklık sayılmaz; yan yana 2 seçilebilir),
+burnun yanında (205 ve 425. noktalar) ve kulağın önünde (234 ve 454).
+
+| Çekim | Burnun yanı, eski → yeni | Kulağın önü, eski → yeni |
+|---|---|---|
+| K1 | 5,0 → 1,2 | 0,5 → 0,5 |
+| K2 | 24,2 → 8,3 | 0,0 → 0,5 |
+| K3 | 14,7 → 5,7 | 7,1 → 3,1 |
+| K4 | 9,9 → 3,1 | 0,7 → 0,5 |
+| K5 | 20,2 → 4,9 | 4,9 → 1,6 |
+| K6 | 8,4 → 5,1 | 1,8 → 0,8 |
+| K7 | 13,7 → 4,7 | 5,0 → 2,2 |
+| K8 | 22,0 → 7,5 | 13,0 → 5,1 |
+| iPhone, 7 Aralık (5 foto) | 18,2 → 1,3 | 44,4 → 16,1 |
+| iPhone, 9 Aralık (5 foto) | 17,8 → 2,7 | 45,9 → 17,6 |
+| A56, 9 Aralık (5 foto) | 22,8 → 15,0 | 71,3 → 23,4 |
+
+Burnun yanında fark 11 çekimin hepsinde azaldı (ortanca 17,8 → 4,9). Aynı yanağın içi ile dışı
+arasındaki fark (ön ve yan fotoğrafın birleştiği yer) 22 yanağın 21'inde azaldı ya da aynı kaldı;
+K1'de bir yanda arttı (3,6 → 6,1). Çizimlere bakılarak: sekiz kişinin hepsinde bir yanın turuncu,
+öbürünün mavimsi görünmesi gitti; K6'da burnun yanında hafif bir renk geçişi kaldı. Denenen bir
+ara yol (rengi en çok %10 değiştiren eşitleme) eskisine yakın kaldı (ortanca 13,3), alınmadı.
+
+İki telefonda (kamerasız, bugünkü çekimlerin sınama kopyalarıyla): A56'nın yeni dokusu Mac'in aynı
+paketten ürettiğiyle birebir aynı; mavi ton ve çene köşesi altındaki şerit yok, doku payı 0,468 →
+0,448, süre 31,4 sn. iPhone'da doku payı 0,429, burnun yanındaki fark 17,5 → 2,9. Sınama takımı
+19/19 geçiyor (doku fikstürlerinin beklenen sonuçları Python karşılığıyla yeniden üretildi; C++ ile
+fark 255'te 0,004–0,007).
+
+Kalanlar: A56 çekiminde iki yanak arasında hâlâ fark var (15,0), çünkü iki yanın fotoğrafları
+kendi aralarında farklı renkte; bu düzeltme onu gidermiyor. O yandaki çene köşesinde sakalda açık
+kıllar görünüyor (fotoğrafta da öyle). Telefonlarda önceden üretilmiş avatarlar yeniden
+oluşturulana kadar eski dokuyla kalır.
 
 **Henüz yapılmayan.** Kazanç sayıyla ölçülmedi (değerlendirme sayfalara bakılarak yapıldı) ve tek
 kişinin tek çekimine dayanıyor. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
@@ -3144,7 +3188,8 @@ kesimle K1–K8'de 50 mm'nin kazancı 0,00–0,02'ye iniyor).
 **İkinci deneme (7 Aralık, kullanıcı istedi; yalnızca iPhone).** Üç değişiklik:
 
 - **Doku bölgesi:** sınır 50 mm, ama çenenin (yüz çevresinin en alt noktası, 152. nokta) 5 mm altından aşağısı
-  alınmıyor (üstündeki bir santimde sönerek); boyun cildi yine cilt sayılıyor. Kullanıcının çekiminde denenenler
+  alınmıyor (üstündeki bir santimde sönerek; 9 Aralık'tan beri bu kesim çene çizgisini izliyor, bkz. "İki
+  düzeltme"); boyun cildi yine cilt sayılıyor. Kullanıcının çekiminde denenenler
   (beş fotoğraf, çene kaldırma yok): 45 mm ve 55 mm, kesim çenenin 5 mm altında: temiz. 55 mm, kesim 15 mm
   altında: çene altında soluk bir leke. 65 mm: kulakta bulanıklık ve boyunda koyu bir leke. 50 mm / 5 mm seçildi.
   Sonuç eskisiyle (3 foto, 24 mm) yan yana: boyun ve kulaklar aynı temizlikte, sakal ve yanak dokusu çene boyunca

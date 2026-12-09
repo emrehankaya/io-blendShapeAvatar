@@ -160,10 +160,26 @@ def _blend_in_two_bands(colors: list[np.ndarray], weights: list[np.ndarray], tex
     return out
 
 
+# The jaw line in MediaPipe's face outline, from one jaw corner over the chin (152) to the other.
+JAW_LINE = (172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397)
+
+
+def jaw_floor(landmarks: np.ndarray, drop: float) -> np.ndarray:
+    """bake_texture's `face_floor` from the fitted head's landmarks (478,3; binding.positions): rows of (across the
+    head, height), in the head's own axes (up is +Z), `drop` metres under the jaw line and ordered across the head.
+    Under that height nothing is taken from the photos; outside the jaw corners it is held level. A level limit at
+    the chin's height left a strip under each jaw corner, which lies some 3 cm higher than the chin: a far side photo
+    taken from a little below the head sees that strip at a slant, and it came as stretched beard."""
+    line = np.asarray(landmarks, np.float64)[list(JAW_LINE)][:, [0, 2]]
+    line = line[np.argsort(line[:, 0], kind="stable")]
+    line[:, 1] -= drop
+    return line
+
+
 def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int = 2048,
                  skin_masks: list[np.ndarray] | None = None, hair_masks: list[np.ndarray] | None = None, sharpness: float = 3.0,
                  face_points: np.ndarray | None = None, face_radius: float = 0.024, delight: bool = True,
-                 near: float = 0.05, far: float = 5.0, face_floor: float | None = None,
+                 near: float = 0.05, far: float = 5.0, face_floor: np.ndarray | None = None,
                  detail_sigma: float = 0.0, detail_power: float = 8.0):
     """Returns (texture uint8 (S,S,3), per-texel coverage (S,S) in [0,1], share of skin texels taken from photos)."""
     uvr = render(template_items(tpl, points, only=(tpl.skin,)), None, size=(size, size), uv_space=True)
@@ -178,11 +194,11 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
     if face_points is not None:
         dist = cKDTree(face_points).query(pos)[0]
         region = np.clip((face_radius - dist) / 0.01, 0.0, 1.0)
-        # With a wider radius the region would run down the front of the neck. What lies straight under the chin
-        # no photo sees, so the neck would come as a strip of its own below an empty band, with the collar on it:
-        # nothing below `face_floor` (a height in the head's own axes, up is +Z; a little under the chin) is taken.
+        # With a wider radius the region would run down the front of the neck. What lies straight under the jaw
+        # no photo sees well, so the neck would come as a strip of its own below an empty band, with the collar on
+        # it: nothing below `face_floor` (see jaw_floor) is taken.
         if face_floor is not None:
-            region = region * np.clip((pos[:, 2] - face_floor) / 0.01, 0.0, 1.0)
+            region = region * np.clip((pos[:, 2] - np.interp(pos[:, 0], face_floor[:, 0], face_floor[:, 1])) / 0.01, 0.0, 1.0)
 
     colors, weights, frontal = [], [], []
     hidden = np.zeros(len(pos))         # per texel: the weight the photos would have had there but for the hair
@@ -211,15 +227,17 @@ def bake_texture(tpl: Template, points: np.ndarray, views: list[View], size: int
         colors.append(remove_shading(sampled, nrm, wgt) if delight else sampled)
         weights.append(wgt)
 
-    # Match every photo's exposure and colour to the front photo's where they overlap. The front photo
-    # sees both sides of the face under the same light; a side photo taken as the reference would pass
-    # the colour of whatever lit that one side on to the whole face.
+    # Match every photo's brightness to the front photo's where they overlap: one gain for the three channels.
+    # The colour is left as each photo has it. Matched channel by channel, a side photo took the colour the front
+    # photo has on that side of the face, and a room lit warm from one side and by a window from the other went
+    # on to the whole head (see core/src/texture.cpp, step 4, for the numbers). The front photo is the reference
+    # because it overlaps both sides.
     ref = int(np.argmax(frontal))
     for k in range(len(views)):
         both = (weights[k] > 0.15) & (weights[ref] > 0.15)
         if k != ref and both.sum() > 500:
-            gain = colors[ref][both].mean(0) / np.maximum(colors[k][both].mean(0), 1.0)
-            colors[k] = colors[k] * np.clip(gain, 0.6, 1.6)
+            gain = colors[ref][both].mean() / max(colors[k][both].mean(), 1.0)
+            colors[k] = colors[k] * float(np.clip(gain, 0.6, 1.6))
 
     wsum = np.sum(weights, axis=0)
     if detail_sigma > 0:

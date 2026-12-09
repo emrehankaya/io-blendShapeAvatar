@@ -26,6 +26,9 @@ const double HAIR_REACH = 0.05;
 using std::vector;
 const int LM = AVC_LANDMARKS;
 
+// The jaw line in MediaPipe's face outline, from one jaw corner over the chin (152) to the other.
+const int JAW_LINE[] = {172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397};
+
 // Runs fn(begin, end) over [0, n) on all cores.
 template <class F>
 void parallel_for(int n, F fn) {
@@ -519,6 +522,22 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         std::unordered_map<long long, vector<int>> grid;
         for (int l = 0; l < LM; ++l)
             if (tpl->valid[l]) grid[key(lm[3 * l], lm[3 * l + 1], lm[3 * l + 2])].push_back(l);
+        // With below_chin: the height under which nothing is taken, across the head (x; up is +Z). It follows the
+        // jaw line and is held level outside the jaw corners. A level limit at the chin's height left a strip under
+        // each jaw corner, which lies some 3 cm higher than the chin: a far side photo taken from a little below the
+        // head sees that strip at a slant, and it came as stretched beard that ends where the photo stops seeing it.
+        vector<std::pair<double, double>> jaw;
+        for (int l : JAW_LINE) jaw.emplace_back(lm[3 * l], lm[3 * l + 2]);
+        std::sort(jaw.begin(), jaw.end());
+        auto jaw_height = [&](double x) {
+            if (x <= jaw.front().first) return jaw.front().second;
+            for (size_t j = 1; j < jaw.size(); ++j)
+                if (x <= jaw[j].first) {
+                    double f = (x - jaw[j - 1].first) / std::max(jaw[j].first - jaw[j - 1].first, 1e-12);
+                    return jaw[j - 1].second + f * (jaw[j].second - jaw[j - 1].second);
+                }
+            return jaw.back().second;
+        };
         vector<float> region(M, 0.0f);
         vector<int> active;                 // texels a photo may contribute to
         for (size_t i = 0; i < M; ++i) {
@@ -535,8 +554,8 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                         }
                     }
             region[i] = float(std::min(std::max((face_radius - std::sqrt(best)) / 0.01, 0.0), 1.0));
-            if (opt.below_chin >= 0)        // nothing from lower than a little under the chin (landmark 152; up is +Z)
-                region[i] *= float(std::min(std::max((p[2] - (lm[3 * 152 + 2] - opt.below_chin)) / 0.01, 0.0), 1.0));
+            if (opt.below_chin >= 0)        // nothing from lower than a little under the jaw line
+                region[i] *= float(std::min(std::max((p[2] - (jaw_height(p[0]) - opt.below_chin)) / 0.01, 0.0), 1.0));
             if (region[i] > 0) active.push_back(int(i));
         }
         const size_t A = active.size();
@@ -652,26 +671,28 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
             if (opt.delight) remove_shading(col, anrm, wgt);
         }
 
-        // 4. Match every photo's exposure and colour to the front photo's where they overlap. The front
-        // photo sees both sides of the face under the same light; a side photo taken as the reference
-        // would pass the colour of whatever lit that one side on to the whole face.
+        // 4. Match every photo's brightness to the front photo's where they overlap: one gain for the three
+        // channels. The colour is left as each photo has it. Matched channel by channel, a side photo took
+        // the colour the front photo has on that side of the face, and a room lit warm from one side and by
+        // a window from the other went on to the whole head: in one capture the photos of one side had their
+        // blue raised 1.57 times and those of the other lowered to 0.71. Over 11 captures the two cheeks'
+        // colours in the texture are 4.9 apart with one gain (median, CIELAB a*b*) against 17.8, nearer in
+        // every one. The front photo is the reference because it overlaps both sides.
         int ref = 0;
         for (int k = 1; k < view_count; ++k)
             if (frontal[size_t(k)] > frontal[size_t(ref)]) ref = k;
         for (int k = 0; k < view_count; ++k) {
             if (k == ref) continue;
-            double mine[3] = {0, 0, 0}, theirs[3] = {0, 0, 0};
+            double mine = 0, theirs = 0;
             size_t both = 0;
             for (size_t a = 0; a < A; ++a)
                 if (weights[k][a] > 0.15f && weights[ref][a] > 0.15f) {
                     ++both;
-                    for (int c = 0; c < 3; ++c) { mine[c] += colors[k][3 * a + c]; theirs[c] += colors[ref][3 * a + c]; }
+                    for (int c = 0; c < 3; ++c) { mine += colors[k][3 * a + c]; theirs += colors[ref][3 * a + c]; }
                 }
             if (both <= 500) continue;
-            for (int c = 0; c < 3; ++c) {
-                double gain = std::min(std::max((theirs[c] / both) / std::max(mine[c] / both, 1.0), 0.6), 1.6);
-                for (size_t a = 0; a < A; ++a) colors[k][3 * a + c] = float(colors[k][3 * a + c] * gain);
-            }
+            float gain = float(std::min(std::max((theirs / (3.0 * both)) / std::max(mine / (3.0 * both), 1.0), 0.6), 1.6));
+            for (float& value : colors[k]) value *= gain;
         }
 
         // 5. Blend the photos, then the result with the person's skin tone where no photo reaches.

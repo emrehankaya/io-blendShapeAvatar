@@ -5,9 +5,9 @@
                                                tools/export_lashes.py)
     export_core.py scenes                   -> assets/core/scenes/ (lighting presets for the phone)
     export_core.py fixture <capture> <out>  -> <out>/input.pack + <out>/expected.pack
-    export_core.py texture <capture> <out> [reach mm [mm under the chin [detail sigma]]]  -> <out>/texture_input.pack + texture_expected.pack
+    export_core.py texture <capture> <out> [reach mm [mm under the jaw line [detail sigma]]]  -> <out>/texture_input.pack + texture_expected.pack
                                             (with a reach beyond 24 mm the neck's skin counts as skin too, as in the app;
-                                            the second number ends the region that far under the chin)
+                                            the second number ends the region that far under the jaw line)
     export_core.py texture-expected <out>   -> <out>/texture_expected.pack baked anew from <out>/texture_input.pack
                                                (after the baking itself has changed; the capture is not needed)
     export_core.py compact <capture> <file> -> one small input pack (normal maps cropped to the
@@ -159,7 +159,7 @@ def export_texture(capture: Path, out: Path, reach_mm: float = 24.0, chin_mm: fl
     from avatarproto.fit import View, fit_identity, refine_surface_with_depth
     from avatarproto.landmarks import class_masks
     from avatarproto.normals import estimate_normals
-    from avatarproto.texture import bake_texture, without_eyeballs
+    from avatarproto.texture import bake_texture, jaw_floor, without_eyeballs
     tpl = get_template("ict")
     binding = load_or_build_binding(tpl, binding_cache("ict"))
     out.mkdir(parents=True, exist_ok=True)
@@ -192,7 +192,7 @@ def export_texture(capture: Path, out: Path, reach_mm: float = 24.0, chin_mm: fl
     write_pack(out / "texture_input.pack", arrays)
     texture, cover, coverage = bake_texture(tpl, res.points, [without_eyeballs(v) for v in views], skin_masks=masks, hair_masks=hair,
                                             face_points=binding.positions(tpl, res.points)[binding.valid], face_radius=reach_mm / 1000,
-                                            face_floor=None if chin_mm is None else binding.positions(tpl, res.points)[152, 2] - chin_mm / 1000,
+                                            face_floor=None if chin_mm is None else jaw_floor(binding.positions(tpl, res.points), chin_mm / 1000),
                                             detail_sigma=detail_sigma)
     write_pack(out / "texture_expected.pack", {"texture": texture, "cover": cover, "coverage": np.array([coverage], dtype=np.float32)})
     print(f"wrote {out}/texture_input.pack and texture_expected.pack (coverage {coverage:.3f})")
@@ -202,7 +202,7 @@ def rebake_expected(out: Path) -> None:
     """Bakes texture_expected.pack again from the fixture's own texture_input.pack, with the Python code as it is now."""
     from avatarproto.fit import View
     from avatarproto.landmarks import FaceObservation
-    from avatarproto.texture import bake_texture, without_eyeballs
+    from avatarproto.texture import bake_texture, jaw_floor, without_eyeballs
     tpl = get_template("ict")
     binding = load_or_build_binding(tpl, binding_cache("ict"))
     pack = read_pack(out / "texture_input.pack")
@@ -223,7 +223,7 @@ def rebake_expected(out: Path) -> None:
                                             hair_masks=hair if len(hair) == len(masks) else None,
                                             face_points=binding.positions(tpl, points)[binding.valid],
                                             face_radius=float(pack["texture_reach"][0]) if "texture_reach" in pack else 0.024,
-                                            face_floor=binding.positions(tpl, points)[152, 2] - float(pack["texture_below_chin"][0])
+                                            face_floor=jaw_floor(binding.positions(tpl, points), float(pack["texture_below_chin"][0]))
                                             if "texture_below_chin" in pack else None,
                                             detail_sigma=float(pack["texture_detail_sigma"][0]) if "texture_detail_sigma" in pack else 0.0,
                                             detail_power=float(pack["texture_detail_power"][0]) if "texture_detail_power" in pack else 8.0)

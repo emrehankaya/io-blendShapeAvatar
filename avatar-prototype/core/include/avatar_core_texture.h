@@ -36,10 +36,11 @@ typedef struct {
                   // the face from further to the sides can use more (0.05, with below_chin: the outside of the jaw back
                   // to the ear; from about 0.065 on the ears come too, smeared); its skin masks should then count the
                   // neck as skin too.
-    double below_chin; // with a reach beyond the face itself: how far under the chin (the lowest point of the face outline,
-                       // metres along the head's up axis) the photos are still used, fading out over the centimetre above
-                       // that. What lies straight under the chin no photo sees, so the front of the neck would come as
-                       // a strip of its own under an empty band, with the collar on it. Negative: no such limit (the default).
+    double below_chin; // with a reach beyond the face itself: how far under the jaw line (the face outline from one jaw
+                       // corner over the chin to the other; metres along the head's up axis) the photos are still used,
+                       // fading out over the centimetre above that. What lies straight under the jaw no photo sees well,
+                       // so the front of the neck would come as a strip of its own under an empty band, with the collar
+                       // on it. Negative: no such limit (the default).
     double detail_sigma; // 0 (the default): a texel is the weighted mean of the photos that see it. The photos never lie
                          // on the head to the hair's width, so with more than three of them that mean smears a beard.
                          // Above 0 the photos are blended in two bands: what is left of each after a blur of this many
