@@ -2494,8 +2494,8 @@ burnun yanında (205 ve 425. noktalar) ve kulağın önünde (234 ve 454).
 | A56, 9 Aralık (5 foto) | 22,8 → 15,0 | 71,3 → 23,4 |
 
 Burnun yanında fark 11 çekimin hepsinde azaldı (ortanca 17,8 → 4,9). Aynı yanağın içi ile dışı
-arasındaki fark (ön ve yan fotoğrafın birleştiği yer) 22 yanağın 21'inde azaldı ya da aynı kaldı;
-K1'de bir yanda arttı (3,6 → 6,1). Çizimlere bakılarak: sekiz kişinin hepsinde bir yanın turuncu,
+arasındaki fark (ön ve yan fotoğrafın birleştiği yer) 22 yanağın 20'sinde azaldı ya da aynı kaldı;
+K8'de bir yanda 0,1, K1'de bir yanda 2,5 arttı (3,6 → 6,1). Çizimlere bakılarak: sekiz kişinin hepsinde bir yanın turuncu,
 öbürünün mavimsi görünmesi gitti; K6'da burnun yanında hafif bir renk geçişi kaldı. Denenen bir
 ara yol (rengi en çok %10 değiştiren eşitleme) eskisine yakın kaldı (ortanca 13,3), alınmadı.
 
