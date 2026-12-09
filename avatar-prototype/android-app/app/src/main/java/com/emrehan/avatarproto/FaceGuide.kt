@@ -208,7 +208,10 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
             if (r.centerX !in across..(1 - across) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
             if (r.pitch > 18 + 5 * give) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
             if (r.pitch < -15 - 5 * give) return GuideAdvice.Adjust("Telefonu biraz indirin")
-            if (abs(r.roll) > 15 + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
+            // The line through the eye corners tilts in the picture when a turned head is seen from a little above or
+            // below: in the first capture of five views the far view on one side read 11 to 16 degrees for a head
+            // held upright (the other side -6 to -9), so the side views are given more room.
+            if (abs(r.roll) > (if (far) 25 else if (step != FRONT) 20 else 15) + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
             if (step == FRONT) return if (abs(r.yaw) > 8 + 3 * give) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
             val yaw = r.yaw - frontYaw
             var turned = abs(yaw)                           // how far towards the side this view asks for

@@ -1041,9 +1041,25 @@ dört kanallı; fark en çok 5·10⁻⁸), bulanıklığın, kapalı gözün ve 
 programın seçtiği karenin beklenen kare olduğu denetlenir. `core/build/quality_cli` aynı ölçüyü
 Mac'te bir paket dosyasındaki fotoğraflar için yazar.
 
-**Henüz ölçülmeyen.** Üç pozlamanın telefonda ne kadar sürdüğü ve aynı duruşun üç karesinin
-gerçekte ne kadar ayrıştığı gerçek bir çekimle ölçülecek (uygulama her duruş için bir `BURST`
-satırı yazar: süre, üç puan, kalan kare). Puanda derinlik haritasının doluluğu yok.
+**Gerçek çekimde (9 Aralık, iki telefonda birer çekim, aynı kişi).** Her duruşun üç adayının
+ölçüleri oturumun `quality.json` dosyasından okundu (A56'da yarıda bırakılan bir çekimin ön karesi
+dahil 6 duruş, iPhone'da 5):
+
+| | iPhone 13 | Galaxy A56 |
+|---|---|---|
+| Üç pozlama | 2,28 – 2,44 sn | 1,17 – 1,21 sn |
+| En iyinin seçimi | ölçülmedi (kayıtlı fotoğrafla ~0,35 sn) | 0,45 – 0,57 sn |
+| Kalan kare (0, 1, 2) | 2, 0, 1, 2, 2 | 0, 0, 1, 1, 0, 1 |
+| Aynı duruşta en iyi ile en kötü puan arası | %9 – %22 | %5 – %24, bir duruşta %61 |
+| Kalan karenin ilk kareye üstünlüğü | %28, 0, %7, %10, %12 | 0, 0, %3, %31, 0, %6 |
+
+11 duruşun 7'sinde ilk kare (tek çekimde alınacak olan) en iyisi değildi. A56'da bir duruşun
+üçüncü karesinde ağız aralanmış (oran 0,13) ve kare puanının yarısını yitirmiş; iki telefonda da
+hiçbir karede göz kapalı değil. iPhone'da kalan kare çoğunlukla sonuncusu: poz tutulduktan sonra
+baş biraz daha duruluyor olabilir (incelenmedi). %5'in altındaki farkların ölçünün kendi
+oynaklığından ayrılıp ayrılmadığı bilinmiyor: aynı sahnenin art arda kareleriyle bir yinelenebilirlik
+ölçümü yapılmadı. iPhone'da üç pozlama 2,3 sn sürüyor (kişi her duruşta o kadar daha sabit
+kalıyor); A56'da 1,2 sn. Puanda derinlik haritasının doluluğu yok.
 
 ## Deneme: ortak kod yerine her platformda ayrı yazım (dal `platform-native`, 8–9 Aralık 2026)
 
@@ -2395,10 +2411,19 @@ derinlik dosyaları olmadan) telefona kondu:
   paket yazılana dek Java belleğinde tutuluyor. Üretim tamamlandı, ama pay az; bu tamponlar yerel
   belleğe alınabilir (yapılmadı).
 
-**Henüz yapılmayan.** Gerçek çekim: uzak yanın A56'da tutulabilmesi, halkanın görünüşü ve A56'nın
-kendi fotoğraflarıyla beş görünümün dokuya kazancı denenmedi. Dayanak dar: uzak görünüm eşikleri
-tek kişinin tek çekimindeki iki fotoğrafa ve iPhone'daki kullanıma dayanıyor. iPhone ana
-ekranındaki "Üç fotoğraf çekin" yazısı da düzeltildi.
+**Galaxy A56'da gerçek çekim (9 Aralık, bir çekim).** Beş görünümün beşi de alındı; ilk çekimden
+sonuncunun kaydına 22,5 sn. Yönlendirmenin saniyede bir yazdığı okumalara göre yakın yan 28–34° ve
+34–36°'de, uzak yan 45–50° ve 46–47°'de çekildi; uzak adım bir önceki kayıttan 5,8 sn, ötekiler
+2,4–3,6 sn sonra başladı. Avatar 30,0 sn'de üretildi (normaller 14,6, doku 8,7 sn), doku payı 0,468.
+Çekimde bir dar yer görüldü: uzak görünümde bir yanda başın eğimi 11–16° okundu (öbür yanda −6…−9°;
+sınır 15°, tutarken 20°). Dönük bir baş biraz aşağıdan ya da yukarıdan görüldüğünde göz köşelerinin
+çizgisi resimde eğik durur; eğim sınırı yakın yanda 20°, uzak yanda 25° yapıldı (önde 15° kaldı).
+
+**Henüz yapılmayan.** A56'nın kendi fotoğraflarıyla beş görünümün üçe göre dokuya kazancı yan yana
+karşılaştırılmadı. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
+kullanıma dayanıyor. A56'da tek fotoğrafta bırakılan bir çekimin klasörü telefonda kaldı (çekim
+ekranından geri tuşuyla çıkılınca silinmiyor olabilir; incelenmedi). iPhone ana ekranındaki "Üç
+fotoğraf çekin" yazısı da düzeltildi.
 
 ## Sahne ve ışık (Filament)
 
