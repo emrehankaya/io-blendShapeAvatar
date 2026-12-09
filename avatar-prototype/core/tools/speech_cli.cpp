@@ -343,6 +343,53 @@ int main(int argc, char** argv) {
                 }
                 std::printf("live layer's brows from a picture: largest difference from the expected weights %.3g, "
                             "from the brows' heights on a turned face %.3g\n", worst, off);
+                // The lips' rounding from a picture: a made-up face whose eyes' outer corners are 90 apart, whose mouth is 54 wide and
+                // whose lips are 4.5 apart, as it stands and turned, tilted, scaled, moved and flipped: width 0.6, opening 0.05.
+                double mouth_off = 0;
+                {
+                    std::vector<float> made(478 * 3, 0.0f);
+                    auto set = [&](int i, float x, float y, float z) { made[size_t(3 * i)] = x; made[size_t(3 * i + 1)] = y; made[size_t(3 * i + 2)] = z; };
+                    set(33, -45, 0, 0); set(263, 45, 0, 0); set(61, -27, -70, 4); set(291, 27, -70, 4); set(13, 0, -67.75f, 9); set(14, 0, -72.25f, 9);
+                    float m[2] = {0, 0};
+                    int wrong = avc_mouth_measure(made.data(), m);
+                    mouth_off = std::max({double(wrong), double(std::fabs(m[0] - 0.6f)), double(std::fabs(m[1] - 0.05f))});
+                    const double yaw = 0.44, pitch = -0.26, roll = 0.17;
+                    for (int i = 0; i < 478; ++i) {
+                        double x = made[size_t(3 * i)], y = made[size_t(3 * i + 1)], z = made[size_t(3 * i + 2)];
+                        double x1 = std::cos(yaw) * x + std::sin(yaw) * z, z1 = -std::sin(yaw) * x + std::cos(yaw) * z;
+                        double y2 = std::cos(pitch) * y - std::sin(pitch) * z1, z2 = std::sin(pitch) * y + std::cos(pitch) * z1;
+                        double x3 = std::cos(roll) * x1 - std::sin(roll) * y2, y3 = std::sin(roll) * x1 + std::cos(roll) * y2;
+                        set(i, float(3.7 * x3 + 210), float(-3.7 * y3 + 480), float(3.7 * z2 - 60));
+                    }
+                    wrong = avc_mouth_measure(made.data(), m);
+                    mouth_off = std::max({mouth_off, double(wrong), double(std::fabs(m[0] - 0.6f)), double(std::fabs(m[1] - 0.05f))});
+                    std::vector<float> none(478 * 3, 0.0f);            // no face: every point in one place
+                    if (avc_mouth_measure(none.data(), m) == 0) mouth_off = 1;
+                    // width, opening, resting width, mouth to the left, to the right, the tracker's pucker; expected pucker, funnel
+                    const float cases[][8] = {
+                        {0.60f, 0.00f, 0.60f, 0, 0, 0,        0, 0},                    // the resting mouth
+                        {0.66f, 0.00f, 0.60f, 0, 0, 0,        0, 0},                    // a smile: wider
+                        {0.54f, 0.00f, 0.60f, 0, 0, 0,        0.315f, 0},               // a tenth narrower, lips together: 3.5 * 0.09
+                        {0.54f, 0.10f, 0.60f, 0, 0, 0,        0, 0.5f},                 // lips apart: 8 * 0.09, stopped at 0.5
+                        {0.57f, 0.05f, 0.60f, 0, 0, 0,        0.07f, 0.16f},            // half apart: 0.04 narrower, half to each
+                        {0.54f, 0.00f, 0.60f, 0.2f, 0.1f, 0,  0.1575f, 0},              // half pulled to one side: half counts
+                        {0.45f, 0.00f, 0.60f, 0, 0.6f, 0,     0, 0},                    // pulled to one side: none counts
+                        {0.54f, 0.00f, 0.60f, 0, 0, 0.6f,     0.126f, 0},               // the tracker's own pucker at 0.6 leaves 0.4 of it
+                        {0.30f, 0.00f, 0.60f, 0, 0, 0,        0.5f, 0},                 // never above 0.5
+                        {0.54f, 0.00f, 0.00f, 0, 0, 0,        0, 0},                    // the resting width not known
+                    };
+                    for (const auto& one : cases) {
+                        float r[2] = {9, 9};
+                        avc_lip_rounding(one[0], one[1], one[2], one[3], one[4], one[5], r);
+                        mouth_off = std::max({mouth_off, double(std::fabs(r[0] - one[6])), double(std::fabs(r[1] - one[7]))});
+                    }
+                }
+                std::printf("the lips' rounding from a picture (the mouth's width on a turned face, and what it says of pucker and funnel): "
+                            "largest difference from the truth %.3g\n", mouth_off);
+                if (mouth_off > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the lips' rounding from a picture is not as expected (%.3g)\n", mouth_off);
+                    ++failures;
+                }
                 if (worst > 1e-4 || off > 1e-4 || bad) {
                     std::fprintf(stderr, "SELF-CHECK FAILED: the brows from a picture are not as expected (%.3g, %.3g)\n", worst, off);
                     ++failures;

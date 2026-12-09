@@ -1304,7 +1304,8 @@ adb shell "am start -n com.emrehan.avatarproto/.MainActivity --es livetest <foto
   yanda kırptığı ve hangi yöne döndüğü ayrıca sorulmuştu). Ayrı bir ölçüm yapılmadı.
 - **Android'de gerçek yüz:** 7 Aralık'ta Galaxy A56'da denendi ("Android'de kamerayla denemeler"):
   saniyede 30 ölçüm, 38,5 kare/sn çizim, yön doğru; MediaPipe yanak şişirmeyi hiç, dudak büzmeyi
-  zayıf veriyor.
+  zayıf veriyor (9 Aralık'ta ayrıntısıyla ölçüldü ve dudak yuvarlama kısmen düzeltildi: "Android
+  aynasında dudak yuvarlama").
 - İki ölçüm yöntemi aynı değildir: ARKit derinlik sensörünü kullanır, MediaPipe yalnızca
   görüntüyü; aynı ifade için farklı değerler verebilirler. Karşılaştırılmadı.
 - Ayna kipinde çizim hızı iPhone'da ölçülmedi (ARKit ile çizim birlikte çalışıyor); A56'da ölçüldü.
@@ -2345,6 +2346,9 @@ sonucu uygun buldu ("bence okeydir").
 
 **MediaPipe'ın vermedikleri.** İki kayıtta `cheekPuff` hiç yükselmedi (en çok 0,002); dudak büzme
 (`mouthPucker`, `mouthFunnel`) ve ağzın yana kayması ARKit'e göre zayıf geliyor. Düzeltilmedi.
+(9 Aralık'ta ölçüldü: bilerek yapılan büzme ve kayma zayıf değil, zayıf olan hafif yuvarlama ve
+`mouthFunnel`; bunlar yüz noktalarından ölçülerek kısmen düzeltildi. Aşağıda, "Android aynasında
+dudak yuvarlama".)
 
 **Yeni denetim anahtarları:** `--ei mirror 1 --es mirrorpictures <klasör>` (ayna, kamera yerine kayıtlı
 480×640 resimlerle; **kamerayı açmaz**), `--ei perf N --es track <klasör> [--ei trackrate 30] [--ez trackgpu true]`
@@ -2569,6 +2573,97 @@ kuralları bu değişiklikle oynamadığı için bunlar yeni bir durum değil.
 **Henüz yapılmayan.** Üç görünümlü çekim bu haliyle iki telefonda da kamerayla denenmedi; iPhone
 derlemesi telefona kurulmadı. Yan görünümün üst sınırı (38°) uzak görünümden ayrı dursun diye
 konmuştu; uzak görünüm kalktığına göre gevşetilebilir, dokunulmadı.
+
+### Android aynasında dudak yuvarlama: yüz noktalarından ölçüm (9 Aralık 2026)
+
+**Önce bir düzeltme.** Yukarıda ("Android'de kamerayla denemeler") ve "Görülmeyenler"de MediaPipe'ın
+dudak büzmeyi ve ağzın yana kaymasını zayıf verdiği yazıyordu. Kayıtlara yeniden bakıldı; bilerek
+yapılan büzme ve kayma zayıf değil:
+
+| A56'nın üç ayna kaydı (7 Aralık) | MediaPipe'ın en yüksek değeri | O anda avatara giden |
+|---|---|---|
+| `mouthPucker` (bilerek büzme) | 0,95 / 0,95 / 0,97 | 0,90 / 0,92 / 0,96 |
+| `mouthLeft`, `mouthRight` (ilk iki kayıtta yapılmış) | 0,84–0,91 | 0,81–0,90 |
+| `mouthFunnel` | 0,06–0,21 | aynısı |
+| `cheekPuff` | en çok 0,002 | aynısı |
+
+**MediaPipe'a karşı ARKit, aynı karelerde (ilk kez).** iPhone'un iki ayna kaydı (7 Aralık) hem
+ARKit'in değerlerini hem saniyede beş kadar kamera karesini tutuyor. MediaPipe o 259 karede Mac'te
+çalıştırıldı ve değerleri ARKit'in aynı andaki değerlerinin yanına kondu:
+
+| Kanal | ARKit, ortalama / en çok | MediaPipe, ortalama / en çok | Korelasyon |
+|---|---|---|---|
+| `jawOpen` | 0,20 / 0,96 | 0,10 / 0,78 | 0,98 |
+| `mouthSmileLeft` | 0,08 / 0,89 | 0,08 / 0,94 | 0,95 |
+| `mouthPucker` | 0,19 / 0,44 | 0,03 / 0,56 | 0,49 |
+| `mouthFunnel` | 0,20 / 0,52 | 0,004 / 0,07 | −0,03 |
+| `mouthClose` | 0,12 / 0,32 | 0,005 / 0,03 | 0,49 |
+| `cheekPuff` | 0,03 / 0,11 | 0,000 / 0,003 | – |
+
+Okuma: çene ve gülümseme iyi izleniyor. `mouthFunnel` (dudakların açık bir "o" yapması) MediaPipe'ta
+ölü. `mouthPucker` konuşmadaki hafif yuvarlamada zayıf: ARKit 0,3–0,44 derken MediaPipe çoğu karede
+0,03–0,18 veriyor. `cheekPuff` de ölü, ama bu kayıtlarda kimse yanağını şişirmemiş (ARKit kayıtların
+tamamında en çok 0,19); şişirmenin yüz noktalarında iz bırakıp bırakmadığı bu veriyle söylenemiyor.
+Ağzın yana kayması iPhone kayıtlarında yapılmamış (ARKit en çok 0,22), karşılaştırılamadı.
+
+**Yapılan.** Yuvarlanan dudaklar dinlenen ağızdan dardır ve yüz noktaları bunu gösterir. Ölçüm
+kaşlardaki gibi ortak çekirdekte (`core/src/control.cpp`):
+
+- `avc_mouth_measure`: ağız genişliği (61–291. noktalar) ve dudakların ortadaki açıklığı (13–14),
+  üç boyutta, göz dış köşeleri arasındaki uzaklığa (33–263) oranla.
+- `avc_lip_rounding`: ağız dinlenme genişliğinden %1'den çok darsa yuvarlama sayılır; dudaklar
+  kapalıyken `mouthPucker`'a (darlığın 3,5 katı), açıldıkça `mouthFunnel`'a (8 katı; açıklık göz
+  uzaklığının onda birine varınca tümü) yazılır. İzleyici ağzın yana çekildiğini söylüyorsa sayılmaz
+  (0,4'te biter; yana çekilen ağız da daralır), izleyicinin kendi büzme değerinin bıraktığı pay kadar
+  sayılır ve hiçbiri 0,5'i geçmez (ayarlandığı karelerde ARKit dinlenmenin üstünde en çok 0,36 ve
+  0,46 vermişti; ötesine güvenilmiyor).
+- Android aynası (`LiveFace.kt`) avatara, izleyicinin kendi değeri ile bu ölçümün büyüğünü verir.
+  Dinlenme genişliği dinlenen yüz ölçülürken alınır; sonra, izleyicinin değerlerine göre ağız
+  sakinken son 45 saniyede en çok bulunduğu genişliği izler (saniyede yarı yol), böylece gülümserken
+  ölçülmüş bir dinlenme avatarı sürekli büzük bırakmaz. Genişlik noktaları 0,06 sn gecikmeyle izler.
+- iPhone değişmedi (orada izleyici ARKit). Ayna kaydına `mouth.f32` eklendi (genişlik, açıklık,
+  dinlenme genişliği, izleyicinin kendi iki değeri); `raw.f32` avatara verilen değerleri tutar.
+
+**ARKit'e karşı ne kazandırıyor** (kazançlar ve bu sayılar aynı 205 kareden: sakin karesi olan tek
+kayıt; ARKit değerleri dinlenmenin üstü olarak):
+
+| | Yalnız MediaPipe | Ölçümle |
+|---|---|---|
+| `mouthPucker`: ARKit'ten ortalama sapma / korelasyon | 0,054 / 0,56 | 0,049 / 0,58 |
+| `mouthFunnel`: ortalama sapma / korelasyon | 0,084 / 0,04 | 0,069 / 0,48 |
+| ARKit'in yuvarlama dediği 18 karede (büzme + yuvarlama 0,47) avatara giden | 0,13 | 0,20 |
+| ARKit'in yuvarlama görmediği 26 karede avatara giden | 0,027 | 0,032 (en çok 0,11) |
+
+Yani kazanç var ama küçük: konuşmadaki hafif yuvarlamada açığın beşte biri kadarı kapanıyor.
+Kazançları büyütmek bunu değiştirmiyor (4,5 / 10 ile 0,22): bu karelerde ağız yalnızca %8–9 daralıyor.
+Asıl fark belirgin hareketlerde:
+
+**Galaxy A56'da, kamera açılmadan** (`--es mirrortest <kayıt>/pictures`: aynanın ölçümünü bir
+kaydın karelerinde, çekildikleri sıra ve zamanla çalıştırır; `MIRRORTEST` satırları). Üç kaydın 389
+karesi:
+
+| Yüz ne yapıyor (izleyiciye göre) | Kare | `mouthPucker`, izleyici → avatar | `mouthFunnel`, izleyici → avatar |
+|---|---|---|---|
+| Sakin | 172 | ortanca 0,00–0,01 → aynı (en çok 0,17) | ortanca 0,00 → 0,00 (en çok 0,17) |
+| Gülümseme | 16 | 0,01–0,02 → aynı | 0,00–0,01 → aynı |
+| Çene açık, dudaklar "o" (1. kayıt) | 8 | 0,01 → 0,01 | 0,03 → **0,50** |
+| Çene açık, ağız geniş (3. kayıt) | 9 | 0,00 → 0,00 | 0,01 → 0,01 (bir karede 0,50) |
+| Bilerek büzme (izleyici 0,6'nın üstünde) | 17 | 0,77–0,85 → aynı | 0,01–0,07 → 0,01–0,08 |
+
+Karelere bakılarak (değerlendirme Claude'un): 2. kayıtta 10,3. saniyede ağız belirgin bir "o"
+(izleyici `mouthFunnel` 0,04, avatara 0,50); 10,8 ve 11,3'te yuvarlak dudaklarla konuşma (0,00 →
+0,36 ve 0,28); 16,0–17,2 arasında baş dönerken dudaklar hafif büzük (izleyici 0,02–0,05, avatara
+0,10–0,19). Baş 20°'den çok dönükken, izleyicinin sakin saydığı karelerde eklenen en çok 0,17.
+
+Aynanın tamamı da kamerasız çalıştırıldı (`--ei mirror 1 --es mirrorpictures`, 2. kaydın kareleri,
+16 sn): saniyede 30 ölçüm, 59–61 kare/sn çizim (60 sınırında), çökme yok. Sınama takımı 19/19
+(`speech_cli` içinde yeni denetim: uydurma bir yüzde, döndürülüp ters çevrilince de, genişlik ve
+açıklık; kuralın on durumu). iPhone uygulaması derleniyor.
+
+**Henüz yapılmayan.** Canlı yüzle, kamerayla denenmedi; avatarın ekrandaki ağzına bakılmadı. Yanak
+şişirme duruyor: iPhone aynasında yanakların bilerek şişirildiği bir kayıt gerekiyor (ARKit doğru
+değeri verir, aynı karelerde yüz noktalarında iz aranır). Hepsi tek kişinin kayıtları; kazançlar
+hafif yuvarlamalı 205 kareden. `mouthClose` de MediaPipe'ta ölü (en çok 0,03), dokunulmadı.
 
 ## Sahne ve ışık (Filament)
 

@@ -371,6 +371,34 @@ int avc_brow_heights(const float* p, float heights[4]) {
     return std::isfinite(heights[0]) && std::isfinite(heights[1]) && std::isfinite(heights[2]) && std::isfinite(heights[3]) ? 0 : 1;
 }
 
+int avc_mouth_measure(const float* p, float measure[2]) {
+    if (!p || !measure) return 1;
+    // MediaPipe's numbers: the outer eye corners, the mouth's corners, the middle of the upper and the lower lip's inner edge.
+    auto apart = [&](int a, int b) {
+        double x = double(p[3 * a]) - p[3 * b], y = double(p[3 * a + 1]) - p[3 * b + 1], z = double(p[3 * a + 2]) - p[3 * b + 2];
+        return std::sqrt(x * x + y * y + z * z);
+    };
+    double eyes = apart(33, 263);
+    if (!(eyes > 1e-6) || !std::isfinite(eyes)) return 1;
+    measure[0] = float(apart(61, 291) / eyes);
+    measure[1] = float(apart(13, 14) / eyes);
+    return std::isfinite(measure[0]) && std::isfinite(measure[1]) && measure[0] > 0 ? 0 : 1;
+}
+
+void avc_lip_rounding(float width, float opening, float rest_width, float mouth_left, float mouth_right, float tracker_pucker, float rounding[2]) {
+    if (!rounding) return;
+    rounding[0] = rounding[1] = 0;
+    if (!(rest_width > 0) || !std::isfinite(width) || !std::isfinite(opening)) return;
+    auto unit = [](float v) { return std::isfinite(v) ? std::min(std::max(v, 0.0f), 1.0f) : 0.0f; };
+    // See avatar_core_control.h for where the numbers come from.
+    const float none = 0.01f, apart = 0.10f, aside = 0.4f, pucker_gain = 3.5f, funnel_gain = 8.0f, most = 0.5f;
+    float narrower = std::max(1 - width / rest_width - none, 0.0f);
+    narrower *= unit(1 - std::max(mouth_left, mouth_right) / aside) * (1 - unit(tracker_pucker));
+    float open = unit(opening / apart);
+    rounding[0] = std::min(pucker_gain * narrower * (1 - open), most);
+    rounding[1] = std::min(funnel_gain * narrower * open, most);
+}
+
 float avc_controller_live_activity(const avc_controller* controller, int layer) {
     if (!controller || layer < 0 || layer >= int(controller->layers.size())) return 0;
     const Layer& l = controller->layers[size_t(layer)];

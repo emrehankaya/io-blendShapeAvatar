@@ -61,6 +61,10 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    (OPENS THE CAMERA; its pictures are thrown away unlooked at), to see what it costs the
  *                                    drawing. --es quality "msaa 1;shadowtype pcf": a lighter drawing on this screen
  *   ... --es livetest <folder>       runs the mirror's face measurement on the photos in <app folder>/<folder>
+ *   ... --es mirrortest <folder>     runs the mirror's measuring over a mirror recording's pictures in <app folder>/<folder>,
+ *                                    in the order and at the times they were taken (its meta.json; 0.2 s apart without one):
+ *                                    the resting face, the brows and the lips' rounding as the mirror works them out
+ *                                    (MIRRORTEST lines); no camera
  *   ... --ei thumbs 1                draws every avatar's small picture again, as the drawing is now (THUMBS lines)
  *   ... --ei ahead N                 with any of the above: at most N frames on their way to the screen at once (1 as it
  *                                    comes; 0: no limit, as it was until 7 Dec 2026). DRAW lines say how late a frame is shown
@@ -103,6 +107,7 @@ class MainActivity : Activity(), Navigator {
             clip != null -> library.current?.avatar?.let { showSpeaking(it, clip) } ?: run { tools(); say("SPEECH error: avatar yok, önce bir çekimden avatar oluşturun") }
             intent.getIntExtra("mirror", 0) > 0 -> library.current?.avatar?.let { showSpeaking(it, null) } ?: run { tools(); say("LIVE error: avatar yok, önce bir çekimden avatar oluşturun") }
             intent.getStringExtra("livetest") != null -> { tools(); inBackground { liveTest(intent.getStringExtra("livetest")!!) } }
+            intent.getStringExtra("mirrortest") != null -> { tools(); inBackground { mirrorTest(intent.getStringExtra("mirrortest")!!) } }
             intent.getIntExtra("selftest", 0) > 0 -> { tools(); inBackground { selfTest() } }
             guideFolder != null -> { tools(); inBackground { guideTest(guideFolder) } }
             intent.getStringExtra("photoquality") != null -> { tools(); inBackground { photoQuality(intent.getStringExtra("photoquality")!!) } }
@@ -359,6 +364,31 @@ class MainActivity : Activity(), Navigator {
             }
             face.close()
         }
+    }
+
+    /**
+     * The mirror's measuring over the pictures of a mirror recording in <app folder>/<folder> (480 x 640, as the mirror
+     * was given them), one after the other and at the times they were taken, so that what the mirror works out over
+     * time (the resting face, the mouth's resting width, the brows) comes out as it would have with the camera.
+     */
+    private fun mirrorTest(folder: String) {
+        val dir = File(shared, folder).apply { mkdirs() }
+        val pictures = (dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
+        if (pictures.isEmpty()) return say("MIRRORTEST error: ${dir.path} içinde .jpg yok")
+        val times = runCatching {
+            // The recording's meta.json lies beside its "pictures" folder.
+            org.json.JSONObject((File(dir, "meta.json").takeIf { it.exists() } ?: File(dir.parentFile, "meta.json")).readText()).getJSONObject("pictures").getJSONArray("seconds").let { a -> DoubleArray(a.length()) { a.getDouble(it) } }
+        }.getOrNull()?.takeIf { it.size == pictures.size }
+        val face = LiveFace(this)
+        for ((index, file) in pictures.withIndex()) {
+            val bitmap = BitmapFactory.decodeFile(file.path)?.takeIf { it.width == LiveFace.WIDTH && it.height == LiveFace.HEIGHT } ?: continue
+            val at = 100.0 + (times?.get(index) ?: (0.2 * index))       // not from 0: the bookkeeping takes 0 for "never"
+            face.testClock = at
+            val frame = face.measure(bitmap)
+            say("MIRRORTEST %s %.1f s: %s".format(file.name, at - 100, frame?.let { face.describe(it) } ?: "no face"))
+        }
+        face.close()
+        say("MIRRORTEST done")
     }
 
     /** The mirror's face measurement (blendshape values, head turn) on the photos in <app folder>/<folder>. */

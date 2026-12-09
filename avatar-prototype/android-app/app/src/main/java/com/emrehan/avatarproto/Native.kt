@@ -35,6 +35,10 @@ object Native {
     @JvmStatic external fun setFaceLiveBrows(handle: Long, rise: FloatArray?, mirror: Boolean)
     @JvmStatic external fun browHeights(points: FloatArray, heights: FloatArray): Boolean
     @JvmStatic external fun restingValue(values: FloatArray, count: Int): Float
+    /** The mouth's width and the lips' opening, of the distance between the outer eye corners, into `measure`. False: not a face. */
+    @JvmStatic external fun mouthMeasure(points: FloatArray, measure: FloatArray): Boolean
+    /** What the mouth's width says of mouthPucker and mouthFunnel, into `rounding` (the core's avc_lip_rounding). */
+    @JvmStatic external fun lipRounding(width: Float, opening: Float, restWidth: Float, mouthLeft: Float, mouthRight: Float, trackerPucker: Float, rounding: FloatArray)
     /** How good a photo is for making the avatar from: sharpness, eyes open, mouth open, score, face width into `out` (PhotoMeter). */
     @JvmStatic external fun measurePhoto(pixels: ByteArray, width: Int, height: Int, channels: Int, landmarks: FloatArray, out: FloatArray): Boolean
     @JvmStatic external fun faceLiveActivity(handle: Long): Float

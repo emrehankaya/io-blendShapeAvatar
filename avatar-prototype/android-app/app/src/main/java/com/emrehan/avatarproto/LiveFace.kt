@@ -41,6 +41,11 @@ import kotlin.math.exp
  * there; a calmer second later on puts a rest right that was measured on a face not at rest; the
  * brows' resting heights are found from the session itself (avc_resting_value).
  *
+ * The lips' rounding is helped from the landmarks too: MediaPipe's mouthFunnel never rises and its mouthPucker
+ * falls short for the light rounding of speech, while rounded lips are narrower than resting ones and the points
+ * show that (the core's avc_lip_rounding, where the measurements are). The avatar is given the larger of the
+ * tracker's own value and what the mouth's width says.
+ *
  * The values are named for the picture as it is shown: "Left" is the eye on the right of the
  * picture. The avatar faces the person, so its left is on the right of the screen too, and the
  * values go to the avatar under the same names: whatever happens on one side of the small picture
@@ -53,9 +58,13 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
      * rest: the values of the resting face in the order of names (null until measured); restStamp goes up when it changes.
      * browRise: how far each half of each brow is above where it rests (the order of Native.browHeights), or null
      * while the brows' resting heights are not known yet. brows: the four heights as measured in this picture.
+     * values holds mouthPucker and mouthFunnel as the avatar is to have them: the larger of the tracker's own and
+     * what the mouth's width says. mouth: the mouth's width and the lips' opening in this picture (of the distance
+     * between the outer eye corners), the width on the resting face (0 until known), and the tracker's own
+     * mouthPucker and mouthFunnel; null when the picture did not give them.
      */
     class Frame(val names: Array<String>, val values: FloatArray, val yaw: Float, val stamp: Int,
-                val rest: FloatArray?, val restStamp: Int, val browRise: FloatArray?, val brows: FloatArray?)
+                val rest: FloatArray?, val restStamp: Int, val browRise: FloatArray?, val brows: FloatArray?, val mouth: FloatArray? = null)
 
     companion object {
         const val WIDTH = 480
@@ -155,36 +164,62 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
     /** The landmarks of the latest measurement, for a recording. */
     private var lastPoints: FloatArray? = null
 
+    // ---- the mouth's width in the picture, for the lips' rounding
+    private var mouthNow: FloatArray? = null     // the width and the lips' opening, following the points with a short lag
+    private var mouthAt = 0.0
+    private var mouthRest = 0f                   // the width on the resting face; 0 until known
+    private var mouthRestAt = 0.0
+    private val restWidths = ArrayList<Float>()  // the widths of the pictures the resting face is being measured on
+    private val mouthHistory = FloatArray(450)   // the widths of the quiet mouth, ten a second for 45 seconds, a ring
+    private val mouthHistoryAt = DoubleArray(450)
+    private var mouthCount = 0
+    private var mouthNext = 0
+    private var quiet = IntArray(0)              // the values that have to be at rest for the mouth to count as quiet
+    /** For running a recording's pictures faster than they were taken (MainActivity's mirrortest): the time, in seconds, instead of the clock's. */
+    @Volatile var testClock: Double? = null
+
     /** Measures the resting face anew over the next second and a half. Any thread. */
     fun measureRest() {
         restWanted = true
         if (tracking) measuringRest = true
         worker.post {
             restSamples.clear()
+            restWidths.clear()
             browHeights = null
             browRest = null
             browCount = 0
             browNext = 0
+            mouthNow = null
+            mouthCount = 0
+            mouthNext = 0
         }
     }
 
-    private fun seconds() = System.nanoTime() / 1e9
+    private fun seconds() = testClock ?: (System.nanoTime() / 1e9)
 
     private fun middle(samples: List<FloatArray>): FloatArray {
         val width = samples.first().size
         return FloatArray(width) { k -> samples.map { it[k] }.sorted()[samples.size / 2] }
     }
 
-    private fun tookRest(names: Array<String>, values: FloatArray, why: String) {
+    private fun tookRest(names: Array<String>, values: FloatArray, why: String, widths: List<Float> = emptyList()) {
         rest = values
         restStamp += 1
+        widths.filter { it > 0f }.sorted().let { known ->
+            if (known.isNotEmpty()) {
+                mouthRest = known[known.size / 2]
+                mouthRestAt = seconds()
+                mouthCount = 0                  // what the mouth did before this rest no longer counts
+                mouthNext = 0
+            }
+        }
         restCalm = calm.fold(0f) { sum, k -> sum + values[k] }
         val shown = listOf("jawOpen", "mouthClose", "browDownLeft", "browInnerUp", "browOuterUpLeft", "eyeWideLeft", "mouthLowerDownLeft", "mouthUpperUpLeft")
         Log.i("AvatarProto", "LIVE rest $why: " + shown.mapNotNull { n -> names.indexOf(n).takeIf { it >= 0 }?.let { "%s %.2f".format(n, values[it]) } }.joinToString(", "))
     }
 
-    /** Takes one measurement into the resting face's bookkeeping. */
-    private fun followRest(names: Array<String>, values: FloatArray, yaw: Float) {
+    /** Takes one measurement into the resting face's bookkeeping. width: the mouth's width in this picture, 0 when not known. */
+    private fun followRest(names: Array<String>, values: FloatArray, yaw: Float, width: Float) {
         val now = seconds()
         if (calm.isEmpty()) calm = names.indices.filter { !names[it].startsWith("eyeLook") && !names[it].startsWith("eyeBlink") &&
             !names[it].startsWith("eyeSquint") && !names[it].startsWith("_") }.toIntArray()
@@ -195,14 +230,20 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                 measuringRest = true
                 restBegan = now
                 restSamples.add(values)
+                restWidths.clear()
+                restWidths.add(width)
                 return
             }
             val waited = now - restBegan
-            if (waited > 0.6 && (abs(yaw) <= 12 || waited > 3)) restSamples.add(values)
+            if (waited > 0.6 && (abs(yaw) <= 12 || waited > 3)) {
+                restSamples.add(values)
+                restWidths.add(width)
+            }
             if ((waited > 1.5 && restSamples.size > 12) || (waited > 4 && restSamples.size > 3)) {
-                tookRest(names, middle(restSamples.drop(1)), "measured")
+                tookRest(names, middle(restSamples.drop(1)), "measured", restWidths.drop(1))
                 restWanted = false
                 restSamples.clear()
+                restWidths.clear()
                 recent.clear()
                 measuringRest = false
             }
@@ -257,6 +298,46 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
         val heights = browHeights ?: return null
         val resting = browRest ?: return null
         return FloatArray(4) { heights[it] - resting[it] }
+    }
+
+    /**
+     * The mouth's width and the lips' opening of this measurement into their bookkeeping. The width on the resting
+     * face is first the one the resting face was measured with; after that it follows where the width has mostly
+     * been, of late, while the tracker's own values called the mouth quiet (half of the way there each second), so
+     * that a rest measured on a smile, or a phone held nearer the chin later on, does not leave the avatar with
+     * rounded lips for good. Returns the two, following the points with a short lag.
+     */
+    private fun followMouth(found: FloatArray, names: Array<String>, values: FloatArray, yaw: Float): FloatArray {
+        val now = seconds()
+        val last = mouthNow
+        val smooth = if (last != null && now - mouthAt < 0.35) {
+            // The points tremble by about a hundredth of the width from one picture to the next; follow them with a lag of 0.06 s.
+            val k = (1 - exp(-(now - mouthAt) / 0.06)).toFloat()
+            FloatArray(2) { last[it] + k * (found[it] - last[it]) }
+        } else found.copyOf()
+        mouthNow = smooth
+        mouthAt = now
+        val resting = rest
+        if (restWanted || resting == null || mouthRest <= 0f) return smooth
+        if (quiet.isEmpty()) quiet = listOf("jawOpen", "mouthPucker", "mouthFunnel", "mouthLeft", "mouthRight", "mouthSmileLeft", "mouthSmileRight",
+            "mouthStretchLeft", "mouthStretchRight").map { names.indexOf(it) }.filter { it >= 0 }.toIntArray()
+        val latestAt = if (mouthCount > 0) mouthHistoryAt[(mouthNext + 449) % 450] else 0.0
+        if (abs(yaw) <= 20 && now - latestAt >= 0.1 && quiet.all { it < values.size && it < resting.size && values[it] - resting[it] < 0.1f }) {
+            mouthHistory[mouthNext] = found[0]
+            mouthHistoryAt[mouthNext] = now
+            mouthNext = (mouthNext + 1) % 450
+            mouthCount = minOf(mouthCount + 1, 450)
+        }
+        if (mouthCount >= 10 && now - mouthRestAt >= 1) {
+            val kept = ArrayList<Float>(mouthCount)
+            for (i in 0 until mouthCount) if (now - mouthHistoryAt[i] <= 45) kept.add(mouthHistory[i])
+            if (kept.size >= 10) {
+                kept.sort()
+                mouthRest += 0.5f * (kept[kept.size / 2] - mouthRest)
+            }
+            mouthRestAt = now
+        }
+        return smooth
     }
 
     /**
@@ -479,9 +560,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
         val yaw = Math.toDegrees(atan2((b.z() - a.z()).toDouble(), (b.x() - a.x()).toDouble())).toFloat()
         val names = Array(shapes.size) { shapes[it].categoryName() }
         val values = FloatArray(shapes.size) { shapes[it].score() }
-        followRest(names, values, yaw)
-        var rise: FloatArray? = null
-        var found: FloatArray? = null
+        var measured: FloatArray? = null
         if (face.size == 478) {
             // x, y and z in pixels (MediaPipe gives z in the picture's widths).
             for (i in 0 until 478) {
@@ -490,6 +569,32 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                 points[3 * i + 2] = face[i].z() * bitmap.width
             }
             lastPoints = points
+            measured = FloatArray(2).takeIf { Native.mouthMeasure(points, it) }
+        }
+        followRest(names, values, yaw, measured?.get(0) ?: 0f)
+        // The lips' rounding: the larger of what the tracker says and what the mouth's width says. The resting face
+        // and the recording's "mouth" rows keep the tracker's own values.
+        var given = values
+        var mouth: FloatArray? = null
+        if (measured != null) {
+            val now = followMouth(measured, names, values, yaw)
+            val pucker = names.indexOf("mouthPucker")
+            val funnel = names.indexOf("mouthFunnel")
+            mouth = floatArrayOf(now[0], now[1], mouthRest, if (pucker >= 0) values[pucker] else 0f, if (funnel >= 0) values[funnel] else 0f)
+            if (mouthRest > 0f && pucker >= 0 && funnel >= 0) {
+                fun value(name: String) = names.indexOf(name).let { if (it >= 0) values[it] else 0f }
+                val rounding = FloatArray(2)
+                Native.lipRounding(now[0], now[1], mouthRest, value("mouthLeft"), value("mouthRight"), values[pucker], rounding)
+                if (rounding[0] > values[pucker] || rounding[1] > values[funnel]) {
+                    given = values.copyOf()
+                    given[pucker] = maxOf(values[pucker], rounding[0])
+                    given[funnel] = maxOf(values[funnel], rounding[1])
+                }
+            }
+        }
+        var rise: FloatArray? = null
+        var found: FloatArray? = null
+        if (face.size == 478) {
             val heights = FloatArray(4)
             if (Native.browHeights(points, heights)) {
                 found = heights
@@ -497,14 +602,18 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
             }
         }
         stamp += 1
-        return Frame(names, values, yaw, stamp, rest, restStamp, rise, found)
+        return Frame(names, given, yaw, stamp, rest, restStamp, rise, found, mouth)
     }
 
     fun describe(frame: Frame): String {
         fun value(name: String) = frame.names.indexOf(name).let { if (it >= 0) frame.values[it] else 0f }
+        // The mouth: its width against the resting width, then pucker and funnel as the tracker gave them and as the avatar gets them.
+        val mouth = frame.mouth?.let { m ->
+            ", mouth width %.3f (rest %.3f) open %.3f, pucker %.2f -> %.2f, funnel %.2f -> %.2f".format(m[0], m[2], m[1], m[3], value("mouthPucker"), m[4], value("mouthFunnel"))
+        } ?: ""
         return "LIVE jawOpen %.2f eyeBlinkLeft %.2f eyeBlinkRight %.2f mouthSmileLeft %.2f yaw %.0f, brows in the picture (L outer, inner, R outer, inner) %s".format(
             value("jawOpen"), value("eyeBlinkLeft"), value("eyeBlinkRight"), value("mouthSmileLeft"), frame.yaw,
-            frame.browRise?.joinToString(" ") { "%+.3f".format(it) } ?: "-")
+            frame.browRise?.joinToString(" ") { "%+.3f".format(it) } ?: "-") + mouth
     }
 
     // ---- recording: what the tracker measures, what the avatar is given and, a few times a second, the landmarks
@@ -518,6 +627,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
         val avatar = ArrayList<Float>()         // per picture drawn: seconds, then the avatar's weights
         var avatarWidth = 0
         val brows = ArrayList<Float>()          // per measurement with brows: seconds, four heights, four resting heights
+        val mouth = ArrayList<Float>()          // per measurement with a mouth: seconds, width, opening, resting width, the tracker's own pucker and funnel
         val points = ArrayList<Float>()         // per kept set of landmarks: seconds, then x y z of 478 points (pixels of the 480 x 640 picture)
         val pictures = ArrayList<Pair<Float, ByteArray>>()
         var measurements = 0
@@ -559,6 +669,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                 for (h in heights) t.brows.add(h)
                 for (k in 0 until 4) t.brows.add(browRest?.get(k) ?: 0f)
             }
+            frame.mouth?.let { m -> t.mouth.add(at); for (v in m) t.mouth.add(v) }
             if (t.measurements % 3 == 0) lastPoints?.let { p -> t.points.add(at); for (v in p) t.points.add(v) }
             if (t.measurements % 5 == 0) {      // the camera's picture about five times a second, to see what the face really did
                 val jpeg = ByteArrayOutputStream()
@@ -589,7 +700,9 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                     .put("tracker", "MediaPipe").put("names", JSONArray(t.names)).put("seconds", seconds)
                     .put("rest", JSONArray((rest ?: FloatArray(0)).map { it.toDouble() }))
                     .put("raw", JSONObject().put("file", "raw.f32").put("rows", t.measurements).put("columns", t.names.size + 2)
-                        .put("layout", "seconds, yaw, then one value per name"))
+                        .put("layout", "seconds, yaw, then one value per name (mouthPucker and mouthFunnel as given to the avatar: the larger of the tracker's own, which mouth.f32 keeps, and what the mouth's width says)"))
+                    .put("mouth", JSONObject().put("file", "mouth.f32").put("rows", t.mouth.size / 6).put("columns", 6)
+                        .put("layout", "seconds, then the mouth's width and the lips' opening in the picture, of the distance between the outer eye corners, the width on the resting face (0 until known), and the tracker's own mouthPucker and mouthFunnel"))
                     .put("avatar", JSONObject().put("file", "avatar.f32").put("rows", rows(t.avatar.size, t.avatarWidth + 1)).put("columns", t.avatarWidth + 1)
                         .put("layout", "seconds, then one weight per avatar blendshape (blendshapes.txt)"))
                     .put("brows", JSONObject().put("file", "brows.f32").put("rows", t.brows.size / 9).put("columns", 9)
@@ -599,7 +712,7 @@ class LiveFace(private val context: Context, video: Boolean = true, gpu: Boolean
                     .put("pictures", JSONObject().put("folder", "pictures").put("seconds", JSONArray(t.pictures.map { it.first.toDouble() }))
                         .put("layout", "p_0000.jpg ...: the picture the tracker was given (as shown on the screen, upright), $WIDTH x $HEIGHT"))
                 File(folder, "meta.json").writeText(meta.toString(1))
-                for ((name, values) in listOf("raw.f32" to t.raw, "avatar.f32" to t.avatar, "brows.f32" to t.brows, "points.f32" to t.points)) {
+                for ((name, values) in listOf("raw.f32" to t.raw, "avatar.f32" to t.avatar, "brows.f32" to t.brows, "mouth.f32" to t.mouth, "points.f32" to t.points)) {
                     val bytes = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
                     for (v in values) bytes.putFloat(v)
                     File(folder, name).writeBytes(bytes.array())

@@ -470,6 +470,30 @@ Java_com_emrehan_avatarproto_Native_restingValue(JNIEnv* env, jclass, jfloatArra
     return rest;
 }
 
+// The mouth's width and how far the lips are apart, from MediaPipe's 478 face points (x, y, z in pixels), as
+// fractions of the distance between the outer eye corners (avc_mouth_measure). False when the points cannot be a face.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_mouthMeasure(JNIEnv* env, jclass, jfloatArray points, jfloatArray measure) {
+    if (env->GetArrayLength(points) < 478 * 3 || env->GetArrayLength(measure) < 2) return JNI_FALSE;
+    jfloat* p = env->GetFloatArrayElements(points, nullptr);
+    float out[2] = {0, 0};
+    int failed = avc_mouth_measure(p, out);
+    env->ReleaseFloatArrayElements(points, p, JNI_ABORT);
+    if (failed) return JNI_FALSE;
+    env->SetFloatArrayRegion(measure, 0, 2, out);
+    return JNI_TRUE;
+}
+
+// What the mouth's width says of mouthPucker and mouthFunnel, into `rounding` (avc_lip_rounding).
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_lipRounding(JNIEnv* env, jclass, jfloat width, jfloat opening, jfloat restWidth, jfloat mouthLeft,
+                                               jfloat mouthRight, jfloat trackerPucker, jfloatArray rounding) {
+    if (env->GetArrayLength(rounding) < 2) return;
+    float out[2] = {0, 0};
+    avc_lip_rounding(width, opening, restWidth, mouthLeft, mouthRight, trackerPucker, out);
+    env->SetFloatArrayRegion(rounding, 0, 2, out);
+}
+
 // How good a photo is for making the avatar from (avc_measure_photo): its sharpness, how open the eyes and the
 // mouth are, the score and the face's width in pixels, into `out` (five values). `pixels`: the upright photo,
 // row by row, `channels` bytes a pixel; `landmarks`: MediaPipe's 478 face points, x and y in pixels.

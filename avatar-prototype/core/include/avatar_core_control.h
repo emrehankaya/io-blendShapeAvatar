@@ -121,6 +121,26 @@ int avc_brow_heights(const float* landmarks_xyz, float heights[4]);
 // at the start instead, the rest is whatever the brows happened to be doing then (in one session 0.04 too high for
 // one brow, a third of its whole rise). Returns 0 when count is 0.
 float avc_resting_value(const float* values, int count);
+// The lips' rounding, from a picture of the face. MediaPipe's own values for it fall short: on the 259 pictures of
+// two iPhone recordings, against ARKit's values at the same moments, its mouthFunnel never rose (0.07 at most
+// where ARKit gave up to 0.52) and its mouthPucker stayed at 0.03 to 0.18 for the light rounding of speech that
+// ARKit calls 0.3 to 0.44. (A pucker made on purpose it reports in full, 0.85 to 0.97.) Rounded lips are narrower
+// than resting ones, and the points show that.
+//
+// avc_mouth_measure: from the same 478 points as avc_brow_heights, measure[0] the mouth's width (corner to
+// corner) and measure[1] how far the lips are apart in the middle (inner edges), both in three dimensions and as
+// fractions of the distance between the outer eye corners, so a turned head changes them little. Returns 0, or 1
+// when the points cannot be a face.
+int avc_mouth_measure(const float* landmarks_xyz, float measure[2]);
+// avc_lip_rounding: what the measure says of mouthPucker (rounding[0]) and mouthFunnel (rounding[1]), to be set
+// beside the tracker's own two values (the larger of each is what the face does). rest_width: the mouth's width
+// on the person's resting face. The mouth narrower than that by more than a hundredth counts as rounded: as a
+// pucker while the lips are together, as a funnel as they part (all of it a funnel from a tenth of the eyes'
+// distance apart). Nothing counts while the tracker says the mouth is pulled to one side (mouth_left,
+// mouth_right: gone from 0.4), which narrows it too, and only what the tracker's own pucker leaves room for.
+// Neither goes above 0.5: ARKit gave no more than 0.36 and 0.46 above rest in the pictures the gains were set on
+// (3.5 and 8 per unit of narrowing), so the measure is not trusted further.
+void avc_lip_rounding(float width, float opening, float rest_width, float mouth_left, float mouth_right, float tracker_pucker, float rounding[2]);
 // How far each half of each brow is above where it rests (avc_brow_heights now, less its resting height), in the
 // order of avc_brow_heights, for every set_live from now on; seen 0 = the picture says nothing (no face found,
 // or not yet), and set_live does as described above. With it, set_live gives each side

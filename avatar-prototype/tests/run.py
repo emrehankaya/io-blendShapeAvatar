@@ -269,6 +269,9 @@ def controller(report: Report):
     sealed = re.search(r"live layer's lips shut where .*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer's lips shut where the avatar parts them further than the tracker means: difference from the expected weights",
                    float(sealed.group(1)) if sealed else 1.0, 1e-4)
+    rounded = re.search(r"the lips' rounding from a picture \(.*: largest difference from the truth ([0-9.e+-]+)", done.stdout)
+    report.at_most("the lips' rounding from a picture (the mouth's width on a made-up face, turned and flipped; what it says of pucker and funnel): "
+                   "difference from the truth", float(rounded.group(1)) if rounded else 1.0, 1e-4)
 
 
 def quality_cli(folder: Path, stem: str, photos: list[tuple[np.ndarray, np.ndarray]]) -> dict:
