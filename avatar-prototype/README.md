@@ -2798,6 +2798,133 @@ Değerlendirme: yanak şişirme MediaPipe ile bu haliyle gelmiyor; yüz noktalar
 ekrandaki ağzına bakılmadı. Hepsi tek kişinin kayıtları; kazançlar hafif yuvarlamalı 205 kareden.
 `mouthClose` de MediaPipe'ta ölü (en çok 0,03), dokunulmadı.
 
+## Saç: çekimden saç kabuğu (Mac denemesi, 9 Aralık 2026)
+
+**Neden.** Kullanıcı avatarın kafasını büyük, alnını çok açık buldu ("kafa yapısını koruyamıyoruz").
+Ölçüldü: oturtulan kafa, çekimin kendi kamerasından ön fotoğrafın üstüne bindirildi (bugünkü iPhone
+çekimi, `capture_20261209_163036`) ve dış hattı kişinin cilt + saç dış hattıyla (bölütleyiciden)
+karşılaştırıldı.
+
+| Hiza | Avatarın kafası | Kişi (cilt + saç) |
+|---|---|---|
+| Kaşlar, genişlik | 127 | 127 |
+| Burun altı, genişlik | 119 | 120 |
+| Ağız, genişlik | 109 | 109 |
+| Kaşların üstünde yükseklik | tepe 68 | saç çizgisi 52, saçın tepesi 91 |
+
+(Birim yaklaşık mm; ölçek kaba, %10 kadar yüksek olabilir, oranlar geçerli.) Yani kafatası büyük
+değil: genişlikler tutuyor, tepesi saçın içinde, saç çizgisinin üstünde kalıyor. Büyük görünmesinin
+nedeni saçın hiç olmaması: kişide kaşların üstündeki yüksekliğin dörtte üçü açık cilt, gerisi saç;
+avatarda tamamı çıplak ten. Fotoğraftan gelen doku da yalnızca yüzün ortasını kaplıyor, ve fotoğraf
+yüze 20 cm kadar yakından çekildiği için kafatası fotoğrafta olduğundan küçük görünüyor.
+
+**Yol.** Araştırma raporuna göre fotoğraftan saç teli kurmak telefonda ve ticari kullanımda yok,
+hazır saç kütüphanesi de yok. Çekimin kendisi ise bir yüzey için yeterli veri taşıyor: bölütleyici
+her fotoğrafta saçı işaretliyor, iPhone'un derinlik sensörü saçın yüzeyini ölçüyor (bu çekimde saç
+piksellerinin %99–100'ünde), oturtulan kafatası da altındaki derinin yerini veriyor. Kişinin kendi
+saçı, kafa derisinin üstünde bir **kabuk** olarak kuruluyor (`avatarproto/hair.py`, başvuru kodu):
+
+1. **Ne görüldü** (`observe`): her fotoğrafta kafa, o fotoğrafın kamerasından çizilir. Derinin her
+   noktasına, üstünde saç mı çıplak cilt mi görüldüğü yazılır. Saç görülen yerde kalınlık, derinin
+   kendi derinliği ile sensörün ölçtüğü derinliğin farkıdır (derinin normali boyunca; çıplak ciltte
+   aynı fark ölçümün o fotoğraftaki kaymasıdır ve düşülür). Saçın kafatası dış hattının dışına taştığı
+   yerde, taşma miktarı en yakın deri noktasına kalınlık olarak yazılır; bu derinlik gerektirmez.
+2. **Kabuk** (`shell`): saç olup olmadığı ve kalınlık, fotoğrafların görmediği tepe ve arkaya yüzey
+   boyunca yumuşakça taşınır. Derinin üçgenleri normalleri boyunca kalınlık kadar dışarı itilir.
+   Kabuk, saçın kenarından bir santim kadar öteye uzanır.
+   - *Kısa saç:* ağız hizasının altında saç yok sayılır (ense çizgisi oralarda, hiçbir fotoğraf
+     görmüyor).
+   - *Sarkan saç:* fotoğraflar ağız hizasının altında, boyun ve omuzların üstünde saç görüyorsa (en
+     az 25 deri noktasında) saç uzundur. Sarkan kısmı kabuk taşımaz, ayrı bir **perde** taşır
+     (aşağıda, 4. adım); kabuk kısa saçtaki gibi ağız hizasında biter. (`--carried` ve derinliksiz
+     çalışmada ilk denenen yol kalır: boyun ve omuzlar da saç taşır, kalınlık 10 cm'ye kadar.)
+   - *Kulaklar* (`ear_vertices`: kafanın yanlardaki ince parçaları) saç taşımaz; kulağın dış
+     hattından taşan saç (kulağın arkasındaki) kulağa yazılmaz. Fotoğrafların çıplak gördüğü kulak
+     arkasıyla birlikte çıplak, saç altında gördüğü kulak tümüyle saç altında sayılır.
+   - Yere bakan ve hiçbir fotoğrafın görmediği yerler (çene ve çene kemiğinin altı) çıplaktır.
+3. **Doku** (`bake`): kabuğun her parçası rengini onu saç olarak gören fotoğraflardan alır; yalnız
+   saçın iyice içindeki piksellerden ve rengi o fotoğraftaki saçın renginden uzak olmayanlardan
+   (saçın üstüne düştüğü giysi dokuya girmesin diye). Saçın tam nerede bittiğine de fotoğraflar
+   karar verir (dokunun saydamlık kanalında), böylece saç çizgisi ağın üçgenlerini değil
+   fotoğraftaki çizgiyi izler. Görülmeyen yerler yanındaki renkle ve görülen saçın dokusundan alınan
+   pürüzle dolar. Kabuğun doku haritası kafanınkidir: sol yarıda yüzün haritası (başın önü, boyun
+   ve omuzlar da onda; 2048'de milimetrede yaklaşık 7 doku pikseli), sağ yarıda başın arkasınınki.
+4. **Perde** (`curtain`, yalnız sarkan saçta ve derinlik varken): saç kulakların ortasından aşağıda
+   kafadan ayrılır; orada artık deriye değil, boynun çevresinde kendi yüzeyine oturur. Kafanın dik
+   ekseni çevresinde 96 yön ve 5 mm'lik yükseklik adımlarıyla bir ızgara kurulur; her gözde saçın dış
+   yüzünün eksene uzaklığı, derinlik sensörünün saç olarak ölçtüğü noktaların ortalamasıdır (üç
+   fotoğraftan, kafanın kendi eksenlerinde). Ölçülmeyen yerde: arkada (hiçbir fotoğraf bakmıyor) saç
+   vardır, yanlarda görüldüğü en alt hizaya kadar, ve uzaklığı iki yandan taşınır; önde yoktur
+   (olsaydı fotoğraflar görürdü). Perde gövdenin dış yüzünün en az 8 mm dışında durur, çenenin
+   üstünde yüzün önüne (düz karşının 65° içine) girmez. Dokusu kabuğunki gibi fotoğraflardan alınır
+   (`bake_curtain`); haritası çevre × yükseklik, dikişi önde.
+
+```bash
+.venv/bin/python tools/hair_shell.py <çekim klasörü> [--no-depth]     # out/hair/<ad>/sheet.jpg, hair_texture.png, notes.json
+```
+
+Çekim klasörü telefonun `device_fit.pack` dosyasını taşımalı (oturtulan kafa, kameralar, derinlik).
+`--no-depth` derinliği kullanmaz: Android'deki gibi, kalınlık yalnız dış hattan gelir.
+
+**Kullanıcının çekiminde ölçülenler.**
+
+| | Derinlikle | Derinliksiz |
+|---|---|---|
+| Saç taşıyan deri noktası (kafanın 14.062 noktasından) | 1.147 | 1.147 |
+| Kalınlığı bir fotoğraftan ölçülen nokta | 673 | 332 |
+| Tipik kalınlık / en çok | 7,1 mm / 26,5 mm | 17,0 mm / 27,2 mm |
+| Saç dokusunun fotoğraftan gelen payı | %44 | %42 |
+
+Derinlikten gelen kalınlık üç fotoğrafta ortanca 4,1–5,8 mm; dış hattan taşma (90. yüzdelik) 18–23
+mm. Fotoğrafların açısından çizilince iki sonuç birbirine çok yakın görünüyor.
+
+**Gözle (değerlendirme Claude'un; sayfalar `out/hair/` altında, depoda değil).** Kullanıcının
+çekiminde, fotoğrafların çekildiği açılardan avatar saçla belirgin biçimde daha çok kişiye benziyor:
+saç çizgisi yerinde, yanlardaki kısa kesimin dokusu geliyor, kafa artık büyük ve alın açık
+görünmüyor. Kusurlar: alnın ortasında saç çizgisi aşağı doğru küçük bir sivrilik yapıyor
+(fotoğrafta yok); arka ve tepe düz, koyu bir başlık (hiçbir fotoğraf görmüyor); ense çizgisi düz
+bir kesik.
+
+Sekiz kişide (`out/people8/sessions/K1…K8`; saç taşıyan nokta 1.079–8.015, tipik kalınlık 6,6–16,8
+mm, dokunun fotoğraftan gelen payı %30–47):
+
+| Saç | Kişiler | Sonuç |
+|---|---|---|
+| Kısa | K1, K2, K4, K5, K8 (ve kullanıcı) | Kişinin saç kesimi gibi okunuyor; saç çizgisi düzgün, kulaklar temiz |
+| Kabarık | K3 | Biçim tutuyor ama topak ve tepede abartılı |
+| Uzun, omuza inen | K6, K7 | Perdeyle: önden ve yanlardan saç yüzün iki yanından omuzlara dökülüyor ve uzun saç gibi okunuyor; arkası düz renkli, kulak hizasında basamak var |
+
+Perdenin ölçüleri: K6'da 1.041 göz ölçüldü, 1.839 gözde saç var, ağız hizasının 35 mm üstünden 153
+mm altına; saçın dış yüzü eksenden ortanca 117 mm. K7'de 1.062 / 1.859 göz, 160 mm altına, 110 mm.
+Perde dokusunun fotoğraftan gelen payı %21 ve %18 (arkası görülmüyor).
+
+**Kullanıcının gördüğü kusurlar ve düzeltmeleri.**
+
+- *Kulağın üstünde leke (K1).* Fotoğrafta kulağın arkasındaki saç, kulağın dış hattından taşıyor
+  görünüyordu; bu, kulağa "saç şu kadar kabarık" diye yazılıyor ve kulağın üstüne koyu bir parça
+  biniyordu. Kulaklar artık işaretleniyor ve saç taşımıyor.
+- *Uzun saç kısa çıkıyordu (K6, K7).* Kabuk yalnızca kafa derisine oturuyordu ve ağız hizasının
+  altını yok sayıyordu; sarkan saç kulak hizasında bir başlığa dönüşüyordu. İlk düzeltme sarkan saçı
+  boyun ve omuzlara taşıttı: önden uzun saç gibi okundu, yandan ve arkadan boyundan dışarı itilmiş
+  topaklar oldu (ve kabuğun tepeden açılmış doku haritası boyna inince kendi üstüne katlandığı için
+  harita kafanınkine çevrildi). Kullanıcı bunu yeterli bulmadı; sarkan saç artık perdeyle kuruluyor.
+- Yol üstünde giderilenler: perdenin gövdenin içinden geçmesi (arkada kareler hâlinde ten
+  görünüyordu), yüzün önünde duran perde parçaları (perde kulak üstünden değil ortasından başlıyor,
+  yüzün önüne girmiyor), yanaktaki saç yaması (kaşların altında, yüzün önünde saç taşınmıyor),
+  çenenin altındaki saç şeridi, saç dokusuna giren giysi rengi.
+
+**Kalan kusurlar.** Uzun saçta: perdenin başladığı kulak hizasında, başlıkla perde arasında bir
+basamak (arkadan belirgin); perdenin alt kenarı tırtıklı; K6'da yanakta küçük bir benek ve saçın
+alt uçlarında giysinin kırmızısından iz; arka tek renk. Perde tek kat bir yüzeydir: saçın kalınlığı
+ve telleri yok. Herkeste: arka ve tepe düz renkli (hiçbir fotoğraf görmüyor), kısa saçta ense
+çizgisi düz bir kesik. Derinliksiz telefonda (Android) perde kurulamaz; orada sarkan saç için ilk
+yol (boyun ve omuzların taşıması) kalır.
+
+**Henüz yapılmayan.** Yalnız Mac'te ve basit çiziciyle (düz ışık) görüldü; telefonun çizicisinde
+(Filament) saç malzemesi yok, ortak çekirdeğe taşınmadı. Kabuk kafayla birlikte katı durur; ifadelerle
+(kaş kaldırma) nasıl davrandığına bakılmadı. Ölçümün doğruluğu bilinen bir saçla sınanmadı
+(sentetik bir sınama yazılmadı). Değerlendirme küçük resimlere bakılarak yapıldı, dokuz kişi.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve
