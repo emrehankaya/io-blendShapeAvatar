@@ -240,6 +240,10 @@ final class AvatarMetalView: UIView {
         renderer = fresh
         started = CACurrentMediaTime()
         link = CADisplayLink(target: self, selector: #selector(step))
+        // 60 frames a second at most, on every iPhone: the Android app asks its display for the same
+        // (AvatarView.DEFAULT_FRAME_RATE), so that the two draw alike. (An iPhone 13's display gives 60 anyway; one
+        // with a 120 Hz display would, without this, be held to 60 only by the system's default for apps.)
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link?.add(to: .main, forMode: .common)
     }
 

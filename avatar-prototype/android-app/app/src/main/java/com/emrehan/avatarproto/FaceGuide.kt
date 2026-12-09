@@ -172,9 +172,20 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
          * long, so the capture went back to three (README, "Üç görünüme dönüş").
          */
         const val FRONT = 0
-        const val SIDE = 1              // the head turned to one side: seen from 25 to 38 degrees
+        const val SIDE = 1              // the head turned to one side: seen from about 35 degrees (TARGET_TURN)
         const val OTHER_SIDE = 2
         const val VIEWS = 3
+
+        /**
+         * The turn a side view aims at, in degrees from where the head was at the front shot; the capture screen
+         * shows it as a gate on its ring and the head as a dot (the iPhone app's FaceGuide.targetTurn, where the
+         * reasons are). GATE_TURN: this far to either side of it counts as on it (27 to 43 degrees). USABLE_*: what
+         * a side photo may be taken from at all, for a person who has settled somewhere else.
+         */
+        const val TARGET_TURN = 35.0
+        const val GATE_TURN = 8.0
+        const val USABLE_LEAST = 22.0
+        const val USABLE_MOST = 52.0
 
         /**
          * The advice for a view, by the iPhone app's rules (FaceGuide.swift). firstSide is the sign of the turn the
@@ -185,24 +196,29 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
          * one to three degrees); turns are counted from there.
          * holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
          * measurement that wavers about a limit does not stop the count.
+         * settled: the person has stood still at this pose for a while (CaptureScreen.SETTLE_SECONDS). A side view
+         * then counts anywhere from USABLE_LEAST to USABLE_MOST: whoever stops short of the gate or past it is not
+         * sent back and forth, the photo is taken where they are.
          *
-         * A side view asks for 25 to 38 degrees of turn: the limits the nearer side views had while a capture took
-         * five, and by which the three photos that were set against the five were taken. Before that the side view
-         * asked for 24 to 50 in the turn read from the eye corners' depth, which reads 0.87 to 1.23 times what the
-         * landmarks' pose reads (43 saved side photos).
+         * A side view asks for the gate: TARGET_TURN, GATE_TURN to either side. Until 9 December the rule was a
+         * band (25 to 38 degrees while a capture took five views, then 25 to 45) and nothing on the screen said
+         * where in it the head was; before the five views the side view asked for 24 to 50 in the turn read from
+         * the eye corners' depth, which reads 0.87 to 1.23 times what the landmarks' pose reads (43 saved side photos).
          *
          * The face's place is the mean of its landmarks, which moves towards the side the face points to: on saved
-         * photos up to 0.22 off the middle in the side views.
+         * photos up to 0.22 off the middle in side views of up to 38 degrees, 0.29 and 0.31 in two of 45 and 49. So
+         * a head turned beyond 38 degrees is given more room: from 0.30 off the middle at 38 degrees to 0.40 at 52.
          */
         fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, frontYaw: Double = 0.0,
-                   holding: Boolean = false): GuideAdvice {
+                   holding: Boolean = false, settled: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable
             val r = reading ?: return GuideAdvice.NoFace
             val give = if (holding) 1.0 else 0.0
             if (r.height < 0.26 - 0.02 * give) return GuideAdvice.Adjust("Biraz yaklaşın")
             if (r.height > 0.56 + 0.03 * give) return GuideAdvice.Adjust("Biraz uzaklaşın")
             val edge = 0.04 * give
-            val across = (if (step != FRONT) 0.20 else 0.25) - edge
+            val beyond = if (step != FRONT) ((abs(r.yaw - frontYaw) - 38) / 14).coerceIn(0.0, 1.0) else 0.0
+            val across = (if (step != FRONT) 0.20 - 0.10 * beyond else 0.25) - edge
             if (r.centerX !in across..(1 - across) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
             if (r.pitch > 18 + 5 * give) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
             if (r.pitch < -15 - 5 * give) return GuideAdvice.Adjust("Telefonu biraz indirin")
@@ -217,8 +233,11 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
                 turned = -yaw * firstSide
                 if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
             }
-            if (turned < 25 - 3 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
-            if (turned > 38 + 4 * give) return GuideAdvice.Adjust("Biraz geri dönün")
+            // On the gate, or settled anywhere a photo can be used from.
+            val low = if (settled) USABLE_LEAST else TARGET_TURN - GATE_TURN - 3 * give
+            val high = if (settled) USABLE_MOST else TARGET_TURN + GATE_TURN + 3 * give
+            if (turned < low) return GuideAdvice.Adjust("Biraz daha çevirin")
+            if (turned > high) return GuideAdvice.Adjust("Biraz geri dönün")
             return GuideAdvice.Good
         }
     }

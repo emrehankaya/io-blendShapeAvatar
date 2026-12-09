@@ -2552,7 +2552,7 @@ bitiyor. Karşılaştırmaların hepsi tek kişinin çekimleriyle yapıldı.
 | Parça | Dosya | Ne oldu |
 |---|---|---|
 | Adımlar | `FaceGuide.swift` (`CaptureStep`), `FaceGuide.kt` (`FRONT`, `SIDE`, `OTHER_SIDE`, `VIEWS = 3`) | Uzak görünümler ve onlara özgü kurallar (45–62°, yakın çekimden en az 8° öte, daha geniş kadraj ve eğim payı) çıkarıldı |
-| Yan görünümün kuralı | aynı dosyalar (`advice`) | Değişmedi: 25–38° (tutarken 22–42°), dönüş ön çekimde okunan değerden sayılır, ikinci yan ilkinin tersi olmak zorunda. Karşılaştırmadaki üç fotoğraf bu kuralla çekilmişti |
+| Yan görünümün kuralı | aynı dosyalar (`advice`) | Üçe dönüşte değişmedi: 25–38° (tutarken 22–42°), dönüş ön çekimde okunan değerden sayılır, ikinci yan ilkinin tersi olmak zorunda. Karşılaştırmadaki üç fotoğraf bu kuralla çekilmişti. Aynı gün, iPhone'daki gerçek çekimden sonra üst sınır 45° oldu (aşağıda) |
 | Halka | `ScanRing` (`CaptureScreen.swift`), `ScanOverlay` (`CaptureScreen.kt`) | Her parçanın yine tek düzeyi var (kısa çizgi 12, dolu çizgi 24); iPhone'da halka inceldiği için kamera dairesi 20 pt'ye kadar daha geniş |
 | Yönerge ve yazılar | `CaptureScreen.*`, `HomeScreen.*` | "Aynı yöne, kulağınız görünene dek çevirin" adımı yok; ana ekran "Üç görünüm alınır: önden ve iki yandan"; iPhone'da çekim sonu küçük resimleri yine 54 × 72 |
 | Yönlendirme sınaması | `MainActivity.kt` (`--es guidetest`) | Adım yönergesini artık üç fotoğraflı klasörde yazar |
@@ -2570,9 +2570,114 @@ ikinci yanı 23,2° okunuyor (sınır 25°; o gün dönüş göz köşelerinin d
 sınır 24'tü), 4 Aralık çekiminin bir yan karesinde yüzün dikeydeki yeri sınırın (0,75) hemen üstünde okunuyor. Yan görünüm
 kuralları bu değişiklikle oynamadığı için bunlar yeni bir durum değil.
 
-**Henüz yapılmayan.** Üç görünümlü çekim bu haliyle iki telefonda da kamerayla denenmedi; iPhone
-derlemesi telefona kurulmadı. Yan görünümün üst sınırı (38°) uzak görünümden ayrı dursun diye
-konmuştu; uzak görünüm kalktığına göre gevşetilebilir, dokunulmadı.
+**iPhone 13'te gerçek çekim (9 Aralık, bir çekim; kamera onayla açıldı).** Derleme telefona
+kuruldu (`tests/run.py --iphone` 22/22) ve kullanıcı üç görünümlü çekimi baştan sona yaptı
+(`-open capture`, okumalar konsoldan izlendi; `capture_20261209_155334`):
+
+| | |
+|---|---|
+| Üç görünüm | üçü de kendiliğinden çekildi: ön (dönüş 3°), bir yan (29–30°), öbür yan (−25…−26°) |
+| İlk çekimden sonuncuya | yaklaşık 15 sn (konsolun saniyede bir yazdığı satırlardan sayıldı): ikinci görünüm öncekinden 4 sn, üçüncü 10 sn sonra |
+| Her duruşta üç pozlama | 2,0–2,1 sn; en iyi karenin seçimi 0,35–0,40 sn |
+| Kare puanları | ön 6,75 / 6,91 / 7,17; yan 7,54 / 7,39 / 7,77; öbür yan **1,55** / 7,47 / 8,37 (ilk kare bulanık, en iyisi kaldı) |
+| Avatar üretimi | 4,7 sn |
+
+Görülen dar yer: öbür yanda kişi önce −43…−44°'ye döndü ve orada dört saniye kadar kaldı; çekim
+ancak −25°'ye geri dönünce yapıldı. Kurallara göre o duruş iki nedenle kabul edilmiyor: dönüş ön
+çekime göre 46–47° (sınır 38°, tutarken 42°) ve yüzün yeri genişliğin 0,16–0,21'inde (yan görünümde
+sınır 0,22, tutarken 0,18). Telefonun o sırada hangi yönergeyi gösterdiği kaydedilmedi. Üst sınır
+uzak görünümden ayrı dursun diye konmuştu; bu çekim, uzak görünüm kalktıktan sonra gereksiz yere
+dar kaldığını gösteriyor.
+
+**Üst sınır 45° oldu (9 Aralık, kullanıcının kararı; iki uygulama).** Yan görünüm artık 25–45°
+ister (tutarken 22–49°). 38°'den çok dönmüş başa yüzün yeri için de pay verildi, beş görünümlü
+çekimin uzak görünümünde olduğu gibi: iPhone'da kenar payı 38°'de genişliğin 0,22'sinden 45°'te
+0,16'sına iner; Android'de ortadan uzaklık sınırı 0,30'dan 0,38'e çıkar. 38°'ye kadar olan
+dönüşlerde hiçbir şey değişmedi. İki uygulama derleniyor; iPhone 13'e kuruldu.
+
+Bu sınır yukarıdaki çekimi ancak kıl payı kurtarır: o duruşta dönüş ön çekime göre 45–47° okundu
+(konsoldaki dört okuma: 46, 46, 47, 45), yani okumaların çoğu yeni sınırın da 1–2° dışında. Sayaç
+bir kez başlarsa pay 49°'ye çıkar, ama başlaması için okumanın önce 45°'in altına inmesi gerekir.
+O duruşu rahatça kabul etmek için sınırın 50° olması gerekirdi.
+
+**Aralık yerine hedef açı ve yeni çekim ekranı (9 Aralık, kullanıcının isteği; önce iPhone, aynı
+gün Android).** Sınırı bir kez daha oynatmak yerine kural değişti: yan görünümün bir hedefi var (35°,
+`FaceGuide.targetTurn`) ve ekran bu hedefi gösteriyor; kişinin açı kestirmesi gerekmiyor.
+
+| Parça | Dosya | Ne yapıyor |
+|---|---|---|
+| Kapılar | `ScanRing` (`CaptureScreen.swift`) | Halkada her görünümün bir kapısı var: üstte ön, solda ve sağda yanlar. Sırası gelen kapının çizgileri parlak ve uzun; çekilen kapı yeşil kalır, dışında onay imi durur |
+| Nokta | aynı | Başın baktığı yönü gösteren beyaz nokta halkada dolaşır: düz bakarken üstte, baş döndükçe o yana kayar; baş 35° dönükken yan kapının tam ortasındadır. Hedefi geçen kişi noktanın kapıyı geçtiğini görür |
+| Oklar | `TurnHint` | Yana dönülecekken kamera görüntüsünün kenarında o yönü gösteren oklar; baş 18° dönünce kaybolur |
+| Kural | `FaceGuide.advice` | Nokta kapıdayken (35° ± 8°, tutarken ± 11°) poz uygun; kapı ortasından dışa yeşille dolar ve fotoğraf çekilir. Yan görünümde bekleme 0,7 sn'den 0,5 sn'ye indi |
+| Takılmama | `CaptureScreen.follow`, `settleSeconds` | Kişi kapının dışında bir yerde 1,2 sn kıpırdamadan durursa ve oradan çekilen fotoğraf kullanılabiliyorsa (22–52°) geri ya da ileri gönderilmez, fotoğraf olduğu yerde çekilir. Bugünkü çekimdeki 46°'de dört saniyelik bekleme bu kuralla çekimle biterdi |
+| Yazılar | `CaptureScreen.swift` | Alt satır: "Beyaz noktayı parlak çizgilere getirip durun; fotoğraf kendiliğinden çekilir". Yönerge başlığı yineleyecekse yerine noktanın ne işe yaradığı yazılır |
+
+Ekranın dört hâli (ön, yana dönüş başlarken, kapıda tutarken, hedefi geçmişken) simülatörde
+çizilip bakıldı (kamera yok; yer tutucu bir yüzle). Uygulama derleniyor ve iPhone 13'e kuruldu.
+
+**Yeni ekranla iPhone 13'te gerçek çekim (9 Aralık, art arda iki çekim, aynı kişi; kamera onayla
+açıldı).** Okumalar konsoldan izlendi (saniyede bir satır, yani süreler ve açılar yaklaşık):
+
+| | Sabahki çekim (25–38° aralığı) | Yeni ekran, 1. çekim | Yeni ekran, 2. çekim |
+|---|---|---|---|
+| Ön çekimden ilk yana | 4 sn | 5 sn | 5 sn |
+| İlk yandan öbür yana | 10 sn (46°'ye gidip geri döndü) | 4 sn | 4 sn |
+| Yan görünümlerde okunan dönüş (ön çekime göre) | 26–27° ve 28–29° | 35–37° ve 27–29° | 28–33° ve 30–31° |
+| Avatar üretimi | 4,7 sn | – (baştan çekildi) | 4,9 sn |
+
+Hedefi geçip geri dönme olmadı; "takılmama" kuralına gerek kalmadı, nokta iki çekimde de kapıya
+girdi. Kullanıcının ekran hakkındaki görüşü alınmadı.
+
+Kullanıcı aynı ekranla üçüncü bir çekim daha yaptı (`capture_20261209_163036`; aralıklar 5 ve 5 sn,
+avatar 5,0 sn). **Kaydedilen fotoğrafların açısı** Mac'te, kılavuzun okumasıyla (MediaPipe'ın yüz
+pozu) ölçüldü; ikinci çekimin fotoğrafları telefonda kalmamıştı:
+
+| Çekim | Kural | Yan fotoğrafların ön fotoğrafa göre dönüşü |
+|---|---|---|
+| Sabah (`…155334`) | 25–38° aralığı | 26,3° ve 28,0° |
+| Üçüncü çekim (`…163036`) | 35° hedef, kapı 27–43° | 38,3° ve 33,1° |
+
+Hedefli ekranla iki yan fotoğraf hedefe 3,3° ve 1,9° uzakta; aralık kuralında kişi alt sınırın hemen
+üstünde durmuştu. Bir kişi, hedefli ekranla ölçülen tek çekim.
+
+**Bu denemede görülen kusur ve düzeltmesi.** İlk çekimde iki yanda da okuma pozlamalar sürerken
+değişti (ham okuma 34° → 24° ve 32° → 20°): kişi fotoğraflar çekilirken başını geri çevirmeye başlamış.
+Nedeni ekrandı: kapı, bekleme bitince tam yeşile doluyor, sonra üç pozlamanın sürdüğü 2 saniye
+boyunca yeniden boşalıyordu; "bitti" ya da "olmadı" diye okunuyordu. Artık kapının dolması bekleme
+ile pozlamaları birlikte kapsıyor: bekleme ilk çeyreği doldurur, kalanı fotoğraflar geldikçe dolar
+ve kapı ancak son fotoğraf gelince tam dolup onay imini alır. Pozlamalar sürerken başlık
+"Kıpırdamayın", alt satır "Fotoğraf çekiliyor · 1 / 3" olur. Derleniyor, iPhone 13'e kuruldu;
+kamerayla henüz denenmedi.
+
+**Android'e taşındı (9 Aralık).** Aynı kural ve aynı ekran: `FaceGuide.kt` (`TARGET_TURN` 35°,
+`GATE_TURN` 8°, 22–52° kullanılabilir aralık, `settled`), `ScanOverlay` (kapılar, nokta, onay imleri,
+oklar) ve `CaptureScreen.kt` (1,2 sn'lik "durdu" kuralı, yan görünümde 0,5 sn bekleme, beklemeyi ve
+pozlamaları birlikte kapsayan dolma, "Kıpırdamayın" başlığı). Farklar: dönüşün işareti (Android'de
+artı, ekranın sağı) ve bir pozlamanın süresi (dolma adımı 0,4 sn). Halkaya onay imi için yer açıldı
+(dairenin kenar payı 52 dp'den 72 dp'ye, tarayıcı alanı en az daire + 132 dp).
+
+Galaxy A56 bağlı olmadığı için telefonda denenmedi. Emülatörde (`medium_phone`, `--ei capture 1`;
+sanal sahnede yüz yok) çalıştırılıp ekran görüntülerine bakıldı: ilk açılışta üst kapı parlak, yan
+kapılar soluk; "Elle çek" ile iki fotoğraf alınınca üst ve sol kapı yeşil ve onay imli, sağ kapı
+parlak; pozlamalar sürerken başlık "Kıpırdamayın"; çökme yok. İlk görüntüde üstteki onay imi
+kesiliyordu ve alt yazı sola yaslıydı; ikisi düzeltildi. **Görülmeyenler:** nokta ve oklar (yüz
+gerekir), kapının bekleme ve pozlamalarla dolması, "durdu" kuralı.
+
+**İki uygulamada kare hızı tavanı aynı: 60.** Android'de her avatar görünümü ekrandan 60 kare/sn
+istiyor (`AvatarView.DEFAULT_FRAME_RATE`, 8 Aralık'tan beri). iPhone'da çizimi süren `CADisplayLink`
+artık açıkça en çok 60 kare/sn istiyor (`AvatarScene.swift`); iPhone 13'ün ekranı zaten 60 Hz, bu
+satır 120 Hz ekranlı bir iPhone'da da aynı tavanı tutar. Ölçülmüş değerler: konuşan avatar iPhone
+13'te 59,6, A56'da 60,0 kare/sn. Tavanın altında kalan tek yer A56'da kamera açıkken canlı ayna:
+7 Aralık'ta 38,8 kare/sn ölçülmüştü (kamera açıkken ekran kartı aynı işi 3,4 kat yavaş bitiriyor;
+uygulamadan değiştirilemedi) ve 60 sınırından sonra yeniden ölçülmedi.
+
+**Henüz yapılmayan.** Düzeltilmiş dolma kamerayla denenmedi (üç çekim de düzeltmeden önceki
+sürümle yapıldı). Pozlamalar sırasında baş dönerse çekim bunu fark etmiyor: kalite ölçüsü keskinliğe bakar, açıya
+değil. 1,2 sn'lik "durdu" kuralı gerçek yüzle hiç devreye girmedi. Android'in yeni çekim ekranı
+hiçbir telefonda denenmedi ve A56'ya kurulmadı. Üç görünümlü çekim
+Galaxy A56'da kamerayla hiç denenmedi. iPhone'daki deneme tek kişinin tek çekimi; avatarın
+ekrandaki görünüşü hakkında kullanıcıdan görüş alınmadı.
 
 ### Android aynasında dudak yuvarlama: yüz noktalarından ölçüm (9 Aralık 2026)
 
@@ -2660,10 +2765,38 @@ Aynanın tamamı da kamerasız çalıştırıldı (`--ei mirror 1 --es mirrorpic
 (`speech_cli` içinde yeni denetim: uydurma bir yüzde, döndürülüp ters çevrilince de, genişlik ve
 açıklık; kuralın on durumu). iPhone uygulaması derleniyor.
 
-**Henüz yapılmayan.** Canlı yüzle, kamerayla denenmedi; avatarın ekrandaki ağzına bakılmadı. Yanak
-şişirme duruyor: iPhone aynasında yanakların bilerek şişirildiği bir kayıt gerekiyor (ARKit doğru
-değeri verir, aynı karelerde yüz noktalarında iz aranır). Hepsi tek kişinin kayıtları; kazançlar
-hafif yuvarlamalı 205 kareden. `mouthClose` de MediaPipe'ta ölü (en çok 0,03), dokunulmadı.
+**Yanak şişirme: yüz noktalarında iz yok (9 Aralık, iPhone 13'te yeni kayıt).** Kullanıcı iPhone
+aynasında yanaklarını bilerek şişirdiği 37 saniyelik bir kayıt yaptı (kamera onayla açıldı; 1.111
+ARKit ölçümü, 93 kare; ARKit'in `cheekPuff` değeri 1,00'a kadar çıkıyor). MediaPipe aynı 93 karede
+Mac'te çalıştırıldı; baş telefona dönükken (|dönüş| < 12°) şişik 24 kare (ARKit > 0,5) ile sakin 37
+kare (ARKit < 0,05) karşılaştırıldı:
+
+| Ölçü | Şişikken, sakine göre | Sakin karelerin oynaması | Şişik ile sakini ayırma (çiftlerin yüzdesi; %50 = yazı tura) |
+|---|---|---|---|
+| MediaPipe'ın `cheekPuff` değeri | 0,000 (hep) | – | – |
+| Yüz noktaları: alt yüz genişliği (beş nokta çifti) | +%0,1 … +%0,5 | %2,6–2,9 | %50–60 |
+| Cilt maskesi: yüzün burun ile ağız arasındaki genişliği, burun hizasındaki genişliğe oranla | +%2,3 | %1,8 | %85 |
+| MediaPipe'ın `mouthPucker` değeri | 0,76 (sakinken 0,17) | – | %93 |
+
+- **Yüz noktaları şişen yanağı izlemiyor.** Fark oynamanın içinde. Her şişik kare 3 saniye içindeki
+  sakin karelerle karşılaştırılınca da öyle: ortanca +%1,9 (22 karenin 16'sında daha geniş); sakin
+  karelerin kendi aralarındaki fark zaten −%0,8 … +%1,9. Buradan bir ölçü çıkmıyor.
+- **Cilt maskesinde zayıf bir iz var.** Çekimin zaten kullandığı bölütleyicinin (`selfie_multiclass`)
+  yüz cildi maskesinde yanak hizası şişikken yakındaki sakin karelere göre ortanca %4,0 daha geniş
+  (22 karenin 19'unda). Değere çevrilince zayıf kalıyor: ARKit 0,75 derken 0,24; 24 şişik karenin
+  7'si 0,2'nin altında, sakin karelerde 0,30'a kadar çıkıyor; baş 12°'den çok dönükken hiç ayırmıyor
+  (0,913'e karşı 0,909). Gülümsemeye karşı sınanmadı (gülümseme de yanağı genişletir; bu kayıtta
+  yok) ve bölütleyicinin aynada her karede çalışmasının maliyeti ölçülmedi. **Uygulamaya konmadı.**
+- **Şişirme Android'de büzme olarak okunuyor.** MediaPipe şişik yanakta `mouthPucker`'ı 0,76 veriyor
+  (şişirirken dudaklar da büzülür), yani Android aynasında yanağını şişiren kişinin avatarı
+  dudaklarını büzer. Büzme ile şişirmeyi ayıracak bir şey bulunmadı.
+
+Değerlendirme: yanak şişirme MediaPipe ile bu haliyle gelmiyor; yüz noktalarından gelmeyeceği
+ölçüldü, maskeden gelen iz ürüne konacak kadar güçlü değil.
+
+**Henüz yapılmayan.** Dudak yuvarlama canlı yüzle, kamerayla Android'de denenmedi; avatarın
+ekrandaki ağzına bakılmadı. Hepsi tek kişinin kayıtları; kazançlar hafif yuvarlamalı 205 kareden.
+`mouthClose` de MediaPipe'ta ölü (en çok 0,03), dokunulmadı.
 
 ## Sahne ve ışık (Filament)
 

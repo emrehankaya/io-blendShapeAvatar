@@ -15,7 +15,7 @@ struct FaceReading: Equatable {
 }
 
 /// The three views of a capture, in the order they are taken: the face from the front, turned to one side (seen
-/// from 25 to 38 degrees) and turned to the other side. From 7 to 9 December a capture had five: a further view
+/// from about 35 degrees, FaceGuide.targetTurn) and turned to the other side. From 7 to 9 December a capture had five: a further view
 /// on each side as well (from 45 degrees or more, the ear showing), which carried the jaw's and the cheek's texture
 /// back to the ear. Side by side the avatars of three and of five photos looked nearly the same, and five took
 /// about twice as long to take and to make an avatar from, so the capture went back to three (README, "Üç
@@ -185,19 +185,39 @@ final class FaceGuide: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     /// one to three degrees); turns are counted from there.
     /// holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
     /// reading that wavers about a limit does not stop the count.
+    /// settled: the person has stood still at this pose for a while (CaptureScreen.settleSeconds). A side view
+    /// then counts anywhere in usableTurn: whoever stops short of the gate or past it is not sent back and forth,
+    /// the photo is taken where they are.
     ///
     /// The side views allow for what turning the head does to the detector's box, as seen in 30 saved side photos:
-    /// it moves towards the side the face points to (centre at 0.32 to 0.66 of the width), gets smaller (down to
-    /// 0.27 of the height) and is read as tilted (up to 20 degrees for a head held upright).
+    /// it moves towards the side the face points to (centre at 0.32 to 0.66 of the width, 0.21 to 0.71 with the
+    /// head turned further; 0.16 to 0.21 in a capture taken at 46 degrees), gets smaller (down to 0.27 of the
+    /// height) and is read as tilted (up to 20 degrees for a head held upright).
+    /// The turn a side view aims at, in degrees from where the head was at the front shot. The capture screen
+    /// shows it as a gate on its ring and the head as a dot, so that everyone's side photos are taken from about
+    /// the same angle without anyone having to guess how far to turn. (Until 9 December the rule was a band, 25
+    /// to 38 degrees and then 25 to 45, and nothing on the screen said where in it the head was: in the first
+    /// real capture of three views the person turned to 46 degrees, waited four seconds and had to come back.)
+    static let targetTurn = 35.0
+    /// The gate: this far to either side of the target counts as on it (27 to 43 degrees).
+    static let gateTurn = 8.0
+    /// What a side photo may be taken from at all, for a person who has settled somewhere else: the eight
+    /// people's side photos were seen from 21 to 40 degrees, the further views of the captures of five from 45
+    /// to 49, and avatars were made from all of them.
+    static let usableTurn = 22.0...52.0
+
     static func advice(step: CaptureStep, reading: FaceReading?, available: Bool, firstSide: Double? = nil,
-                       frontYaw: Double = 0, holding: Bool = false) -> GuideAdvice {
+                       frontYaw: Double = 0, holding: Bool = false, settled: Bool = false) -> GuideAdvice {
         guard available else { return .unavailable }
         guard let r = reading else { return .noFace }
         let side = step.isSide
         let give = holding ? 1.0 : 0.0
         if r.height < (side ? 0.20 : 0.24) - 0.02 * give { return .adjust("Biraz yaklaşın") }
         if r.height > 0.50 + 0.03 * give { return .adjust("Biraz uzaklaşın") }
-        let across = (side ? 0.22 : 0.30) - 0.04 * give
+        // A head turned beyond 38 degrees is given more room to the side, as the further views of a capture of
+        // five had: from 0.22 of the width at 38 degrees to 0.12 at 52.
+        let beyond = side ? min(max((abs(r.yaw - frontYaw) - 38) / 14, 0), 1) : 0
+        let across = (side ? 0.22 - 0.10 * beyond : 0.30) - 0.04 * give
         if !(across...(1 - across)).contains(r.centerX) || !((0.28 - 0.04 * give)...(0.62 + 0.04 * give)).contains(r.centerY) {
             return .adjust("Yüzünüzü ortalayın")
         }
@@ -213,11 +233,11 @@ final class FaceGuide: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
             turned = -yaw * firstSide
             if turned < -8 { return .adjust("Öbür yana çevirin") }
         }
-        // A side view from 25 to 38 degrees (the eight captures' side photos were seen from 27 to 36). These are
-        // the limits the nearer side views had while a capture took five: the three photos that were set against
-        // the five, and found nearly as good, were taken by them.
-        if turned < 25 - 3 * give { return .adjust("Biraz daha çevirin") }
-        if turned > 38 + 4 * give { return .adjust("Biraz geri dönün") }
+        // On the gate, or settled anywhere a photo can be used from.
+        let low = settled ? usableTurn.lowerBound : targetTurn - gateTurn - 3 * give
+        let high = settled ? usableTurn.upperBound : targetTurn + gateTurn + 3 * give
+        if turned < low { return .adjust("Biraz daha çevirin") }
+        if turned > high { return .adjust("Biraz geri dönün") }
         return .good
     }
 }
