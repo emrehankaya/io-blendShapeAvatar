@@ -25,6 +25,19 @@
 #include "avatar_core_speech.h"
 #include "pack.h"
 
+// The avatar's shape names, one a line, read as the library reads them (speech.cpp, lines_of): a line's
+// ending carriage return and spaces are not part of the name, and a line left empty is no name. Read any
+// other way, a file with Windows line ends would give more names here than the take has columns.
+static std::vector<std::string> names_of(const char* path) {
+    std::vector<std::string> names;
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (!line.empty()) names.push_back(line);
+    }
+    return names;
+}
+
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "usage: speech_cli <speech_model.pack> <in.wav> <blendshapes.txt> <out.pack> [closures.json|-] [rig.txt|-] [speech_model.txt]\n");
@@ -53,6 +66,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", error);
         return 1;
     }
+    if (names_of(argv[3]).size() != size_t(take.avatar_width)) {
+        std::fprintf(stderr, "error: %s names %zu shapes, the take has %d\n", argv[3], names_of(argv[3]).size(), take.avatar_width);
+        return 1;
+    }
     avc::Pack out;
     auto frames = uint32_t(take.frame_count);
     out["model_scores"] = avc::make_f32({frames, uint32_t(take.model_width)}, take.model_scores);
@@ -62,10 +79,7 @@ int main(int argc, char** argv) {
     // looked at 60 times a second (a quarter of a refresh off the frame boundaries, so rounding
     // cannot decide which frame a moment belongs to) until a second after the clip has ended.
     {
-        std::vector<std::string> names;
-        std::ifstream file(argv[3]);
-        for (std::string line; std::getline(file, line);)
-            if (!line.empty()) names.push_back(line);
+        std::vector<std::string> names = names_of(argv[3]);
         std::vector<const char*> pointers;
         for (const std::string& n : names) pointers.push_back(n.c_str());
         int speech = 0;
@@ -347,10 +361,7 @@ int main(int argc, char** argv) {
     // in, every frame must exist by the time the sound has arrived up to its own moment plus the
     // look-ahead the stream states.
     {
-        std::vector<std::string> names;
-        std::ifstream file(argv[3]);
-        for (std::string line; std::getline(file, line);)
-            if (!line.empty()) names.push_back(line);
+        std::vector<std::string> names = names_of(argv[3]);
         std::vector<const char*> pointers;
         for (const std::string& n : names) pointers.push_back(n.c_str());
         float* samples = nullptr;
@@ -441,7 +452,12 @@ int main(int argc, char** argv) {
         avc_controller_free(grown);
         avc_wav_free(samples);
     }
-    avc::write_pack(argv[4], out);
+    try {
+        avc::write_pack(argv[4], out);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
     std::printf("%d frames (%.2f s of audio, %d mel frames), %d values -> %d avatar shapes, jaw gain %.4f, %d closures; mel %.0f ms, model %.0f ms\n",
                 take.frame_count, take.sample_count / 16000.0, take.mel_frames, take.model_width, take.avatar_width, take.jaw_gain,
                 take.closure_count, take.seconds_mel * 1000, take.seconds_model * 1000);

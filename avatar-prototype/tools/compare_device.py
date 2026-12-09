@@ -19,6 +19,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
 sys.path.insert(0, str(ROOT))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
 from avatarproto.capture import load_capture  # noqa: E402
@@ -69,7 +72,7 @@ def main():
 
     tpl = get_template("ict")
     replay = pack_path.with_name("replay_on_mac.pack")
-    run = subprocess.run([str(ROOT / "core/build/fit_cli"), str(ROOT / "assets/core/template_ict.pack"), str(pack_path), str(replay), "depth"],
+    run = subprocess.run([str(CLI_DIR / "fit_cli"), str(ROOT / "assets/core/template_ict.pack"), str(pack_path), str(replay), "depth"],
                          capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit(f"fit_cli failed: {run.stderr}")

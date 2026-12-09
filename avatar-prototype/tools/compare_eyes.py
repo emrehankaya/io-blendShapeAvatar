@@ -15,6 +15,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
 sys.path.insert(0, str(ROOT))
 from avatarproto.pack import read_pack  # noqa: E402
 
@@ -44,7 +47,7 @@ def run(fixture: Path) -> dict:
     apart = float(np.linalg.norm(centres[0] - centres[1]))
 
     with tempfile.TemporaryDirectory() as folder:
-        done = subprocess.run([str(ROOT / "core/build/avatar_cli"), str(ROOT / "assets/core/template_ict.pack"), str(fixture / "texture_input.pack"),
+        done = subprocess.run([str(CLI_DIR / "avatar_cli"), str(ROOT / "assets/core/template_ict.pack"), str(fixture / "texture_input.pack"),
                                str(ROOT / "assets/core/render_ict"), folder], capture_output=True, text=True)
         if done.returncode != 0:
             raise RuntimeError(f"avatar_cli failed: {done.stderr}")

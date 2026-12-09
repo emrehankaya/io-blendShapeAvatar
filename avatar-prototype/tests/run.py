@@ -28,6 +28,11 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+# AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
+# shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
+OTHER = bool(__import__("os").environ.get("AVC_CLI_DIR"))      # another writing is under test: keep its files apart
+TAG = CLI_DIR.name if OTHER else "core"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
@@ -35,8 +40,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 import reference  # noqa: E402
 from avatarproto.pack import read_pack, write_pack  # noqa: E402
 
-WORK = ROOT / "out/tests"
-SPEECH_CLI = ROOT / "core/build/speech_cli"
+WORK = ROOT / "out/tests" / TAG if OTHER else ROOT / "out/tests"
+SPEECH_CLI = CLI_DIR / "speech_cli"
 RESOURCES = ROOT / "ios-capture/Resources"
 BUNDLE = "com.emrehan.TrueDepthCapture"
 
@@ -95,6 +100,8 @@ def run(command: list, **options) -> subprocess.CompletedProcess:
 
 @check("repo", "build: the shared C++ code compiles without warnings")
 def build(report: Report):
+    if OTHER:
+        raise Skip("another writing is under test (AVC_CLI_DIR); the C++ programs are left as they are")
     done = run(["sh", ROOT / "core/build.sh"])
     if done.returncode != 0:
         raise Failure(f"core/build.sh failed:\n{done.stderr[-2000:]}")
@@ -289,7 +296,7 @@ def config_rules(report: Report):
 @check("files", "fit: the C++ core against the Python reference on the fixtures in out/core_fixture")
 def fit(report: Report):
     import compare_core
-    need(ROOT / "core/build/fit_cli")
+    need(CLI_DIR / "fit_cli")
     need(ROOT / "assets/core/template_ict.pack")
     fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/expected.pack") if (p.parent / "input.pack").exists())
     from avatarproto.templates import get_template
@@ -303,7 +310,7 @@ def fit(report: Report):
             worst = compare_core.compare(fixture)
         report.at_most(f"{fixture.name}: vertices differ by at most", worst, 0.1, " mm")
         # The C++ head's eyes look straight ahead sideways (the identity basis would turn them towards the nose).
-        head = read_pack(fixture / "core_depth.pack")["points"].astype(np.float64)
+        head = read_pack(fixture / f"{TAG}_depth.pack")["points"].astype(np.float64)
         turns = []
         for group in template.eyes:
             verts = np.concatenate([template.subset_vertices(name) for name in group])
@@ -317,7 +324,7 @@ def fit(report: Report):
 @check("files", "texture: the C++ baking against the Python reference on the fixtures in out/core_fixture")
 def texture(report: Report):
     import compare_texture
-    need(ROOT / "core/build/texture_cli")
+    need(CLI_DIR / "texture_cli")
     need(ROOT / "assets/core/template_ict.pack")
     fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/texture_expected.pack") if (p.parent / "texture_input.pack").exists())
     if not fixtures:
@@ -333,7 +340,7 @@ def texture(report: Report):
 @check("files", "eyes: the iris picture and the white's colour read from the photos, C++ against the Python reference")
 def eyes(report: Report):
     import compare_eyes
-    need(ROOT / "core/build/avatar_cli")
+    need(CLI_DIR / "avatar_cli")
     need(ROOT / "assets/core/template_ict.pack")
     fixtures = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/texture_input.pack"))
     if not fixtures:
