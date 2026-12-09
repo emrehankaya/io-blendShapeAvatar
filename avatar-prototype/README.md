@@ -2437,7 +2437,34 @@ Sonuç iPhone'dakiyle aynı yönde: önden ve yakın yandan iki avatar aynı gö
 beş fotoğraflıda sakal ve yanak dokusu kulağın önüne kadar sürüyor. Beş fotoğraflıda kazanılan
 bölgede iki kusur var, ikisi de üç fotoğraflıda yok çünkü o bölge orada düz renk: bir yanda yanağın
 arkası ve çene köşesi mavimsi ve sakalda açık benekler var; öbür yanda çene altında dokunun bittiği
-yer bir çizgi olarak belli. Nedenlerine bakılmadı.
+yer bir çizgi olarak belli.
+
+**Bu iki kusurun nedeni (9 Aralık).** A56'nın çekirdeğe verdiği paket Mac'e alındı; çekirdek Mac'te
+aynı sonucu verdi (doku payı 0,468) ve çekirdeğin geçici bir kopyasına her fotoğrafın ağırlığı ile
+rengi yazdırıldı (depodaki kod değişmedi).
+
+- *Mavimsi yanak.* Doku pişirilirken her yan fotoğrafın rengi, örtüştükleri yerde ön fotoğrafa
+  kanal kanal eşitlenir (`texture.cpp`, 4. adım). Ön fotoğrafta yüzün iki yanı iki ayrı ışıkta:
+  bir yanak sıcak (mavi/kırmızı 0,44), öbürü soğuk (0,76; iPhone'da 0,45 ve 0,72). Baş o yana
+  dönükken aynı yanak A56 fotoğraflarında sıcak çıkmış (0,43; iPhone'da 0,54–0,55). Eşitleme bu
+  yüzden o yanın iki fotoğrafının mavisini 1,56–1,57 katına çıkarıyor (üst sınır 1,6), kırmızısını
+  0,93–0,96'ya indiriyor; iPhone'da aynı kat 1,12–1,18. Öbür yanın fotoğraflarında mavi iki
+  telefonda da 0,71–0,77'ye iniyor (o yan turuncuya çekiyor). Sakaldaki açık benekler aynı katla
+  mavileşen açık kıllar; giysiden gelen bir şey bulunmadı. Renk üç fotoğraflı avatarda da aynı,
+  beş fotoğrafta daha geniş bir alana yayıldığı için görünüyor. Doğrulama: geçici kopyada yalnız
+  parlaklık eşitlenince (üç kanala tek kat) mavi ton ve benekler kayboldu. Dönük fotoğrafta yanağın
+  neden sıcak çıktığı ayrılmadı (baş dönünce yanağa düşen ışık da, telefonun o karedeki beyaz
+  dengesi de olabilir).
+- *Çene altındaki çizgi.* Beş fotoğrafta bölge çenenin 5 mm altına kadar iner; çene köşesinin
+  altında bu, boyna doğru bir şerit bırakır. A56 çekiminde yan fotoğraflar başın hizasının 1–5°
+  altından alınmış (iPhone'da 4–7° üstünden), bu yüzden uzak yan fotoğraf o şeridin tamamını
+  görüyor sayılıyor (ağırlık ortancası 0,07); iPhone'da şeridin %24'ü görünüyor (ortanca 0,008).
+  Şerit fotoğrafta ince bir dilime düşüyor, yani oradan gelen doku gerilmiş sakal pikselleri; küçük
+  ağırlık da örtü hesabında tam sayıldığı için (0,25'lik toplam tam örtü) şerit dokuya giriyor ve
+  görünürlüğün bittiği yerde birden kesiliyor.
+
+Koda bir düzeltme yazılmadı: renk eşitlemesini yalnız parlaklığa indirmek başka çekimlerde
+(K1–K8, önceki iPhone çekimleri) sınanmadı.
 
 **Henüz yapılmayan.** Kazanç sayıyla ölçülmedi (değerlendirme sayfalara bakılarak yapıldı) ve tek
 kişinin tek çekimine dayanıyor. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
