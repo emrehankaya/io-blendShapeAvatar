@@ -968,15 +968,23 @@ içinde bulunan 478 yüz noktasıyla ölçülür:
 | Ölçü | Nasıl | Ne yakalar |
 |---|---|---|
 | `sharpness` | Yüz noktalarının dış çizgisi içinde, gri görüntünün 4 komşulu Laplace'ının karekök ortalaması, ortalama parlaklığa bölünür (×100). Yüz kutusu en çok 512 hücre genişliğe indirilir, böylece yüzün karedeki boyu sonucu değiştirmez | Netleme kaçması, hareket bulanıklığı |
-| `eyes_open` | İki gözde kapak aralığının göz genişliğine oranı (noktalar 159–145, 386–374; 33–133, 362–263) | Göz kırpma |
-| `mouth_open` | Dudak aralığının ağız genişliğine oranı (13–14; 61–291) | Konuşurken ya da gülerken çekilmiş kare |
+| `eyes_open` | İki gözde kapak aralığının (noktalar 159–145, 386–374) göz genişliğine oranı, iki gözün ortalaması | Göz kırpma |
+| `mouth_open` | Dudak aralığının (13–14) ağız genişliğine oranı | Konuşurken ya da gülerken çekilmiş kare |
+
+Göz ve ağız genişliği fotoğrafta görüldüğü gibi değil, yüzün orta hattının (alın tepesi–çene,
+noktalar 10–152) sabit bir payı olarak alınır: göz için 0,162, ağız için 0,294 (25 kayıtlı ön
+fotoğrafın ortancaları; 0,155–0,172 ve 0,26–0,36). İlk yazımda genişlikler fotoğraftan ölçülüyordu;
+baş döndükçe genişlik kısaldığı için aynı dinlenen yüz uzak yan görünümde göz 0,53, ağız 0,03–0,05
+okunuyor, A56'da uzak yan karenin puanı yalnızca bu yüzden %9 düşüyordu. Orta hat ve açıklıklar
+dönüşle kısalmaz: beş görünümlü çekimde göz artık 0,28–0,33, ağız 0,002–0,021 (iki telefonda).
 
 Puan: `sharpness × (0,2 + 0,8·G) × (0,5 + 0,5·A)`; G gözler 0,10'da 0, 0,20'de 1; A ağız 0,03'te
 1, 0,12'de 0. Yani gözü kapalı bir kare puanının beşte birine, ağzı açık bir kare yarısına iner;
 gözler açık ve ağız kapalıyken sıralamayı keskinlik belirler. Eşiklerin dayanağı kayıtlı
-çekimlerdir: dinlenen yüzlerde göz oranı 0,21–0,40, ağız oranı en çok 0,03; kayıtlı canlı
-görüntülerde MediaPipe'ın "göz kapalı" dediği karelerde göz oranı 0,03–0,11, ağzı açık karelerde
-ağız oranı 0,1–0,9.
+çekimlerdir: dinlenen yüzlerde göz oranı 0,20–0,37, ağız oranı en çok 0,03; kayıtlı 648 canlı
+görüntüde MediaPipe'ın "iki göz de kapalı" dediği 31 karede göz oranı 0,02–0,13, gözleri açık
+365 karede %95'i 0,20'nin üstünde; ağzı açık karelerde ağız oranının ortancası 0,63, kapalı
+karelerin %95'inde 0,04'ün altında.
 
 **Ölçü işe yarıyor mu?** `tools/eval_quality.py` gerçek çekimlerin her fotoğrafını bilinen
 biçimlerde bozar (bozma, kaydedilmiş fotoğrafın pikselleriyle; sonra ölçüm boyutuna indirilir) ve
@@ -1012,10 +1020,18 @@ seçiliyor" yazar. Seçilmeyen kareler `-keepburst` (iPhone) ya da `--ez keepbur
 ile `adaylar` klasöründe bırakılır.
 
 **Telefonda, kamera açılmadan.** `-quality <oturum>` (iPhone) ve `--es photoquality <klasör>`
-(Android) kayıtlı fotoğrafları çekimin kullandığı kodla ölçer. iPhone 13'te beş fotoğraflı bir
-oturumda fotoğraf başına 103–158 ms (12 megapikseli açma, küçültme, yüz noktaları ve ölçü; ilki
-modelin ısınmasıyla 158); üç adayın seçimi yaklaşık 0,35 sn. Aynı fotoğraflarda Mac ile iPhone:
-keskinlik %1–4 (küçültme yöntemi farklı), göz oranı en çok 0,014, ağız oranı en çok 0,006 ayrı.
+(Android) kayıtlı fotoğrafları çekimin kullandığı kodla ölçer. Aynı beş fotoğraf (12 megapiksel)
+üç yerde:
+
+| | Mac | iPhone 13 | Galaxy A56 |
+|---|---|---|---|
+| Keskinlik (beş fotoğraf) | 8,5 – 13,6 | 8,6 – 14,1 (Mac'in %1–4 üstü) | 7,7 – 12,4 (Mac'in %7–9 altı) |
+| Göz oranı, Mac'ten en çok | — | 0,011 | 0,009 |
+| Ağız oranı, Mac'ten en çok | — | 0,003 | 0,005 |
+| Fotoğraf başına süre | — | 101–147 ms | 206–256 ms |
+
+Keskinlikteki fark küçültme yönteminden geliyor ve her telefonda bütün karelerde aynı yönde;
+sıralama üç yerde de aynı. Üç adayın seçimi iPhone'da yaklaşık 0,35 sn, A56'da 0,7 sn sürer.
 Boru hattındaki dik çizim ortak bir işleve alındı; aynı oturumun oturtma sonucu öncekiyle bayt
 bayt aynı.
 
@@ -1027,8 +1043,7 @@ Mac'te bir paket dosyasındaki fotoğraflar için yazar.
 
 **Henüz ölçülmeyen.** Üç pozlamanın telefonda ne kadar sürdüğü ve aynı duruşun üç karesinin
 gerçekte ne kadar ayrıştığı gerçek bir çekimle ölçülecek (uygulama her duruş için bir `BURST`
-satırı yazar: süre, üç puan, kalan kare). Android sürümü derleniyor; Galaxy A56'da kayıtlı
-fotoğraflarla sınaması telefon bağlanınca yapılacak. Puanda derinlik haritasının doluluğu yok.
+satırı yazar: süre, üç puan, kalan kare). Puanda derinlik haritasının doluluğu yok.
 
 ## Deneme: ortak kod yerine her platformda ayrı yazım (dal `platform-native`, 8–9 Aralık 2026)
 
@@ -2357,13 +2372,33 @@ uzak yanda 0,38 oldu (önceki: hepsinde 0,25; uzak görünüm bununla hiç çeki
 (240 × 320'ye küçültülmüş, ayna) okundu: dönüş −1,3°, −29,0°, −49,0°, 30,1°, 44,8°; beşi de kendi
 adımının kurallarından geçiyor. Uzak yan için pay dar (45° sınırına karşı 46,1° ve 47,7°).
 
-**Henüz yapılmayan.** Galaxy A56 bağlı değildi: telefonda hiçbir şey denenmedi. Bağlanınca
-kamera açılmadan yapılacaklar: kayıtlı beş fotoğrafın telefonda okunması (`--es guidetest`, artık
-her adımın alacağı yönergeyi de yazar) ve beş fotoğraflı, derinliksiz bir oturumdan avatar
-üretimi (`--es process`: süre, bellek, doku). Gerçek çekim (uzak yanın tutulabilmesi, halkanın
-görünüşü) ayrıca denenecek. Dayanak dar: uzak görünüm eşikleri tek kişinin tek çekimindeki iki
-fotoğrafa ve iPhone'daki kullanıma dayanıyor; A56'da derinlik olmadığı için beş fotoğrafın dokuya
-kazancı da orada görülmedi. iPhone ana ekranındaki "Üç fotoğraf çekin" yazısı da düzeltildi.
+**Galaxy A56'da, kamera açılmadan.** Kayıtlı beş fotoğraflı çekim (iPhone'la çekilmiş,
+derinlik dosyaları olmadan) telefona kondu:
+
+- *Yönlendirme* (`--es guidetest`, artık her adımın alacağı yönergeyi de yazar): dönüş 0,8°,
+  28,8°, 48,1°, −32,9°, −48,9° (Mac'te aynı karelerde, işaretsiz: 1,3°, 29,0°, 49,0°, 30,1°, 44,8°;
+  en çok 4° ayrı). Beş kare de kendi adımında "Böyle kalın" alıyor.
+- *Avatar üretimi* (`--es process`, normal modeliyle, derinliksiz):
+
+  | | Üç fotoğraf (8–9 Aralık ölçümleri) | Beş fotoğraf |
+  |---|---|---|
+  | Toplam | 20,6 sn | **32,1 sn** |
+  | Yüzey normalleri | — | 15,7 sn (fotoğraf başına 3,1) |
+  | Cilt maskesi | — | 2,8 sn |
+  | Doku pişirme | 4,3–4,7 sn | 8,7 sn |
+  | Oturtma | 0,22–0,26 sn | 0,28 sn |
+  | Bellek, tepe (PSS) | 1.554 MB (yerel 1.310) | 1.682 MB (yerel 1.381) |
+  | Java yığını, tepe | 80 MB | **190 MB** (sınır 256 MB) |
+
+  Doku payı 0,442 (iPhone'da aynı çekim, derinlikle: 0,427); telefonun kendi çiziminde sakal ve
+  yanak dokusu yandan kulağa doğru sürüyor. Java yığını sınıra yaklaştı: fotoğraflar ve maskeler
+  paket yazılana dek Java belleğinde tutuluyor. Üretim tamamlandı, ama pay az; bu tamponlar yerel
+  belleğe alınabilir (yapılmadı).
+
+**Henüz yapılmayan.** Gerçek çekim: uzak yanın A56'da tutulabilmesi, halkanın görünüşü ve A56'nın
+kendi fotoğraflarıyla beş görünümün dokuya kazancı denenmedi. Dayanak dar: uzak görünüm eşikleri
+tek kişinin tek çekimindeki iki fotoğrafa ve iPhone'daki kullanıma dayanıyor. iPhone ana
+ekranındaki "Üç fotoğraf çekin" yazısı da düzeltildi.
 
 ## Sahne ve ışık (Filament)
 

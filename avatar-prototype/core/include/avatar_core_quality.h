@@ -8,9 +8,13 @@
 //               taken and divided by the mean brightness, times 100. A photo blurred by movement or
 //               missed focus scores lower. Photos of one pose can be compared; photos in different
 //               light or of different people only roughly.
-//   eyes_open   the lids' opening over the eye's width, the two eyes weighted by their width in the
-//               photo (the eye turned away counts less). Resting open eyes: 0.20 and more; shut: 0.10 and less.
+//   eyes_open   the lids' opening over the eye's width, the mean of the two eyes. Resting open eyes: 0.20 and
+//               more; shut: 0.10 and less.
 //   mouth_open  the gap between the lips over the mouth's width. Shut: 0.03 and less; clearly open: 0.12 and more.
+//               Both widths are taken as fixed shares of the face's height along its midline (forehead to chin:
+//               0.162 for an eye, 0.294 for the mouth, what they are seen from the front), not as seen in the
+//               photo: a width narrows as the head turns, the midline and the openings do not, so the two
+//               numbers mean the same in the front and the side views of a capture.
 // score puts them together: the sharpness, lessened to a fifth as the eyes shut and to a half as the
 // mouth opens (the avatar is fitted to a resting face and takes its eyes' picture from the photos).
 #pragma once

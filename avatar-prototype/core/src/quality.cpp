@@ -14,9 +14,17 @@ namespace {
 const int SKIN_LANDMARKS = 468;     // the rest are the irises, which move inside the eye
 const int CELLS = 512;              // the width the face is brought to before its detail is measured
 
-// MediaPipe's landmark numbers: the eyes' corners and the middle of their lids, the mouth's corners and the middle of the lips' inner edges.
-const int EYE[2][4] = {{33, 133, 159, 145}, {362, 263, 386, 374}};
-const int MOUTH[4] = {61, 291, 13, 14};
+// MediaPipe's landmark numbers: the middle of each eye's upper and lower lid, the middle of the lips' inner edges,
+// and the top of the forehead and the chin on the face's midline.
+const int LIDS[2][2] = {{159, 145}, {386, 374}};
+const int LIPS[2] = {13, 14};
+const int MIDLINE[2] = {10, 152};
+// An eye's width and the mouth's width as shares of the midline's length, in photos taken from the front (the
+// medians of 25 saved front photos; 0.155 to 0.172 and 0.26 to 0.36 there). The openings are measured against
+// these and not against the widths seen in the photo, which narrow as the head turns: with the head turned 45
+// degrees and more the same resting face read as eyes 0.53 and mouth 0.03 instead of 0.30 and 0.01.
+const double EYE_WIDTH = 0.162;
+const double MOUTH_WIDTH = 0.294;
 
 struct Point {
     double x, y;
@@ -73,12 +81,10 @@ int avc_measure_photo(const unsigned char* pixels, int width, int height, int ch
     auto distance = [&](int a, int b) { return std::hypot(at(a).x - at(b).x, at(a).y - at(b).y); };
 
     // Eyes and mouth, from the landmarks alone.
-    double eye_width = distance(EYE[0][0], EYE[0][1]) + distance(EYE[1][0], EYE[1][1]);
-    double lid_gap = distance(EYE[0][2], EYE[0][3]) + distance(EYE[1][2], EYE[1][3]);
-    double mouth_width = distance(MOUTH[0], MOUTH[1]);
-    if (!(eye_width > 0) || !(mouth_width > 0)) return fail("photo quality: the landmarks do not show eyes and a mouth");
-    double eyes_open = lid_gap / eye_width;
-    double mouth_open = distance(MOUTH[2], MOUTH[3]) / mouth_width;
+    double midline = distance(MIDLINE[0], MIDLINE[1]);
+    if (!(midline > 0)) return fail("photo quality: the landmarks do not show a face");
+    double eyes_open = (distance(LIDS[0][0], LIDS[0][1]) + distance(LIDS[1][0], LIDS[1][1])) / 2 / (EYE_WIDTH * midline);
+    double mouth_open = distance(LIPS[0], LIPS[1]) / (MOUTH_WIDTH * midline);
 
     // The face's box in the photo.
     std::vector<Point> skin(SKIN_LANDMARKS);

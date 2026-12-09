@@ -269,8 +269,10 @@ def speech(model: dict, samples: np.ndarray, rate: float, config: str = CONFIG, 
 # ------------------------------------------------------------------------------- photo quality
 # The second implementation of core/src/quality.cpp (see core/include/avatar_core_quality.h for what is measured).
 
-EYES = ((33, 133, 159, 145), (362, 263, 386, 374))      # corners and the middle of the lids
-MOUTH = (61, 291, 13, 14)                               # corners and the middle of the lips' inner edges
+LIDS = ((159, 145), (386, 374))     # the middle of each eye's upper and lower lid
+LIPS = (13, 14)                     # the middle of the lips' inner edges
+MIDLINE = (10, 152)                 # the top of the forehead and the chin
+EYE_WIDTH, MOUTH_WIDTH = 0.162, 0.294       # an eye's and the mouth's width over the midline's length, seen from the front
 
 
 def outline(points: np.ndarray) -> np.ndarray:
@@ -298,8 +300,9 @@ def photo_quality(image: np.ndarray, landmarks: np.ndarray) -> dict:
     """image: (h, w) or (h, w, 3|4) uint8, upright; landmarks: (478, 2) pixels."""
     points = np.asarray(landmarks, dtype=np.float32).astype(np.float64)
     gap = lambda a, b: float(np.hypot(*(points[a] - points[b])))  # noqa: E731
-    eyes_open = sum(gap(e[2], e[3]) for e in EYES) / sum(gap(e[0], e[1]) for e in EYES)
-    mouth_open = gap(MOUTH[2], MOUTH[3]) / gap(MOUTH[0], MOUTH[1])
+    midline = gap(*MIDLINE)
+    eyes_open = sum(gap(*lids) for lids in LIDS) / 2 / (EYE_WIDTH * midline)
+    mouth_open = gap(*LIPS) / (MOUTH_WIDTH * midline)
 
     pixels = np.asarray(image)
     grey = pixels.astype(np.float64) if pixels.ndim == 2 or pixels.shape[2] == 1 else pixels[..., :3].astype(np.float64) @ np.array([0.299, 0.587, 0.114])
@@ -354,13 +357,15 @@ def make_face(seed: int = 11, width: int = 900, height: int = 1200) -> tuple[np.
 
 
 def set_face(points: np.ndarray, eyes: float, mouth: float) -> np.ndarray:
-    """The landmarks with the eyes opened by `eyes` (lid gap over eye width) and the mouth by `mouth` (lip gap over mouth width)."""
+    """The landmarks with the eyes opened by `eyes` and the mouth by `mouth` (the openings over the eye's and the
+    mouth's width, each width a fixed share of the midline from forehead to chin, here 600 pixels long)."""
     out = np.array(points, dtype=np.float64)
-    for corner_a, corner_b, upper, lower, x in ((33, 133, 159, 145, 350.0), (362, 263, 386, 374, 550.0)):
-        out[corner_a], out[corner_b] = (x - 50, 520), (x + 50, 520)
-        out[upper], out[lower] = (x, 520 - 50 * eyes), (x, 520 + 50 * eyes)
-    out[61], out[291] = (380, 760), (520, 760)
-    out[13], out[14] = (450, 760 - 70 * mouth), (450, 760 + 70 * mouth)
+    out[10], out[152] = (450, 300), (450, 900)
+    for upper, lower, x in ((159, 145, 350.0), (386, 374, 550.0)):
+        half = eyes * EYE_WIDTH * 600 / 2
+        out[upper], out[lower] = (x, 520 - half), (x, 520 + half)
+    half = mouth * MOUTH_WIDTH * 600 / 2
+    out[13], out[14] = (450, 760 - half), (450, 760 + half)
     return out.astype(np.float32)
 
 
