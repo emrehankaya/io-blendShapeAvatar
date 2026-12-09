@@ -1033,8 +1033,51 @@ Aynı çekimden iki yazımın telefonda ürettiği avatar: oturtma sonucu bayt b
 12.582.912 bayttan 52'si 1 farklı, öteki dosyalar aynı. iPhone'da iki yazım arasında
 ölçülebilir bir fark yok. Bellek saniyede bir okunduğu için tepe değerleri kabadır.
 
-**Galaxy A56'da ölçüm:** henüz yapılmadı (telefon bağlı değildi). Kotlin yazımının ART
-üzerindeki hızı ve doku pişirmenin Java belleği sınırına sığıp sığmadığı orada görülecek.
+**Galaxy A56'da ölçüm** (9 Aralık 2026; release sürümü, aynı çekim: 3 fotoğraf, derinlik yok,
+normaller var; kamerasız kipler). Kotlin iki durumda ölçüldü: kurulduğu gibi (kod çalışırken
+derlenir) ve telefonda önceden derlenmiş (`adb shell cmd package compile -m speed -f
+com.emrehan.avatarproto`; Kotlin'in en iyi durumu).
+
+| | Kotlin, kurulduğu gibi | Kotlin, önceden derlenmiş | Ortak C++ |
+|---|---|---|---|
+| Avatar üretimi, Android'in olağan Java belleğiyle (256 MB) | **bellek yetmiyor, üretim duruyor** | aynı | çalışıyor |
+| Avatar üretimi, `largeHeap` ile (512 MB): oturtma | 678 – 813 ms | 512 – 641 ms | 220 – 256 ms |
+| – doku pişirme | 8,9 – 9,0 sn | 6,1 sn | 4,3 – 4,7 sn |
+| – avatar dosyalarını yazma | 104 – 114 ms | 77 – 79 ms | 40 – 47 ms |
+| – toplam (modeller dahil) | 22,3 – 22,5 sn | 19,1 – 19,4 sn | 17,3 – 18,4 sn |
+| Hız testi, 5 denemenin en iyisi: oturtma (fotoğraf / derinlikle) | 513 / 626 ms | 515 / 622 ms | 224 / 280 ms |
+| Ses, 8,2 sn'lik klip (243 kare) | ölçülmedi | 367 – 514 ms | 211 – 226 ms |
+| Üretimde Java belleği, en çok (2 sn'de bir okuma) | ölçülmedi | 327 MB | 80 MB |
+| Konuşan avatar, 20 sn: işlemci çevrimi | ölçülmedi | 9,51 – 9,53 milyar | 9,58 – 9,64 milyar |
+| Konuşan avatar: kare hızı (60 fps'e sınırlı) | ölçülmedi | 60,0 / 59,9 fps | 60,0 / 59,9 fps |
+
+- Kotlin yazımı Android'in bir uygulamaya verdiği olağan Java belleğine sığmıyor
+  (`OutOfMemoryError`, sınır 256 MB). Bu dalda manifeste `android:largeHeap="true"` eklendi;
+  bu telefonda sınır 512 MB'a çıkıyor ve üretim tamamlanıyor. Mac'te 5 çekim 1 GB istemişti;
+  5 çekimle bu telefonda denenmedi.
+- Aynı çekimden iki yazımın telefonda ürettiği avatar: oturtma sonucu bayt bayt aynı, dokuda
+  12.582.912 bayttan 31'i 1 farklı; küçük resim (`thumb.png`) 6 bayt farklı boyda, öteki
+  dosyalar aynı.
+- Konuşan avatarda fark yok: yükün neredeyse tamamı çizimde, o da iki yazımda ortak.
+- Üretimde bütün sürecin bellek tepesi iki yazımda aynı (1.509 ve 1.508 MB); tepe çekirdekten
+  değil normal modelinden geliyor.
+- Release sürümünün dışarıdan ölçülebilmesi için manifeste `<profileable android:shell="true"/>`
+  eklendi (`simpleperf` onsuz bağlanamıyor).
+
+**Sonuç.** Ayrı yazım doğruluğu koruyor ama bir kazanç getirmiyor:
+
+- iPhone'da Swift ile ortak C++ arasında ölçülebilir fark yok (süre, bellek, kare hızı, çıktı).
+- Android'de Kotlin oturtmada 2–3,7 kat, dokuda 1,3–2,1 kat, seste 1,6–2,4 kat yavaş ve
+  olağan Java belleğine sığmıyor.
+- Çekirdek 4.142 satır yerine iki dilde 10.761 satır; her düzeltme iki yerde yapılır ve
+  iki yazımın aynı kaldığı ayrıca denetlenir.
+- Ayrı yazımın getirdiği: dile bağlama katmanı (639 satır JNI ve C başlıkları) gerekmez,
+  hata ayıklama platformun kendi dilinde kalır.
+
+Öneri: ortak C++ ile (`prototype` dalı) devam etmek. Bu daldan `prototype`'a taşımaya değer
+iki şey var: denetimlerin başka bir yazıma karşı çalışabilmesi (`AVC_CLI_DIR`) ve yazım
+sırasında ortak C++'ta bulunan iki kusur (`core/tools/speech_cli.cpp`: satır sonu CR LF olan
+ad dosyasında dizinin dışını okuyor; paket yazılamadığında yakalanmayan hatayla çıkıyor).
 
 ## Blendshape kontrol API'si (ortak C++, 4 Aralık 2026)
 

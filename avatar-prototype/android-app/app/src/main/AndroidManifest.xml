@@ -5,7 +5,10 @@
     <application
         android:label="Avatar Prototip"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- Lets the platform's tools (simpleperf) measure the release build from outside. -->
+        <profileable android:shell="true" />
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
