@@ -390,12 +390,11 @@ class MainActivity : Activity(), Navigator {
         val photos = (dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
         if (photos.isEmpty()) return say("GUIDETEST error: ${dir.path} içinde .jpg yok; fotoğrafları oraya kopyalayıp yeniden başlatın")
         val guide = FaceGuide(this)
-        // With the five photos of a capture, in the order they were taken, the advice each would get at its step is
-        // printed too, as the capture screen works it out (what the front and the nearer side shots read counts for
+        // With the three photos of a capture, in the order they were taken, the advice each would get at its step is
+        // printed too, as the capture screen works it out (what the front and the first side shot read counts for
         // the later ones). A stored photo is not a mirror, as the preview is: only the signs differ.
         var frontYaw = 0.0
         var firstSide: Double? = null
-        var nearTurn: Double? = null
         for ((index, photo) in photos.withIndex()) {
             var bitmap = BitmapFactory.decodeFile(photo.path, BitmapFactory.Options().apply { inSampleSize = 4 }) ?: continue
             val turn = when (runCatching { android.media.ExifInterface(photo.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
@@ -408,8 +407,7 @@ class MainActivity : Activity(), Navigator {
             if (photos.size == FaceGuide.VIEWS) {
                 if (r != null && index == FaceGuide.FRONT) frontYaw = r.yaw.coerceIn(-8.0, 8.0)
                 if (r != null && index == FaceGuide.SIDE && kotlin.math.abs(r.yaw - frontYaw) > 8) firstSide = if (r.yaw > frontYaw) 1.0 else -1.0
-                told = "; step ${index + 1}: " + FaceGuide.advice(index, r, true, firstSide, frontYaw, nearTurn).text
-                if (r != null && (index == FaceGuide.SIDE || index == FaceGuide.OTHER_SIDE)) nearTurn = kotlin.math.abs(r.yaw - frontYaw)
+                told = "; step ${index + 1}: " + FaceGuide.advice(index, r, true, firstSide, frontYaw).text
             }
             say("GUIDETEST ${photo.name}: " + (r?.let { "yaw %.1f pitch %.1f roll %.1f height %.2f centre %.2f,%.2f".format(it.yaw, it.pitch, it.roll, it.height, it.centerX, it.centerY) } ?: "no face") + told)
         }

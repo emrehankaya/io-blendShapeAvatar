@@ -149,7 +149,7 @@ struct HomeScreen: View {
                 .foregroundStyle(.secondary)
             VStack(spacing: 8) {
                 Text("İlk avatarınızı oluşturun").font(.title2.weight(.semibold))
-                Text("Beş görünüm alınır: önden ve her iki yandan ikişer. Avatarınız bu telefonda hazırlanır.")
+                Text("Üç görünüm alınır: önden ve iki yandan. Avatarınız bu telefonda hazırlanır.")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

@@ -22,15 +22,14 @@ struct CameraPreview: UIViewRepresentable {
 }
 
 /// The ring of short lines round the camera picture, in the manner of the phone's own face
-/// enrolment: the lines of a part of the ring grow and turn green as a view of the face is taken.
-/// A part stands for the way the nose points: left and right for the head turned to that side of
-/// the screen; the front view fills top and bottom. A second, further view in the same direction
-/// (the head turned more) makes that part's lines longer still.
+/// enrolment: the lines of a part of the ring grow and turn green as that view of the face is
+/// taken. Top and bottom stand for the front view, the left and right quarters for the head turned
+/// to that side of the screen.
 struct ScanRing: View, Animatable {
-    enum Part: CaseIterable { case top, bottom, left, right }
+    enum Part: CaseIterable { case front, left, right }
 
-    var level: [Part: Int]          // how far each part is filled: 1 the first view that way, 2 the one beyond it
-    var holding: [Part: Int]        // the parts the pose being held right now would fill, and to which level...
+    var done: Set<Part>             // views already taken
+    var holding: Part?              // the view whose pose is being held right now...
     var progress: Double            // ...and how far the hold has come, 0...1
     var leaning: [Part: Double]     // 0...1: how nearly the head points to a view still to be taken
     var innerRadius: CGFloat        // where the lines start (just outside the picture)
@@ -41,9 +40,7 @@ struct ScanRing: View, Animatable {
     }
 
     static let short: CGFloat = 12
-    static let long: CGFloat = 22
-    static let far: CGFloat = 34
-    private static let lengths = [short, long, far]
+    static let long: CGFloat = 24
     private static let count = 72
 
     /// Which part a line belongs to, and how far it is from that part's middle (0 middle ... 1 edge).
@@ -52,7 +49,7 @@ struct ScanRing: View, Animatable {
         func span(_ middle: Double) -> Double { abs((degrees - middle + 540).truncatingRemainder(dividingBy: 360) - 180) / 45 }
         if span(90) < 1 { return (.right, span(90)) }
         if span(270) < 1 { return (.left, span(270)) }
-        return span(0) <= 1 ? (.top, span(0)) : (.bottom, span(180))
+        return (.front, min(span(0), span(180)))
     }
 
     var body: some View {
@@ -60,15 +57,16 @@ struct ScanRing: View, Animatable {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             for index in 0..<Self.count {
                 let (part, fromMiddle) = Self.place(index)
-                let reached = min(level[part] ?? 0, 2)
-                var shown = reached
-                if let to = holding[part], to > reached, fromMiddle <= progress { shown = min(to, 2) }   // the hold spreads out from the middle
-                var length = Self.lengths[shown]
-                var color = shown > 0 ? Theme.good : Color.white.opacity(0.22)
-                let width: CGFloat = shown > 0 ? 3.5 : 2.5
-                if shown == reached, reached < 2, let lean = leaning[part] {      // waking up towards its next view
-                    length += (Self.lengths[reached + 1] - length) * 0.55 * lean
-                    if reached == 0 { color = Color.white.opacity(0.4 + 0.5 * lean) }
+                var length = Self.short
+                var color = Color.white.opacity(0.22)
+                var width: CGFloat = 2.5
+                if done.contains(part) || (holding == part && fromMiddle <= progress) {
+                    length = Self.long                       // taken, or reached by the hold spreading out from the middle
+                    color = Theme.good
+                    width = 3.5
+                } else if let lean = leaning[part] {         // waking up towards its view
+                    length = Self.short + (Self.long - Self.short) * 0.55 * lean
+                    color = Color.white.opacity(0.4 + 0.5 * lean)
                 }
                 let angle = (Double(index) * 360 / Double(Self.count) - 90) * .pi / 180
                 let direction = CGPoint(x: cos(angle), y: sin(angle))
@@ -82,12 +80,12 @@ struct ScanRing: View, Animatable {
 }
 
 /// Guided capture in the manner of the phone's face enrolment: the camera picture in a circle, a
-/// ring of lines round it. Five views are taken (CaptureStep): front first, the head turned to one
-/// side and then further to that side, and the same on the other side. As
-/// the head nears a view that is still missing, that part of the ring wakes up; once the pose is
-/// right and held still, the part fills with green from its middle outwards, and when it is full
-/// the photo is taken by itself. "Elle çek" takes it by hand at any time (the only way where the
-/// live measurement is not available). After the last view the person confirms or starts over.
+/// ring of lines round it. Three views are taken (CaptureStep): front first, then the head turned
+/// to one side, then to the other. At each, a few photos are taken one after the other and the best
+/// is kept. As the head nears a view that is still missing, that part of the ring wakes up; once the
+/// pose is right and held still, the part fills with green from its middle outwards, and when it is
+/// full the photo is taken by itself. "Elle çek" takes it by hand at any time (the only way where
+/// the live measurement is not available). After the last view the person confirms or starts over.
 struct CaptureScreen: View {
     let onFinish: (URL) -> Void
     let onCancel: () -> Void
@@ -100,7 +98,6 @@ struct CaptureScreen: View {
     @State private var previous: FaceReading?
     @State private var firstSide: Double?       // sign of the yaw at the first side shot (+ = the person's left)
     @State private var frontYaw = 0.0           // what the detector read as the turn at the front shot; turns count from there
-    @State private var nearTurn: Double?        // how far it read the head as turned at the nearer shot of the present side
     @State private var lastRight: Date?         // when the pose was last right and still
     @State private var restUntil = Date.distantPast
 
@@ -114,39 +111,33 @@ struct CaptureScreen: View {
 
     private var taken: Int { camera.shots.count }
     private var done: Bool { taken >= Self.viewCount }
-    private var step: CaptureStep { CaptureStep(rawValue: min(taken, Self.viewCount - 1)) ?? .otherSideFar }
+    private var step: CaptureStep { CaptureStep(rawValue: min(taken, Self.viewCount - 1)) ?? .otherSide }
     private var reading: FaceReading? { camera.guide.reading }
     private var advice: GuideAdvice {
         FaceGuide.advice(step: step, reading: reading, available: camera.guide.available, firstSide: firstSide,
-                         frontYaw: frontYaw, nearTurn: nearTurn, holding: holdBegan != nil)
+                         frontYaw: frontYaw, holding: holdBegan != nil)
     }
 
     /// The side of the ring a yaw points to. The preview is a mirror, so the person's left (positive
     /// yaw, as in the saved photos) is the left of the screen.
     private func side(_ sign: Double) -> ScanRing.Part { sign > 0 ? .left : .right }
-    private var firstPart: ScanRing.Part { side(firstSide ?? 1) }
-    private var secondPart: ScanRing.Part { side(-(firstSide ?? 1)) }
 
-    /// Views already taken, as how far each part of the ring is filled.
-    private var levels: [ScanRing.Part: Int] {
-        var levels: [ScanRing.Part: Int] = [:]
-        if taken >= 1 { levels[.top] = 1; levels[.bottom] = 1 }
-        if taken >= 2 { levels[firstPart] = 1 }
-        if taken >= 3 { levels[firstPart] = 2 }
-        if taken >= 4 { levels[secondPart] = 1 }
-        if taken >= 5 { levels[secondPart] = 2 }
-        return levels
+    /// Views already taken, as parts of the ring.
+    private var doneParts: Set<ScanRing.Part> {
+        var parts: Set<ScanRing.Part> = []
+        if taken >= 1 { parts.insert(.front) }
+        if taken >= 2 { parts.insert(side(firstSide ?? 1)) }
+        if taken >= 3 { parts = Set(ScanRing.Part.allCases) }
+        return parts
     }
 
-    /// What the present pose would fill.
-    private var holdingParts: [ScanRing.Part: Int] {
-        guard !done, held > 0 else { return [:] }
+    /// The part of the ring the present pose would fill.
+    private var holdingPart: ScanRing.Part? {
+        guard !done, held > 0 else { return nil }
         switch step {
-        case .front: return [.top: 1, .bottom: 1]
-        case .side: return [side((reading?.yaw ?? 1) - frontYaw): 1]
-        case .sideFar: return [firstPart: 2]
-        case .otherSide: return [secondPart: 1]
-        case .otherSideFar: return [secondPart: 2]
+        case .front: return .front
+        case .side: return side((reading?.yaw ?? 1) - frontYaw)
+        case .otherSide: return side(-(firstSide ?? 1))
         }
     }
 
@@ -155,16 +146,12 @@ struct CaptureScreen: View {
         guard !done else { return [:] }
         let yaw = reading.map { $0.yaw - frontYaw }
         func toward(_ sign: Double) -> Double { yaw.map { min(max($0 * sign / 25, 0), 1) } ?? 0 }
-        func beyond(_ sign: Double) -> Double { yaw.map { min(max(($0 * sign - 25) / 20, 0), 1) } ?? 0 }
-        let first = firstSide ?? 1
         switch step {
-        case .front:
-            let straight = reading.map { 1 - min(abs($0.yaw) / 20, 1) } ?? 0
-            return [.top: straight, .bottom: straight]
+        case .front: return [.front: reading.map { 1 - min(abs($0.yaw) / 20, 1) } ?? 0]
         case .side: return [.left: toward(1), .right: toward(-1)]
-        case .sideFar: return [firstPart: beyond(first)]
-        case .otherSide: return [secondPart: toward(-first)]
-        case .otherSideFar: return [secondPart: beyond(-first)]
+        case .otherSide:
+            let wanted = -(firstSide ?? 1)
+            return [side(wanted): toward(wanted)]
         }
     }
 
@@ -174,7 +161,6 @@ struct CaptureScreen: View {
         switch step {
         case .front: return "Kameraya düz bakın"
         case .side: return "Başınızı yavaşça yana çevirin"
-        case .sideFar, .otherSideFar: return "Aynı yöne, kulağınız görünene dek çevirin"
         case .otherSide: return "Şimdi öbür yana çevirin"
         }
     }
@@ -224,22 +210,19 @@ struct CaptureScreen: View {
         let view = step
         // The front shot settles what counts as straight ahead (a few degrees at most are believed).
         if view == .front { frontYaw = min(max(reading?.yaw ?? 0, -8), 8) }
-        // The first side shot settles which side that was; the later ones are then that side again, and the other.
+        // The first side shot settles which side that was; the last one is then the other side.
         if view == .side, firstSide == nil, let yaw = reading?.yaw, abs(yaw - frontYaw) > 8 { firstSide = yaw > frontYaw ? 1 : -1 }
-        if view == .side || view == .otherSide { nearTurn = reading.map { abs($0.yaw - frontYaw) } }
         let first = (firstSide ?? 1) > 0 ? "sol" : "sag", second = (firstSide ?? 1) > 0 ? "sag" : "sol"
         let label: String
         switch view {
         case .front: label = "on"
         case .side: label = first
-        case .sideFar: label = first + "2"
         case .otherSide: label = second
-        case .otherSideFar: label = second + "2"
         }
         holdBegan = nil
         lastRight = nil
         restUntil = Date().addingTimeInterval(1.2)      // time to see the part fill and start turning
-        camera.capture(label: label)                    // file names: 01_on, 02_sol, 03_sol2, 04_sag, 05_sag2
+        camera.capture(label: label)                    // file names: 01_on, 02_sol, 03_sag
     }
 
     var body: some View {
@@ -331,18 +314,18 @@ struct CaptureScreen: View {
         }
         .animation(.easeInOut(duration: 0.25), value: taken)
         .accessibilityElement()
-        .accessibilityLabel(done ? "Beş fotoğrafın hepsi çekildi" : "Fotoğraf \(taken + 1) / \(Self.viewCount)")
+        .accessibilityLabel(done ? "Üç fotoğrafın hepsi çekildi" : "Fotoğraf \(taken + 1) / \(Self.viewCount)")
     }
 
     /// The camera picture in a circle with the ring of lines round it.
     private var scanner: some View {
         GeometryReader { geometry in
-            let margin: CGFloat = 12 + ScanRing.far
+            let margin: CGFloat = 12 + ScanRing.long
             let diameter = max(min(geometry.size.width - 2 * (margin + 16), geometry.size.height - 2 * margin), 120)
             ZStack {
-                ScanRing(level: levels, holding: holdingParts, progress: held, leaning: leaning, innerRadius: diameter / 2 + 12)
+                ScanRing(done: doneParts, holding: holdingPart, progress: held, leaning: leaning, innerRadius: diameter / 2 + 12)
                     .frame(width: diameter + 2 * margin, height: diameter + 2 * margin)
-                    .animation(.easeInOut(duration: 0.25), value: levels)
+                    .animation(.easeInOut(duration: 0.25), value: doneParts)
                 Group {
                     if camera.problem != nil {
                         unavailable
@@ -385,11 +368,11 @@ struct CaptureScreen: View {
         Group {
             if done {
                 VStack(spacing: 10) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         ForEach(camera.shots.prefix(Self.viewCount), id: \.self) { shot in
                             PhotoThumbnail(url: camera.sessionFolder?.appendingPathComponent(shot + ".jpg"))
-                                .frame(width: 45, height: 60)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .frame(width: 54, height: 72)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
                     Button { if let folder = camera.sessionFolder { onFinish(folder) } } label: { Label("Avatarı oluştur", systemImage: "sparkles") }
@@ -399,7 +382,6 @@ struct CaptureScreen: View {
                         camera.newSession()
                         firstSide = nil
                         frontYaw = 0
-                        nearTurn = nil
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 }

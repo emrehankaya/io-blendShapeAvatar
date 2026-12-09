@@ -201,7 +201,7 @@ kök `ContentView.swift`):
 | Ekran | Dosya | Ne gösterir |
 |---|---|---|
 | Ana ekran | `HomeScreen.swift`, `AvatarLibrary.swift` | Seçili avatar canlı; "Konuştur", "Yeni çekim"; altında **"Avatarlarım"**: bu telefonda oluşturulmuş bütün avatarların küçük resimleri, dokununca o avatar üste gelir (seçim uygulama kapanıp açılınca da kalır); avatarı oluşturulmamış çekimler ayrı listede; hiç çekim yoksa davet ekranı. Silme "…" menüsünde, onay sorulur. Geliştirici araçları (hız testi, dosya paylaşımı) sağ üstteki simgenin arkasında |
-| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Beş görünüm alınır (7 Aralık'tan beri, deneme: ön, bir yan, aynı yana daha çok, öbür yan, o yana daha çok; önceki üç görünüm ve bırakılan altıncı için aşağıda "Kaç fotoğraf?"). Başın dönüşü MediaPipe yüz noktalarından ölçülür (`TurnMeter`), yüzün yeri ve eğimi Apple'ın yüz dedektöründen. Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir; aynı yöndeki ikinci, daha ileri görünüm (daha çok dönmüş baş) o bölümün çizgilerini bir kat daha uzatır. Halkanın altında beş kısa çubuk kaçıncı fotoğrafta olunduğunu gösterir. "Elle çek" her adımda yedek olarak duruyor; beş görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
+| Yönlendirmeli çekim | `CaptureScreen.swift`, `FaceGuide.swift` | **iPhone'un yüz tanıma kaydındaki gibi:** kamera görüntüsü bir dairede, çevresinde 72 kısa çizgiden bir halka, altında ortalanmış tek bir yönerge ve öneri satırı. Üç görünüm alınır: ön, bir yan, öbür yan (7–9 Aralık arasında beşti: her yanda bir de daha çok dönük görünüm; neden üçe dönüldüğü aşağıda "Üç görünüme dönüş", önceki denemeler "Kaç fotoğraf?"). Başın dönüşü MediaPipe yüz noktalarından ölçülür (`TurnMeter`), yüzün yeri ve eğimi Apple'ın yüz dedektöründen. Baş, eksik bir görünüme yaklaştıkça halkanın o bölümü beyazlaşıp uzar; poz uygun olup sabit durulunca bölüm ortasından dışa doğru yeşille dolar ve dolunca fotoğraf kendiliğinden çekilir. Üst ve alt bölüm ön görünümü, sol ve sağ çeyrek o yana dönmüş başı gösterir. Halkanın altında üç kısa çubuk kaçıncı fotoğrafta olunduğunu gösterir. "Elle çek" her adımda yedek olarak duruyor; üç görünümden sonra onay imi, küçük görüntüler ve "Avatarı oluştur" / "Baştan çek". Kamera izni yoksa ya da TrueDepth kamera yoksa açıklamalı durum |
 | Oluşturma ilerlemesi | `ProcessingScreen.swift` | Beş adım (fotoğraflar, yüz, yüz şekli, cilt dokusu, avatar), ilerleme çubuğu, geçen ve kalan süre; bitince kendiliğinden avatara geçer; hata olursa ne olduğu, "Yeniden çek" ve "Aynı fotoğraflarla yeniden dene" |
 | Konuşan avatar | `SpeakingScreen.swift`, `ExportSheet.swift` | Avatar tam ekran; üstte geri, yeni çekim ve sahne seçimi; altta ses seçimi (paketteki klipler ya da dosyadan), oynat/duraklat, süre ve ilerleme, sağ üstte filtreler ("Yüzün nasıl sürüldüğünü gösteren filtreler"), sesi parça parça verme seçeneği ("Parça parça gelen ses: akış"), **"Video"**: konuşmayı video dosyası yapan sayfa (aşağıda "Telefonda video çıktısı") |
 
@@ -2354,6 +2354,9 @@ sonucu uygun buldu ("bence okeydir").
 
 ### Android'de beş görünüm (9 Aralık 2026)
 
+> Aynı gün iki uygulamada da üç görünüme dönüldü (aşağıda, "Üç görünüme dönüş"). Bu bölüm beş
+> görünümlü çekimin nasıl taşındığını ve onunla yapılan ölçümleri kayıt olarak tutuyor.
+
 iPhone'da 8 Aralık'ta beş görünüme geçilmişti (ön, her iki yanda bir yakın ve bir uzak; "Kaç
 fotoğraf?"); Android üçte kalmıştı. Teknik bir engel yoktu, taşınmamıştı. Şimdi Android çekimi de
 beş görünüm alıyor ve dosya adları iPhone'unkilerle aynı (`01_on`, `02_sol`, `03_sol2`, `04_sag`,
@@ -2515,6 +2518,57 @@ kişinin tek çekimine dayanıyor. Dayanak dar: uzak görünüm eşikleri tek ki
 kullanıma dayanıyor. A56'da tek fotoğrafta bırakılan bir çekimin klasörü telefonda kaldı (çekim
 ekranından geri tuşuyla çıkılınca silinmiyor olabilir; incelenmedi). iPhone ana ekranındaki "Üç
 fotoğraf çekin" yazısı da düzeltildi.
+
+### Üç görünüme dönüş (9 Aralık 2026)
+
+**Karar.** Kullanıcı, iki telefonun bugünkü çekimlerinde üç ve beş fotoğraflı avatarları yan yana
+gördükten sonra farkı neredeyse yok buldu ve çekimin üç fotoğrafa inmesini istedi. iPhone ve Android
+çekimi artık yine üç görünüm alıyor: ön, bir yan, öbür yan (`01_on`, `02_sol`, `03_sag`; ilk
+çevrilen yan hangisiyse o önce). Her görünümde üç kare çekilip en iyisi tutulduğu için bir çekimde
+9 kare çekilir, 3'ü kalır (beşte 15 ve 5).
+
+**Yukarıdaki ölçümlerden, üçe karşı beş** (aynı çekimlerin üç fotoğrafı ve beşi; hepsi bu
+README'de daha önce kaydedilmiş sayılar, yeni ölçüm değil):
+
+| | Üç fotoğraf | Beş fotoğraf |
+|---|---|---|
+| Avatar üretimi, iPhone 13 | 5,7 sn | 13,2 sn (7 Aralık çekimi) |
+| Avatar üretimi, Galaxy A56 | 17,8 sn | 30,0 sn |
+| Fotoğraftan alınan doku payı, iPhone / A56 | 0,375 / 0,393 | 0,429 / 0,468 (çene altı düzeltmesinden sonra A56'da 0,448) |
+| Önden ve yakın yandan (28–36°) görünüş | bugünkü iki karşılaştırmada aynı | aynı (8 Aralık'taki karşılaştırmada yakın yandan sakal çene boyunca biraz daha sürüyordu) |
+| 48°'den, 70°'den ve profilden | sakal çene köşesinde biter, yanağın arkası düz ten rengi | sakal ve yanak dokusu kulağın önüne kadar sürer |
+
+Yani vazgeçilen şey, başın çok dönük görüldüğü açılarda yanağın arkasındaki ve çene boyundaki
+doku. Karşılığında çekim iki adım kısalıyor (A56'da beş görünümlü tek çekim ilk kareden son kayda
+22,5 sn sürmüştü; üç görünümlü çekimin süresi ölçülmedi) ve avatar üretimi yaklaşık yarı sürede
+bitiyor. Karşılaştırmaların hepsi tek kişinin çekimleriyle yapıldı.
+
+**Ne değişti.**
+
+| Parça | Dosya | Ne oldu |
+|---|---|---|
+| Adımlar | `FaceGuide.swift` (`CaptureStep`), `FaceGuide.kt` (`FRONT`, `SIDE`, `OTHER_SIDE`, `VIEWS = 3`) | Uzak görünümler ve onlara özgü kurallar (45–62°, yakın çekimden en az 8° öte, daha geniş kadraj ve eğim payı) çıkarıldı |
+| Yan görünümün kuralı | aynı dosyalar (`advice`) | Değişmedi: 25–38° (tutarken 22–42°), dönüş ön çekimde okunan değerden sayılır, ikinci yan ilkinin tersi olmak zorunda. Karşılaştırmadaki üç fotoğraf bu kuralla çekilmişti |
+| Halka | `ScanRing` (`CaptureScreen.swift`), `ScanOverlay` (`CaptureScreen.kt`) | Her parçanın yine tek düzeyi var (kısa çizgi 12, dolu çizgi 24); iPhone'da halka inceldiği için kamera dairesi 20 pt'ye kadar daha geniş |
+| Yönerge ve yazılar | `CaptureScreen.*`, `HomeScreen.*` | "Aynı yöne, kulağınız görünene dek çevirin" adımı yok; ana ekran "Üç görünüm alınır: önden ve iki yandan"; iPhone'da çekim sonu küçük resimleri yine 54 × 72 |
+| Yönlendirme sınaması | `MainActivity.kt` (`--es guidetest`) | Adım yönergesini artık üç fotoğraflı klasörde yazar |
+
+Avatar üretimi değişmedi: boru hattı fotoğraf sayısına bakar, üç fotoğrafta doku sınırı 24 mm ve
+tek bantlı harman, üçten çok fotoğrafta 50 mm, çene altı 5 mm ve iki bant (`AvatarPipeline.swift`,
+`CapturePipeline.kt`). Telefonlarda duran beş fotoğraflı çekimler bu yüzden eskisi gibi yeniden
+işlenebilir ("Avatarı yeniden oluştur", `-process`, `--es process`). Ortak C++ koduna dokunulmadı.
+
+**Denetlenenler.** İki uygulama da derleniyor (iPhone: imzasız `xcodebuild`, telefona kurulmadı;
+Android: `assembleDebug`). Galaxy A56'ya kuruldu ve kamera açılmadan, telefonda duran üç fotoğraflı
+üç eski çekimde `--es guidetest` çalıştırıldı: dokuz karenin yedisi kendi adımında "Böyle kalın"
+alıyor. İkisi almıyor, ikisi de bugünkü kurallardan önce çekilmiş karelerde: 7 Aralık çekiminin
+ikinci yanı 23,2° okunuyor (sınır 25°; o gün dönüş göz köşelerinin derinliğinden okunuyordu ve
+sınır 24'tü), 4 Aralık çekiminin bir yan karesinde yüzün dikeydeki yeri sınırın (0,75) hemen üstünde okunuyor. Yan görünüm
+kuralları bu değişiklikle oynamadığı için bunlar yeni bir durum değil.
+
+**Henüz yapılmayan.** Üç görünümlü çekim bu haliyle iki telefonda da kamerayla denenmedi; iPhone
+derlemesi telefona kurulmadı. Yan görünümün üst sınırı (38°) uzak görünümden ayrı dursun diye
+konmuştu; uzak görünüm kalktığına göre gevşetilebilir, dokunulmadı.
 
 ## Sahne ve ışık (Filament)
 
@@ -3240,7 +3294,8 @@ elle, 0 tek bant); üç fotoğraflı akış ve Android değişmedi.
 İkisi de her fotoğrafın kendi kamerasından çizilip fotoğrafın yanına kondu. Önden aynılar (beşli biraz daha
 dolgun); yakın yandan (28°) üçlüde sakal çene köşesinde kesiliyor, beşlide çene boyunca sürüyor; uzak yandan (48°)
 ve profilden üçlüde yanağın yarısı ve sakalın arkası düz ten rengi, beşlide kulağa kadar dokulu; sakal kıllarının
-keskinliği aynı. **Kullanıcı beş fotoğrafı daha iyi buldu: iPhone'da beş fotoğraf kalıyor.** İkisinde de fotoğrafa
+keskinliği aynı. **Kullanıcı beş fotoğrafı daha iyi buldu: iPhone'da beş fotoğraf kalıyor.** (9 Aralık'ta, iki
+telefonun yeni çekimlerindeki karşılaştırmadan sonra karar değişti: çekim yine üç fotoğraf; "Üç görünüme dönüş".) İkisinde de fotoğrafa
 göre eksik kalanlar (fotoğraf sayısından bağımsız): sakal fotoğraftakinden açık ve seyrek (nedeni incelenmedi),
 çene altına inen sakal yok, bir yan sıcak öbür yan soğuk ton.
 

@@ -36,17 +36,14 @@ import kotlin.math.sin
  * surface cannot be clipped to a circle itself), and round the circle the ring of short lines, in
  * the manner of a phone's own face enrolment. The lines of a part of the ring grow and turn green
  * as that view of the face is taken: top and bottom stand for the front view, the left and right
- * quarters for the head turned to that side of the screen. A second, further view in the same
- * direction (the head turned more) makes that part's lines longer still. (The iPhone app's ScanRing.)
+ * quarters for the head turned to that side of the screen. (The iPhone app's ScanRing.)
  */
 class ScanOverlay(context: Context) : View(context) {
     enum class Part { FRONT, LEFT, RIGHT }
 
-    var level: Map<Part, Int> = emptyMap()          // how far each part is filled: 1 the first view that way, 2 the one beyond it
+    var done: Set<Part> = emptySet()                // views already taken
         set(value) { field = value; invalidate() }
-    var holding: Part? = null                       // the part the pose being held right now would fill...
-        set(value) { field = value; invalidate() }
-    var holdingLevel = 1                            // ...and to which level
+    var holding: Part? = null                       // the view whose pose is being held right now
         set(value) { field = value; invalidate() }
     var leaning: Map<Part, Double> = emptyMap()     // 0...1: how nearly the head points to a view still to be taken
         set(value) { field = value; invalidate() }
@@ -85,8 +82,6 @@ class ScanOverlay(context: Context) : View(context) {
     private val path = Path()
     private val short = Ui.dp(context, 12f).toFloat()
     private val long = Ui.dp(context, 24f).toFloat()
-    private val far = Ui.dp(context, 36f).toFloat()
-    private val lengths = floatArrayOf(short, long, far)
     private val gap = Ui.dp(context, 12f).toFloat()
     private val check = Icon(Icon.Kind.CHECK, Ui.good)
 
@@ -121,16 +116,17 @@ class ScanOverlay(context: Context) : View(context) {
         }
         for (index in 0 until COUNT) {
             val (part, fromMiddle) = place(index)
-            val reached = minOf(level[part] ?: 0, 2)
-            var shown = reached
-            if (holding == part && holdingLevel > reached && fromMiddle <= progress) shown = minOf(holdingLevel, 2)   // the hold spreads out from the middle
-            var length = lengths[shown]
-            var color = if (shown > 0) Ui.good else Color.argb(56, 255, 255, 255)
-            val width = Ui.dp(context, if (shown > 0) 3.5f else 2.5f).toFloat()
+            var length = short
+            var color = Color.argb(56, 255, 255, 255)
+            var width = Ui.dp(context, 2.5f).toFloat()
             val lean = leaning[part]
-            if (shown == reached && reached < 2 && lean != null) {      // waking up towards its next view
-                length += (lengths[reached + 1] - length) * 0.55f * lean.toFloat()
-                if (reached == 0) color = Color.argb((255 * (0.4 + 0.5 * lean)).toInt(), 255, 255, 255)
+            if (part in done || (holding == part && fromMiddle <= progress)) {
+                length = long                           // taken, or reached by the hold spreading out from the middle
+                color = Ui.good
+                width = Ui.dp(context, 3.5f).toFloat()
+            } else if (lean != null) {                  // waking up towards its view
+                length = short + (long - short) * 0.55f * lean.toFloat()
+                color = Color.argb((255 * (0.4 + 0.5 * lean)).toInt(), 255, 255, 255)
             }
             val angle = Math.toRadians(index * 360.0 / COUNT - 90)
             val dx = cos(angle).toFloat()
@@ -146,12 +142,11 @@ class ScanOverlay(context: Context) : View(context) {
 
 /**
  * Guided capture with the front camera, in the manner of a phone's face enrolment (the iPhone
- * app's CaptureScreen.swift): the camera picture in a circle, a ring of lines round it. Five
- * views are taken: front first, the head turned to one side and then further to that side (until
- * the ear shows), and the same on the other side. At each, a few photos are taken one after the
- * other and the best is kept (PhotoMeter). As the head
- * nears a view that is still missing, that part of the ring wakes up; once the pose is right and
- * held still, the part fills with green from its middle outwards, and when it is full the photo is
+ * app's CaptureScreen.swift): the camera picture in a circle, a ring of lines round it. Three
+ * views are taken: front first, then the head turned to one side, then to the other. At each, a
+ * few photos are taken one after the other and the best is kept (PhotoMeter). As the head nears a
+ * view that is still missing, that part of the ring wakes up; once the pose is right and held
+ * still, the part fills with green from its middle outwards, and when it is full the photo is
  * taken by itself. "Elle çek" takes it by hand at any time. After the third view the person
  * confirms or starts over.
  *
@@ -180,7 +175,6 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
     private var held = 0f
     private var firstSide: Double? = null       // sign of the yaw at the first side shot
     private var frontYaw = 0.0                  // what was read as the turn at the front shot; turns count from there
-    private var nearTurn: Double? = null        // how far the head was read as turned at the nearer shot of the present side
     private var restUntil = 0L
 
     private val diameter = minOf(resources.displayMetrics.widthPixels - 2 * Ui.dp(context, 52), Ui.dp(context, 320))
@@ -193,7 +187,7 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
     private val taken get() = shots.size
     private val done get() = taken >= VIEWS
     private val step get() = minOf(taken, VIEWS - 1)
-    private val advice get() = FaceGuide.advice(step, reading, guide.available && ready, firstSide, frontYaw, nearTurn, holdBegan != 0L)
+    private val advice get() = FaceGuide.advice(step, reading, guide.available && ready, firstSide, frontYaw, holdBegan != 0L)
     private var lastRight = 0L                  // when the pose was last right and still
 
     /** The side of the ring a yaw points to: positive yaw is the face turned to the right of the screen. */
@@ -260,18 +254,15 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
         val view = step
         // The front shot settles what counts as straight ahead (a few degrees at most are believed).
         if (view == FaceGuide.FRONT) frontYaw = (reading?.yaw ?: 0.0).coerceIn(-8.0, 8.0)
-        // The first side shot settles which side that was; the later ones are then that side again, and the other.
+        // The first side shot settles which side that was; the last one is then the other side.
         if (view == FaceGuide.SIDE && firstSide == null) reading?.yaw?.takeIf { abs(it - frontYaw) > 8 }?.let { firstSide = if (it > frontYaw) 1.0 else -1.0 }
-        if (view == FaceGuide.SIDE || view == FaceGuide.OTHER_SIDE) nearTurn = reading?.let { abs(it.yaw - frontYaw) }
         // The preview is shown as a mirror on phones, so the right of the screen is the person's right.
         val first = if ((firstSide ?: -1.0) > 0) "sag" else "sol"
         val second = if (first == "sag") "sol" else "sag"
-        val label = when (view) {                       // file names as the iPhone's: 01_on, 02_sol, 03_sol2, 04_sag, 05_sag2
+        val label = when (view) {                       // file names as the iPhone's: 01_on, 02_sol, 03_sag
             FaceGuide.FRONT -> "on"
             FaceGuide.SIDE -> first
-            FaceGuide.SIDE_FAR -> first + "2"
-            FaceGuide.OTHER_SIDE -> second
-            else -> second + "2"
+            else -> second
         }
         val name = "%02d_%s".format(taken + 1, label)
         capturing = true
@@ -354,36 +345,30 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
         val advice = advice
         val yaw = reading?.let { it.yaw - frontYaw }
         fun toward(sign: Double) = yaw?.let { (it * sign / 25).coerceIn(0.0, 1.0) } ?: 0.0
-        fun beyond(sign: Double) = yaw?.let { ((it * sign - 25) / 20).coerceIn(0.0, 1.0) } ?: 0.0
         val first = firstSide ?: -1.0
         val firstPart = side(first)
         val secondPart = side(-first)
         overlay.finished = done
-        // Views already taken, as how far each part of the ring is filled.
-        overlay.level = buildMap {
-            if (taken >= 1) put(ScanOverlay.Part.FRONT, 1)
-            if (taken >= 2) put(firstPart, 1)
-            if (taken >= 3) put(firstPart, 2)
-            if (taken >= 4) put(secondPart, 1)
-            if (taken >= 5) put(secondPart, 2)
+        // Views already taken, as parts of the ring.
+        overlay.done = when {
+            taken >= 3 -> ScanOverlay.Part.values().toSet()
+            taken == 2 -> setOf(ScanOverlay.Part.FRONT, firstPart)
+            taken == 1 -> setOf(ScanOverlay.Part.FRONT)
+            else -> emptySet()
         }
-        // What the present pose would fill.
+        // The part the present pose would fill.
         overlay.holding = when {
             done || held <= 0f -> null
             step == FaceGuide.FRONT -> ScanOverlay.Part.FRONT
             step == FaceGuide.SIDE -> side(yaw ?: -1.0)
-            step == FaceGuide.SIDE_FAR -> firstPart
             else -> secondPart
         }
-        overlay.holdingLevel = if (FaceGuide.isFar(step)) 2 else 1
         // How nearly the head points to each view that is still to be taken (for waking that part of the ring).
         overlay.leaning = when {
             done -> emptyMap()
             step == FaceGuide.FRONT -> mapOf(ScanOverlay.Part.FRONT to (reading?.let { 1 - minOf(abs(it.yaw) / 20, 1.0) } ?: 0.0))
             step == FaceGuide.SIDE -> mapOf(ScanOverlay.Part.RIGHT to toward(1.0), ScanOverlay.Part.LEFT to toward(-1.0))
-            step == FaceGuide.SIDE_FAR -> mapOf(firstPart to beyond(first))
-            step == FaceGuide.OTHER_SIDE -> mapOf(secondPart to toward(-first))
-            else -> mapOf(secondPart to beyond(-first))
+            else -> mapOf(secondPart to toward(-first))
         }
         overlay.setProgress(held)
 
@@ -392,8 +377,7 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
             done -> "Tarama tamamlandı"
             step == FaceGuide.FRONT -> "Kameraya düz bakın"
             step == FaceGuide.SIDE -> "Başınızı yavaşça yana çevirin"
-            step == FaceGuide.OTHER_SIDE -> "Şimdi öbür yana çevirin"
-            else -> "Aynı yöne, kulağınız görünene dek çevirin"
+            else -> "Şimdi öbür yana çevirin"
         }
         detail.text = problem ?: when {
             done -> "Avatarınızı şimdi oluşturabilirsiniz"
@@ -454,7 +438,6 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
                 shots.clear()
                 firstSide = null
                 frontYaw = 0.0
-                nearTurn = null
                 held = 0f
                 refresh()
             }

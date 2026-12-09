@@ -14,16 +14,16 @@ struct FaceReading: Equatable {
     let centerY: Double     // 0 top ... 1 bottom
 }
 
-/// The five views of a capture, in the order they are taken: the face from the front, turned to one side (seen
-/// from about 28 degrees) and further to that side (from 45 or more: the ear shows), and the same two on the other
-/// side. Three views (front and the two nearer side views) were all a capture had until 7 December; the further
-/// ones show the jaw and the cheek back to the ear. A sixth view with the chin raised was tried and dropped: what
-/// it added lay on the neck, which the texture does not take (README, "Kaç fotoğraf?").
+/// The three views of a capture, in the order they are taken: the face from the front, turned to one side (seen
+/// from 25 to 38 degrees) and turned to the other side. From 7 to 9 December a capture had five: a further view
+/// on each side as well (from 45 degrees or more, the ear showing), which carried the jaw's and the cheek's texture
+/// back to the ear. Side by side the avatars of three and of five photos looked nearly the same, and five took
+/// about twice as long to take and to make an avatar from, so the capture went back to three (README, "Üç
+/// görünüme dönüş"). A sixth view with the chin raised had been tried and dropped before that.
 enum CaptureStep: Int, CaseIterable {
-    case front, side, sideFar, otherSide, otherSideFar
+    case front, side, otherSide
 
     var isSide: Bool { self != .front }
-    var isFar: Bool { self == .sideFar || self == .otherSideFar }
 }
 
 /// What to tell the person before a shot.
@@ -179,54 +179,45 @@ final class FaceGuide: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     }
 
     /// The advice for a view. firstSide is the sign of the turn the first side shot was taken at (nil if unknown):
-    /// the views after it have to be on that side, then on the opposite one. Which side comes first is not
-    /// checked.
+    /// the view after it has to be on the opposite side. Which side comes first is not checked.
     ///
     /// frontYaw: the turn read when the front photo was taken (a face that looks straight at the phone reads as
     /// one to three degrees); turns are counted from there.
-    /// nearTurn: the turn read at the nearer shot of the side being taken now; the further shot has to be clearly
-    /// beyond that, or the two photos would show the same.
     /// holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
     /// reading that wavers about a limit does not stop the count.
     ///
     /// The side views allow for what turning the head does to the detector's box, as seen in 30 saved side photos:
-    /// it moves towards the side the face points to (centre at 0.32 to 0.66 of the width, 0.21 to 0.71 with the
-    /// head turned further), gets smaller (down to 0.27 of the height) and is read as tilted (up to 20 degrees for
-    /// a head held upright).
+    /// it moves towards the side the face points to (centre at 0.32 to 0.66 of the width), gets smaller (down to
+    /// 0.27 of the height) and is read as tilted (up to 20 degrees for a head held upright).
     static func advice(step: CaptureStep, reading: FaceReading?, available: Bool, firstSide: Double? = nil,
-                       frontYaw: Double = 0, nearTurn: Double? = nil, holding: Bool = false) -> GuideAdvice {
+                       frontYaw: Double = 0, holding: Bool = false) -> GuideAdvice {
         guard available else { return .unavailable }
         guard let r = reading else { return .noFace }
-        let side = step.isSide, far = step.isFar
+        let side = step.isSide
         let give = holding ? 1.0 : 0.0
-        if r.height < (far ? 0.16 : side ? 0.20 : 0.24) - 0.02 * give { return .adjust("Biraz yaklaşın") }
+        if r.height < (side ? 0.20 : 0.24) - 0.02 * give { return .adjust("Biraz yaklaşın") }
         if r.height > 0.50 + 0.03 * give { return .adjust("Biraz uzaklaşın") }
-        let across = (far ? 0.16 : side ? 0.22 : 0.30) - 0.04 * give
+        let across = (side ? 0.22 : 0.30) - 0.04 * give
         if !(across...(1 - across)).contains(r.centerX) || !((0.28 - 0.04 * give)...(0.62 + 0.04 * give)).contains(r.centerY) {
             return .adjust("Yüzünüzü ortalayın")
         }
-        if r.pitch > (far ? 24 : 18) + 5 * give { return .adjust("Telefonu göz hizasına kaldırın") }
-        if r.pitch < -(far ? 22 : 15) - 5 * give { return .adjust("Telefonu biraz indirin") }
-        if abs(r.roll) > (far ? 35 : side ? 25 : 15) + 5 * give { return .adjust("Başınızı dik tutun") }
+        if r.pitch > 18 + 5 * give { return .adjust("Telefonu göz hizasına kaldırın") }
+        if r.pitch < -15 - 5 * give { return .adjust("Telefonu biraz indirin") }
+        if abs(r.roll) > (side ? 25 : 15) + 5 * give { return .adjust("Başınızı dik tutun") }
         if step == .front {
             return abs(r.yaw) > 8 + 3 * give ? .adjust("Kameraya düz bakın") : .good
         }
         let yaw = r.yaw - frontYaw
         var turned = abs(yaw)                           // how far towards the side this view asks for
-        if let firstSide {
-            switch step {
-            case .sideFar: turned = yaw * firstSide
-            case .otherSide, .otherSideFar:
-                turned = -yaw * firstSide
-                if turned < -8 { return .adjust("Öbür yana çevirin") }
-            default: break
-            }
+        if step == .otherSide, let firstSide {
+            turned = -yaw * firstSide
+            if turned < -8 { return .adjust("Öbür yana çevirin") }
         }
-        // The nearer view from 25 degrees (the eight captures' side photos were seen from 27 to 36), the further
-        // one from 45, and at least 8 beyond the nearer shot.
-        let least = far ? min(max(45, (nearTurn ?? 0) + 8), 52) : 25.0
-        if turned < least - 3 * give { return .adjust("Biraz daha çevirin") }
-        if turned > (far ? 62 : 38) + 4 * give { return .adjust("Biraz geri dönün") }
+        // A side view from 25 to 38 degrees (the eight captures' side photos were seen from 27 to 36). These are
+        // the limits the nearer side views had while a capture took five: the three photos that were set against
+        // the five, and found nearly as good, were taken by them.
+        if turned < 25 - 3 * give { return .adjust("Biraz daha çevirin") }
+        if turned > 38 + 4 * give { return .adjust("Biraz geri dönün") }
         return .good
     }
 }

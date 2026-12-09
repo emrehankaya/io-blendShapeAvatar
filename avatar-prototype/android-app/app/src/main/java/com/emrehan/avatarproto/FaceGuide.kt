@@ -165,66 +165,60 @@ class FaceGuide(context: Context, private val logAll: Boolean = false) {
             abs(a.yaw - b.yaw) < 4 && abs(a.pitch - b.pitch) < 4 && abs(a.roll - b.roll) < 4 && abs(a.height - b.height) < 0.03 &&
                 abs(a.centerX - b.centerX) < 0.04 && abs(a.centerY - b.centerY) < 0.04
 
-        /** The five views of a capture, in the order they are taken (the iPhone app's CaptureStep). */
+        /**
+         * The three views of a capture, in the order they are taken (the iPhone app's CaptureStep). For part of
+         * 9 December a capture had five, with a further view on each side (from 45 degrees or more, the ear
+         * showing); the avatars of three and of five photos looked nearly the same and five took about twice as
+         * long, so the capture went back to three (README, "Üç görünüme dönüş").
+         */
         const val FRONT = 0
-        const val SIDE = 1              // the head turned to one side: seen from about 28 degrees
-        const val SIDE_FAR = 2          // further to that side, from 45 or more: the ear shows
-        const val OTHER_SIDE = 3
-        const val OTHER_SIDE_FAR = 4
-        const val VIEWS = 5
-
-        fun isFar(step: Int) = step == SIDE_FAR || step == OTHER_SIDE_FAR
+        const val SIDE = 1              // the head turned to one side: seen from 25 to 38 degrees
+        const val OTHER_SIDE = 2
+        const val VIEWS = 3
 
         /**
          * The advice for a view, by the iPhone app's rules (FaceGuide.swift). firstSide is the sign of the turn the
-         * first side shot was taken at (null if unknown): the views after it have to be on that side, then on the
-         * opposite one. Which side comes first is not checked.
+         * first side shot was taken at (null if unknown): the view after it has to be on the opposite side. Which
+         * side comes first is not checked.
          *
          * frontYaw: the turn read when the front photo was taken (a face that looks straight at the phone reads as
          * one to three degrees); turns are counted from there.
-         * nearTurn: the turn read at the nearer shot of the side being taken now; the further shot has to be clearly
-         * beyond that, or the two photos would show the same.
          * holding: the pose was right a moment ago and is being held. Every limit then gives a little, so that a
          * measurement that wavers about a limit does not stop the count.
          *
-         * The nearer side view asks for 25 to 38 degrees of turn, the further one for 45 to 62 (and at least 8 beyond
-         * the nearer shot). Until 9 December a capture here had three views and the side one asked for 24 to 50 in
-         * the turn read from the eye corners' depth, which reads 0.87 to 1.23 times what the landmarks' pose reads
-         * (43 saved side photos) and read 56 and 59 for the two saved further views, which the pose reads as 45 and 49.
+         * A side view asks for 25 to 38 degrees of turn: the limits the nearer side views had while a capture took
+         * five, and by which the three photos that were set against the five were taken. Before that the side view
+         * asked for 24 to 50 in the turn read from the eye corners' depth, which reads 0.87 to 1.23 times what the
+         * landmarks' pose reads (43 saved side photos).
          *
          * The face's place is the mean of its landmarks, which moves towards the side the face points to: on saved
-         * photos up to 0.22 off the middle in the nearer side views, 0.29 and 0.31 in the two further ones.
+         * photos up to 0.22 off the middle in the side views.
          */
         fun advice(step: Int, reading: FaceReading?, available: Boolean, firstSide: Double? = null, frontYaw: Double = 0.0,
-                   nearTurn: Double? = null, holding: Boolean = false): GuideAdvice {
+                   holding: Boolean = false): GuideAdvice {
             if (!available) return GuideAdvice.Unavailable
             val r = reading ?: return GuideAdvice.NoFace
-            val far = isFar(step)
             val give = if (holding) 1.0 else 0.0
             if (r.height < 0.26 - 0.02 * give) return GuideAdvice.Adjust("Biraz yaklaşın")
             if (r.height > 0.56 + 0.03 * give) return GuideAdvice.Adjust("Biraz uzaklaşın")
             val edge = 0.04 * give
-            val across = (if (far) 0.12 else if (step != FRONT) 0.20 else 0.25) - edge
+            val across = (if (step != FRONT) 0.20 else 0.25) - edge
             if (r.centerX !in across..(1 - across) || r.centerY !in (0.35 - edge)..(0.75 + edge)) return GuideAdvice.Adjust("Yüzünüzü ortalayın")
             if (r.pitch > 18 + 5 * give) return GuideAdvice.Adjust("Telefonu göz hizasına kaldırın")
             if (r.pitch < -15 - 5 * give) return GuideAdvice.Adjust("Telefonu biraz indirin")
             // The line through the eye corners tilts in the picture when a turned head is seen from a little above or
-            // below: in the first capture of five views the far view on one side read 11 to 16 degrees for a head
-            // held upright (the other side -6 to -9), so the side views are given more room.
-            if (abs(r.roll) > (if (far) 25 else if (step != FRONT) 20 else 15) + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
+            // below (in a capture of five views the further view on one side read 11 to 16 degrees for a head held
+            // upright), so the side views are given more room.
+            if (abs(r.roll) > (if (step != FRONT) 20 else 15) + 5 * give) return GuideAdvice.Adjust("Başınızı dik tutun")
             if (step == FRONT) return if (abs(r.yaw) > 8 + 3 * give) GuideAdvice.Adjust("Kameraya düz bakın") else GuideAdvice.Good
             val yaw = r.yaw - frontYaw
             var turned = abs(yaw)                           // how far towards the side this view asks for
-            if (firstSide != null) {
-                if (step == SIDE_FAR) turned = yaw * firstSide
-                if (step == OTHER_SIDE || step == OTHER_SIDE_FAR) {
-                    turned = -yaw * firstSide
-                    if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
-                }
+            if (step == OTHER_SIDE && firstSide != null) {
+                turned = -yaw * firstSide
+                if (turned < -8) return GuideAdvice.Adjust("Öbür yana çevirin")
             }
-            val least = if (far) minOf(maxOf(45.0, (nearTurn ?: 0.0) + 8), 52.0) else 25.0
-            if (turned < least - 3 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
-            if (turned > (if (far) 62 else 38) + 4 * give) return GuideAdvice.Adjust("Biraz geri dönün")
+            if (turned < 25 - 3 * give) return GuideAdvice.Adjust("Biraz daha çevirin")
+            if (turned > 38 + 4 * give) return GuideAdvice.Adjust("Biraz geri dönün")
             return GuideAdvice.Good
         }
     }
