@@ -2419,7 +2419,19 @@ sonuncunun kaydına 22,5 sn. Yönlendirmenin saniyede bir yazdığı okumalara g
 sınır 15°, tutarken 20°). Dönük bir baş biraz aşağıdan ya da yukarıdan görüldüğünde göz köşelerinin
 çizgisi resimde eğik durur; eğim sınırı yakın yanda 20°, uzak yanda 25° yapıldı (önde 15° kaldı).
 
-**Henüz yapılmayan.** A56'nın kendi fotoğraflarıyla beş görünümün üçe göre dokuya kazancı yan yana
+**Üç ve beş fotoğraf yan yana, bugünkü çekimlerle (9 Aralık).** iPhone çekiminin üç fotoğrafı (ön
+ve iki yakın yan) ayrı bir sınama oturumu olarak telefonda işlendi (5,7 sn, doku payı 0,375, sınır
+24 mm) ve iki avatar telefonun çizicisiyle Mac'te (`tools/render_device_avatar.py`), fotoğrafların
+açılarından, 70°'den ve profilden çizildi (sayfalar `out/burst/compare/` altında, depoda değil).
+Önden ve yakın yandan ikisi aynı görünüyor; uzak yandan, 70°'den ve profilden üç fotoğraflıda sakal
+çene köşesinde bitiyor ve yanağın arkası düz ten rengi, beş fotoğraflıda sakal ve yanak dokusu
+kulağın önüne kadar sürüyor. Bu, 8 Aralık'taki karşılaştırmanın ikinci bir çekimde aynısıdır (aynı
+kişi). A56 çekiminin beş fotoğraflı avatarında da doku kulağın önüne kadar geliyor; iki kusur
+görülüyor: çene altında dokunun bittiği yer bir çizgi olarak belli, ve bir yanda çene çizgisinde
+kazağın lacivertinden benekler var. Bu değerlendirme sayfalara bakılarak yapıldı.
+
+**Henüz yapılmayan.** A56'nın üç fotoğraflı avatarı üretilemedi (telefon o sırada bağlı değildi):
+A56'nın kendi fotoğraflarıyla beş görünümün üçe göre dokuya kazancı hâlâ yan yana
 karşılaştırılmadı. Dayanak dar: uzak görünüm eşikleri tek kişinin iki çekimine ve iPhone'daki
 kullanıma dayanıyor. A56'da tek fotoğrafta bırakılan bir çekimin klasörü telefonda kaldı (çekim
 ekranından geri tuşuyla çıkılınca silinmiyor olabilir; incelenmedi). iPhone ana ekranındaki "Üç
