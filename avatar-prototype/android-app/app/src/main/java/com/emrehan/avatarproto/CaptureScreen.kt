@@ -21,10 +21,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -152,7 +154,7 @@ class ScanOverlay(context: Context) : View(context) {
  * onFinish gets the session's folder; onCancel is called when the person gives up.
  */
 class CaptureScreen(context: Context, private val root: File, private val onFinish: (File) -> Unit, private val onCancel: () -> Unit,
-                    logGuide: Boolean = false) :
+                    logGuide: Boolean = false, private val keepBurst: Boolean = false) :
     LinearLayout(context), SurfaceHolder.Callback {
 
     private val camera = FrontCamera(context)
@@ -161,6 +163,8 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
     private val shots = ArrayList<String>()
     private var ready = false
     private var capturing = false
+    private var burstTaken = 0                  // how many photos of the present pose have arrived
+    private var meter: PhotoMeter? = null       // made on the first pose, off the main thread
     private var problem: String? = if (camera.available) null else "Bu telefonda ön kamera bulunamadı"
     private var captureError: String? = null
 
@@ -260,21 +264,61 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
         restUntil = System.nanoTime() + 1_200_000_000L      // time to see the part fill and start turning
         folder.mkdirs()
         Log.i("AvatarProto", "CAPTURE taking $name")
-        camera.capture(folder, name, label) { info, error ->
-            capturing = false
-            if (info != null) {
-                shots += name
-                held = 0f
-                performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                overlay.blink()
-                Log.i("AvatarProto", "CAPTURE saved $name.jpg (${info.getInt("photoWidth")}x${info.getInt("photoHeight")})")
-            } else {
+        burstTaken = 0
+        val began = System.nanoTime()
+        val session = folder
+        // A few photos of the pose, one after the other; the one that scores highest is kept (PhotoMeter).
+        camera.captureBurst(session, name, BURST, { arrived -> burstTaken = arrived; refresh() }) { files, error ->
+            if (files.isEmpty()) {
+                capturing = false
                 captureError = "Fotoğraf çekilemedi, yeniden deneyin"
                 Log.i("AvatarProto", "CAPTURE error: $error")
+                refresh()
+                return@captureBurst
             }
-            refresh()
+            val seconds = (System.nanoTime() - began) / 1e9
+            thread(name = "photo-quality") {
+                val info = try { keepBest(session, name, label, files, seconds) } catch (e: Exception) { Log.i("AvatarProto", "CAPTURE error: $e"); null }
+                post {
+                    capturing = false
+                    if (info != null) {
+                        shots += name
+                        held = 0f
+                        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        overlay.blink()
+                        Log.i("AvatarProto", "CAPTURE saved $name.jpg (${info.getInt("photoWidth")}x${info.getInt("photoHeight")})")
+                    } else {
+                        captureError = "Fotoğraf kaydedilemedi, yeniden deneyin"
+                    }
+                    refresh()
+                }
+            }
         }
         refresh()
+    }
+
+    /**
+     * Measures the pose's photos, makes the best the session's shot `name` (with its record) and notes all of them
+     * in quality.json. The others are deleted, unless the screen was asked to keep them (keepBurst): then they stay
+     * in the session's "adaylar" folder. Not for the main thread.
+     */
+    private fun keepBest(session: File, name: String, label: String, files: List<File>, seconds: Double): JSONObject {
+        val started = System.nanoTime()
+        val measurer = meter ?: PhotoMeter(context).also { meter = it }
+        val measures = files.map { measurer.measure(it) }
+        val kept = PhotoMeter.best(measures)
+        val photo = File(session, "$name.jpg")
+        if (!files[kept].renameTo(photo)) throw IllegalStateException("${photo.name} yazılamadı")
+        val info = camera.describe(photo, label)
+        File(session, "$name.json").writeText(info.toString(2))
+        PhotoMeter.record(session, name, kept, measures, seconds)
+        if (!keepBurst) {
+            files.forEachIndexed { i, file -> if (i != kept) file.delete() }
+            File(session, "adaylar").let { if (it.list()?.isEmpty() == true) it.delete() }
+        }
+        Log.i("AvatarProto", "BURST %s: %d photos in %.2f s, scores %s, kept number %d (chosen in %.2f s)".format(Locale.US, name, files.size, seconds,
+            measures.joinToString(", ") { m -> m?.let { "%.2f".format(Locale.US, it.score) } ?: "no face" }, kept, (System.nanoTime() - started) / 1e9))
+        return info
     }
 
     private fun cancel() {
@@ -326,11 +370,14 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
             done -> "Avatarınızı şimdi oluşturabilirsiniz"
             captureError != null -> captureError
             !ready -> "Kamera hazırlanıyor…"
+            // A few photos are taken at each pose and the best is kept: the head stays still until the last one.
+            capturing -> if (burstTaken < BURST) "Kıpırdamayın · ${minOf(burstTaken + 1, BURST)} / $BURST" else "En iyi kare seçiliyor"
             else -> advice.text
         }
         detail.setTextColor(when {
             problem != null || done || !ready -> Color.argb(166, 255, 255, 255)
             captureError != null -> Ui.caution
+            capturing -> Ui.good
             advice is GuideAdvice.Good -> Ui.good
             else -> Color.argb(166, 255, 255, 255)
         })
@@ -406,10 +453,13 @@ class CaptureScreen(context: Context, private val root: File, private val onFini
         ready = false
         guide.close()
         camera.close()
+        if (!capturing) meter?.close()          // while a pose is being chosen the meter is still at work; it goes with the screen then
+        meter = null
     }
 
     private companion object {
         const val VIEWS = 3
+        const val BURST = 3                 // photos taken at each pose; the one that scores highest is kept
         const val HOLD_SECONDS = 0.9
         const val HOLD_SECONDS_SIDE = 0.7
         const val GRACE_NANOS = 350_000_000L

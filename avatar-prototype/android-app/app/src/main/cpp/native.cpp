@@ -16,6 +16,7 @@
 #include "avatar_core_avatar.h"
 #include "avatar_core_capture.h"
 #include "avatar_core_control.h"
+#include "avatar_core_quality.h"
 #include "avatar_core_fixture.h"
 #include "avatar_core_speech.h"
 #include "avatar_renderer.h"
@@ -467,6 +468,28 @@ Java_com_emrehan_avatarproto_Native_restingValue(JNIEnv* env, jclass, jfloatArra
     float rest = avc_resting_value(v, int(n));
     env->ReleaseFloatArrayElements(values, v, JNI_ABORT);
     return rest;
+}
+
+// How good a photo is for making the avatar from (avc_measure_photo): its sharpness, how open the eyes and the
+// mouth are, the score and the face's width in pixels, into `out` (five values). `pixels`: the upright photo,
+// row by row, `channels` bytes a pixel; `landmarks`: MediaPipe's 478 face points, x and y in pixels.
+// False when the photo cannot be measured.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_measurePhoto(JNIEnv* env, jclass, jbyteArray pixels, jint width, jint height, jint channels,
+                                                 jfloatArray landmarks, jfloatArray out) {
+    if (width < 1 || height < 1 || env->GetArrayLength(pixels) < jsize(width) * height * channels ||
+        env->GetArrayLength(landmarks) < 478 * 2 || env->GetArrayLength(out) < 5) return JNI_FALSE;
+    jbyte* p = env->GetByteArrayElements(pixels, nullptr);
+    jfloat* l = env->GetFloatArrayElements(landmarks, nullptr);
+    avc_photo_quality q = {};
+    char error[256] = "";
+    int failed = avc_measure_photo(reinterpret_cast<const unsigned char*>(p), width, height, channels, l, &q, error, sizeof(error));
+    env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
+    env->ReleaseByteArrayElements(pixels, p, JNI_ABORT);
+    if (failed) return JNI_FALSE;
+    const jfloat values[5] = {q.sharpness, q.eyes_open, q.mouth_open, q.score, jfloat(q.face_width)};
+    env->SetFloatArrayRegion(out, 0, 5, values);
+    return JNI_TRUE;
 }
 
 // 0..1: how much the live face counts right now.

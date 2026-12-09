@@ -953,6 +953,83 @@ Instruments'ın Display ve GPU araçları kayıt sırasında Mac'in geçici klas
 uzun kayıtlarda bu iki aracı açmıyor, diske sığmayacak kaydı başlatmıyor, disk azalırsa
 kaydı durduruyor ve `xctrace`'in geride bıraktığı çalışma dosyasını siliyor.
 
+## Çekimde kalite ölçüsü: her duruşta birkaç fotoğraf, en iyisi kalır (9 Aralık 2026)
+
+Çekim her duruşta tek fotoğraf çekiyordu; o tek kare bulanıksa (el ya da baş oynadıysa, netleme
+kaçtıysa) ya da kişi tam o anda göz kırptıysa avatar o kareden yapılıyordu. Artık her duruşta art
+arda **üç** fotoğraf çekiliyor, her biri ölçülüyor ve oturuma yalnızca en yüksek puanlısı
+yazılıyor. Oturumun biçimi değişmedi (`NN_etiket.jpg/.json/.depth`): boru hattı, Mac araçları ve
+eski oturumlar olduğu gibi çalışıyor.
+
+**Ölçü** ortak C++ kodunda (`core/src/quality.cpp`, `core/include/avatar_core_quality.h`), iki
+telefonda aynı; fotoğraf, boru hattının çalıştığı hâliyle (dik, uzun kenarı en çok 1600 px) ve
+içinde bulunan 478 yüz noktasıyla ölçülür:
+
+| Ölçü | Nasıl | Ne yakalar |
+|---|---|---|
+| `sharpness` | Yüz noktalarının dış çizgisi içinde, gri görüntünün 4 komşulu Laplace'ının karekök ortalaması, ortalama parlaklığa bölünür (×100). Yüz kutusu en çok 512 hücre genişliğe indirilir, böylece yüzün karedeki boyu sonucu değiştirmez | Netleme kaçması, hareket bulanıklığı |
+| `eyes_open` | İki gözde kapak aralığının göz genişliğine oranı (noktalar 159–145, 386–374; 33–133, 362–263) | Göz kırpma |
+| `mouth_open` | Dudak aralığının ağız genişliğine oranı (13–14; 61–291) | Konuşurken ya da gülerken çekilmiş kare |
+
+Puan: `sharpness × (0,2 + 0,8·G) × (0,5 + 0,5·A)`; G gözler 0,10'da 0, 0,20'de 1; A ağız 0,03'te
+1, 0,12'de 0. Yani gözü kapalı bir kare puanının beşte birine, ağzı açık bir kare yarısına iner;
+gözler açık ve ağız kapalıyken sıralamayı keskinlik belirler. Eşiklerin dayanağı kayıtlı
+çekimlerdir: dinlenen yüzlerde göz oranı 0,21–0,40, ağız oranı en çok 0,03; kayıtlı canlı
+görüntülerde MediaPipe'ın "göz kapalı" dediği karelerde göz oranı 0,03–0,11, ağzı açık karelerde
+ağız oranı 0,1–0,9.
+
+**Ölçü işe yarıyor mu?** `tools/eval_quality.py` gerçek çekimlerin her fotoğrafını bilinen
+biçimlerde bozar (bozma, kaydedilmiş fotoğrafın pikselleriyle; sonra ölçüm boyutuna indirilir) ve
+keskinliğin ne kadarının kaldığını yazar. Kayıtlı iPhone çekimleri (44 fotoğraf, 14 oturum) ve sekiz
+kişinin çekimleri (24 fotoğraf):
+
+| Bozma | Kalan keskinlik, 44 fotoğraf (en az – ortanca – en çok) | 24 fotoğraf | Bozulmamış kare daha yüksek puan alıyor |
+|---|---|---|---|
+| Netleme kaçmış, 1 px | 0,60 – 0,66 – 0,73 | 0,62 – 0,67 – 0,75 | 44 / 44 ve 24 / 24 |
+| Netleme kaçmış, 2 px | 0,29 – 0,34 – 0,46 | 0,30 – 0,36 – 0,47 | hepsi |
+| Netleme kaçmış, 4 px | 0,09 – 0,14 – 0,27 | 0,09 – 0,16 – 0,21 | hepsi |
+| Yana kaymış, 4 px | 0,71 – 0,75 – 0,80 | 0,72 – 0,77 – 0,82 | hepsi |
+| Yana kaymış, 8 px | 0,44 – 0,52 – 0,60 | 0,48 – 0,54 – 0,62 | hepsi |
+| Yana kaymış, 16 px | 0,30 – 0,36 – 0,44 | 0,32 – 0,37 – 0,48 | hepsi |
+| Aşağı kaymış, 8 px | 0,47 – 0,57 – 0,63 | 0,46 – 0,55 – 0,68 | hepsi |
+| Yeniden kaydedilmiş, JPEG 85 | 1,01 – 1,02 – 1,07 | 1,01 – 1,02 – 1,05 | — (bozulma sayılmıyor) |
+| Yeniden kaydedilmiş, JPEG 50 | 0,96 – 1,00 – 1,01 | 0,98 – 1,00 – 1,01 | — |
+
+12 megapiksellik fotoğrafta 1 piksellik bir bulanıklık bile keskinliği üçte bir düşürüyor ve 68
+fotoğrafın 68'inde bozulmamış kare seçiliyor; JPEG sıkıştırması ölçüyü oynatmıyor (%±7 içinde).
+Dinlenen yüzlerde keskinlik 4,1–17,3 (ortanca 9,5; sekiz kişide 6,1–15,6): mutlak değer kişiye,
+ışığa ve sakala göre değişir, bu yüzden ölçü bir eşik olarak değil **aynı duruşun kareleri
+arasında sıralama** olarak kullanılır.
+
+**Çekimde.** iPhone'da `CameraModel.capture(label:)` üç pozlamayı art arda ister (derinlikleriyle),
+kareleri bellekte tutar; `PhotoMeter` (`PhotoQuality.swift`) her birini ölçer, en iyisi oturumun
+sıradaki çekimi olarak yazılır. Android'de `FrontCamera.captureBurst` üç kareyi oturumun `adaylar`
+klasörüne yazar, `PhotoMeter.kt` ölçer (JNI: `Native.measurePhoto`), en iyisi yerine taşınır,
+ötekiler silinir. İkisi de her duruşun bütün adaylarının ölçülerini ve hangisinin kaldığını
+oturumun `quality.json` dosyasına yazar (boru hatları bu dosyayı çekim saymaz). Hiçbir karede yüz
+bulunamazsa ilk kare kalır. Ekranda çekim sırasında "Kıpırdamayın · 2 / 3", ardından "En iyi kare
+seçiliyor" yazar. Seçilmeyen kareler `-keepburst` (iPhone) ya da `--ez keepburst true` (Android)
+ile `adaylar` klasöründe bırakılır.
+
+**Telefonda, kamera açılmadan.** `-quality <oturum>` (iPhone) ve `--es photoquality <klasör>`
+(Android) kayıtlı fotoğrafları çekimin kullandığı kodla ölçer. iPhone 13'te beş fotoğraflı bir
+oturumda fotoğraf başına 103–158 ms (12 megapikseli açma, küçültme, yüz noktaları ve ölçü; ilki
+modelin ısınmasıyla 158); üç adayın seçimi yaklaşık 0,35 sn. Aynı fotoğraflarda Mac ile iPhone:
+keskinlik %1–4 (küçültme yöntemi farklı), göz oranı en çok 0,014, ağız oranı en çok 0,006 ayrı.
+Boru hattındaki dik çizim ortak bir işleve alındı; aynı oturumun oturtma sonucu öncekiyle bayt
+bayt aynı.
+
+**Denetim.** `tests/run.py` içinde yeni `[repo]` denetimi: C++ ölçüsü NumPy ikiziyle
+(`tests/reference.py`, `photo_quality`) uydurma yedi fotoğrafta karşılaştırılır (gri, RGB ve
+dört kanallı; fark en çok 5·10⁻⁸), bulanıklığın, kapalı gözün ve açık ağzın puanı düşürdüğü ve
+programın seçtiği karenin beklenen kare olduğu denetlenir. `core/build/quality_cli` aynı ölçüyü
+Mac'te bir paket dosyasındaki fotoğraflar için yazar.
+
+**Henüz ölçülmeyen.** Üç pozlamanın telefonda ne kadar sürdüğü ve aynı duruşun üç karesinin
+gerçekte ne kadar ayrıştığı gerçek bir çekimle ölçülecek (uygulama her duruş için bir `BURST`
+satırı yazar: süre, üç puan, kalan kare). Android sürümü derleniyor; Galaxy A56'da kayıtlı
+fotoğraflarla sınaması telefon bağlanınca yapılacak. Puanda derinlik haritasının doluluğu yok.
+
 ## Deneme: ortak kod yerine her platformda ayrı yazım (dal `platform-native`, 8–9 Aralık 2026)
 
 Telefonda çalışan çekirdek (`core/`: oturtma, doku, avatar dosyaları, çekimden avatara, ses,
@@ -2341,7 +2418,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 
 | Tür | Ne gerekir | Neyi denetler |
 |---|---|---|
-| `[repo]` | Yalnızca bu depo (Python ortamı ve derleyici) | Ortak C++ kodu derlenir ve **ikinci, bağımsız bir uygulamayla** karşılaştırılır: `tests/reference.py` ses yolunun tamamını NumPy'da yeniden yazar (16 kHz'e çevirme, mel, ağ, eşleme, çene kazancı, sınırlama, yumuşatma, M/B/P). Girdi, uydurma bir ağ ve uydurma kliplerdir |
+| `[repo]` | Yalnızca bu depo (Python ortamı ve derleyici) | Ortak C++ kodu derlenir ve **ikinci, bağımsız bir uygulamayla** karşılaştırılır: `tests/reference.py` ses yolunun tamamını NumPy'da yeniden yazar (16 kHz'e çevirme, mel, ağ, eşleme, çene kazancı, sınırlama, yumuşatma, M/B/P). Girdi, uydurma bir ağ ve uydurma kliplerdir. Çekimin fotoğraf kalite ölçüsü de aynı yolla, uydurma fotoğraflarda denetlenir |
 | `[files]` | Depoda olmayan dosyalar (şablon, gerçek ses modeli, paketteki klipler, `out/` altındaki örnekler) | Oturtma ve doku pişirmenin Python başvurusuyla, gerçek ses modelinin iPhone'un Core ML yoluyla aynı sonucu vermesi. Dosya yoksa denetim atlanır ve nedenini yazar (`--require-files` atlamayı hata sayar) |
 | `[iphone]` | Bağlı, kilidi açık iPhone; uygulama kurulu | Uygulama telefonda arayüzsüz çalıştırılır, ürettiği burada denetlenir |
 
@@ -2427,6 +2504,9 @@ swift tools/scenekit_play.swift out/kisi/avatar.scn take.json out/kisi/frames
 .venv/bin/python tools/fsmview.py ~/Downloads/fsmview_trainset --sheet     # ön / sol / sağ kamerayı seçer
 .venv/bin/python tools/eval_fsmview.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"
 .venv/bin/python tools/eval_ceiling.py ~/Downloads/fsmview_trainset --shapes "$HOME/Downloads/fsmview_trainset 2"   # sonucu ne sınırlıyor?
+
+# Çekimin kalite ölçüsü gerçek fotoğraflarda bulanık kareyi net olandan ayırıyor mu? (yalnızca sayılar)
+.venv/bin/python tools/eval_quality.py out/captures_iphone
 
 # Birden çok kişinin iPhone çekiminde (klasörde kişi başına bir oturum): oturtmanın görmediği derinliğe
 # uzaklık; sonra her kişinin avatarı, altı pozda çizimi ve rig ölçüleri

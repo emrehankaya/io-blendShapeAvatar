@@ -264,3 +264,109 @@ def speech(model: dict, samples: np.ndarray, rate: float, config: str = CONFIG, 
         for name in ("mouthPressLeft", "mouthPressRight"):
             frames[:, column[name]] = np.where(shut > 0, np.maximum(frames[:, column[name]], 0.2 * shut), frames[:, column[name]])
     return {"mel": mel, "model_scores": scores, "avatar_frames": frames}
+
+
+# ------------------------------------------------------------------------------- photo quality
+# The second implementation of core/src/quality.cpp (see core/include/avatar_core_quality.h for what is measured).
+
+EYES = ((33, 133, 159, 145), (362, 263, 386, 374))      # corners and the middle of the lids
+MOUTH = (61, 291, 13, 14)                               # corners and the middle of the lips' inner edges
+
+
+def outline(points: np.ndarray) -> np.ndarray:
+    """The outline round the points (Andrew's monotone chain), each corner once."""
+    ordered = sorted(map(tuple, points))
+
+    def half(sequence):
+        out = []
+        for q in sequence:
+            while len(out) >= 2 and (out[-1][0] - out[-2][0]) * (q[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0]) <= 0:
+                out.pop()
+            out.append(q)
+        return out[:-1]
+
+    return np.array(half(ordered) + half(reversed(ordered)))
+
+
+def quality_score(sharpness: float, eyes_open: float, mouth_open: float) -> float:
+    eyes = min(max((eyes_open - 0.10) / 0.10, 0.0), 1.0)
+    mouth = min(max((0.12 - mouth_open) / 0.09, 0.0), 1.0)
+    return sharpness * (0.2 + 0.8 * eyes) * (0.5 + 0.5 * mouth)
+
+
+def photo_quality(image: np.ndarray, landmarks: np.ndarray) -> dict:
+    """image: (h, w) or (h, w, 3|4) uint8, upright; landmarks: (478, 2) pixels."""
+    points = np.asarray(landmarks, dtype=np.float32).astype(np.float64)
+    gap = lambda a, b: float(np.hypot(*(points[a] - points[b])))  # noqa: E731
+    eyes_open = sum(gap(e[2], e[3]) for e in EYES) / sum(gap(e[0], e[1]) for e in EYES)
+    mouth_open = gap(MOUTH[2], MOUTH[3]) / gap(MOUTH[0], MOUTH[1])
+
+    pixels = np.asarray(image)
+    grey = pixels.astype(np.float64) if pixels.ndim == 2 or pixels.shape[2] == 1 else pixels[..., :3].astype(np.float64) @ np.array([0.299, 0.587, 0.114])
+    grey = grey.reshape(grey.shape[0], grey.shape[1])
+    height, width = grey.shape
+    skin = points[:468]
+    x0 = int(min(max(np.floor(skin[:, 0].min()), 0), width - 1))
+    x1 = int(min(max(np.ceil(skin[:, 0].max()), 0), width - 1))
+    y0 = int(min(max(np.floor(skin[:, 1].min()), 0), height - 1))
+    y1 = int(min(max(np.ceil(skin[:, 1].max()), 0), height - 1))
+    box_w, box_h = x1 - x0 + 1, y1 - y0 + 1
+    step = max(1.0, box_w / 512)
+    grid_w, grid_h = int(np.floor(box_w / step)), int(np.floor(box_h / step))
+
+    def spans(count: int, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
+        edges = np.floor(np.arange(count + 1) * step).astype(int)
+        return first + edges[:-1], np.minimum(first + np.maximum(edges[:-1] + 1, edges[1:]), last + 1)
+
+    xa, xb = spans(grid_w, x0, x1)
+    ya, yb = spans(grid_h, y0, y1)
+    total = np.zeros((height + 1, width + 1))
+    total[1:, 1:] = grey.cumsum(0).cumsum(1)
+    grid = (total[np.ix_(yb, xb)] - total[np.ix_(ya, xb)] - total[np.ix_(yb, xa)] + total[np.ix_(ya, xa)]) / np.outer(yb - ya, xb - xa)
+
+    hull = outline(skin)
+    cx = x0 + (np.arange(1, grid_w - 1) + 0.5) * step
+    cy = y0 + (np.arange(1, grid_h - 1) + 0.5) * step
+    inside = np.ones((grid_h - 2, grid_w - 2), dtype=bool)
+    for k in range(len(hull)):
+        a, b = hull[k], hull[(k + 1) % len(hull)]
+        inside &= (b[0] - a[0]) * (cy[:, None] - a[1]) - (b[1] - a[1]) * (cx[None, :] - a[0]) >= 0
+    laplacian = grid[1:-1, :-2] + grid[1:-1, 2:] + grid[:-2, 1:-1] + grid[2:, 1:-1] - 4 * grid[1:-1, 1:-1]
+    sharpness = 100 * np.sqrt((laplacian[inside] ** 2).mean()) / max(grid[1:-1, 1:-1][inside].mean(), 1.0)
+    return {"sharpness": float(sharpness), "eyes_open": eyes_open, "mouth_open": mouth_open,
+            "score": quality_score(float(sharpness), eyes_open, mouth_open), "face_width": box_w}
+
+
+def make_face(seed: int = 11, width: int = 900, height: int = 1200) -> tuple[np.ndarray, np.ndarray]:
+    """A made-up photo (fine and coarse texture, no face in it) and made-up landmarks: points inside an oval, with
+    resting eyes and a shut mouth at MediaPipe's landmark numbers."""
+    rng = np.random.default_rng(seed)
+    fine = rng.normal(0, 1, (height, width, 3))
+    coarse = np.kron(rng.normal(0, 1, (height // 30, width // 30, 3)), np.ones((30, 30, 1)))
+    for _ in range(2):          # soften both a little, as a lens does
+        fine = (fine + np.roll(fine, 1, 0) + np.roll(fine, 1, 1) + np.roll(fine, (1, 1), (0, 1))) / 4
+    image = np.clip(128 + 28 * fine + 30 * coarse, 0, 255).astype(np.uint8)
+    angle = rng.uniform(0, 2 * np.pi, 478)
+    radius = np.sqrt(rng.uniform(0, 1, 478))
+    radius[:40] = 1                                                 # some on the oval itself
+    points = np.stack([width * 0.5 + 0.367 * width * radius * np.cos(angle), height * 0.5 + 0.358 * height * radius * np.sin(angle)], axis=1)
+    return image, set_face(points, eyes=0.30, mouth=0.02)
+
+
+def set_face(points: np.ndarray, eyes: float, mouth: float) -> np.ndarray:
+    """The landmarks with the eyes opened by `eyes` (lid gap over eye width) and the mouth by `mouth` (lip gap over mouth width)."""
+    out = np.array(points, dtype=np.float64)
+    for corner_a, corner_b, upper, lower, x in ((33, 133, 159, 145, 350.0), (362, 263, 386, 374, 550.0)):
+        out[corner_a], out[corner_b] = (x - 50, 520), (x + 50, 520)
+        out[upper], out[lower] = (x, 520 - 50 * eyes), (x, 520 + 50 * eyes)
+    out[61], out[291] = (380, 760), (520, 760)
+    out[13], out[14] = (450, 760 - 70 * mouth), (450, 760 + 70 * mouth)
+    return out.astype(np.float32)
+
+
+def blurred(image: np.ndarray, times: int) -> np.ndarray:
+    """The photo with each pixel the mean of itself and its eight neighbours, `times` times over."""
+    out = image.astype(np.float64)
+    for _ in range(times):
+        out = sum(np.roll(out, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+    return np.clip(np.round(out), 0, 255).astype(np.uint8)

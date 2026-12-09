@@ -553,6 +553,16 @@ final class AvatarPipeline {
         }
         let scale = min(1.0, Double(maxSide) / Double(max(w, h)))
         let outW = Int((Double(w) * scale).rounded()), outH = Int((Double(h) * scale).rounded())
+        let (upright, rgba) = try drawUpright(stored, turns: turns, width: outW, height: outH)
+        let kx = Double(outW) / Double(w), ky = Double(outH) / Double(h)
+        K = [K[0] * kx, K[1] * ky, K[2] * kx, K[3] * ky]
+        return Shot(name: name, width: outW, height: outH, image: upright, K: K,
+                    depth: depth, depthWidth: dw, depthHeight: dh, depthK: depthK, rgba: rgba)
+    }
+
+    /// The stored pixels turned upright (`turns` quarter turns counter-clockwise) and drawn `width` x `height`:
+    /// as a picture and as its bytes, row by row, four a pixel.
+    static func drawUpright(_ stored: CGImage, turns: Int, width outW: Int, height outH: Int) throws -> (CGImage, [UInt8]) {
         // Draw in the photo's own colour space (iPhone photos are Display P3), so the pixel values
         // stay exactly as stored. The Mac pipeline reads them the same way; neither converts to sRGB.
         let space = stored.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
@@ -581,9 +591,17 @@ final class AvatarPipeline {
         for y in 0..<outH {                                          // the context may pad its rows
             rgba.withUnsafeMutableBytes { $0.baseAddress!.advanced(by: y * outW * 4).copyMemory(from: base.advanced(by: y * rowBytes), byteCount: outW * 4) }
         }
-        let kx = Double(outW) / Double(w), ky = Double(outH) / Double(h)
-        K = [K[0] * kx, K[1] * ky, K[2] * kx, K[3] * ky]
-        return Shot(name: name, width: outW, height: outH, image: upright, K: K,
-                    depth: depth, depthWidth: dw, depthHeight: dh, depthK: depthK, rgba: rgba)
+        return (upright, rgba)
+    }
+
+    /// A photo as the pipeline takes it in: upright by its EXIF tag and at most `maxSide` on its long side.
+    /// What a photo is measured on when the best of several is chosen at capture (PhotoMeter).
+    static func uprightPhoto(_ stored: CGImage, exifOrientation: Int) throws -> (image: CGImage, rgba: [UInt8], width: Int, height: Int) {
+        let turns = turnsForExif[exifOrientation] ?? 0
+        let w = turns % 2 == 0 ? stored.width : stored.height, h = turns % 2 == 0 ? stored.height : stored.width
+        let scale = min(1.0, Double(maxSide) / Double(max(w, h)))
+        let outW = Int((Double(w) * scale).rounded()), outH = Int((Double(h) * scale).rounded())
+        let (image, rgba) = try drawUpright(stored, turns: turns, width: outW, height: outH)
+        return (image, rgba, outW, outH)
     }
 }

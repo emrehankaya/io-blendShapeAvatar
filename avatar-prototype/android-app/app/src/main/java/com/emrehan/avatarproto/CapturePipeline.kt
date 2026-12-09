@@ -33,6 +33,44 @@ object CapturePipeline {
     // EXIF orientation -> quarter turns counter-clockwise that make the stored pixels upright.
     private val exifTurns = mapOf(1 to 0, 3 to 2, 6 to 3, 8 to 1)
 
+    /** Quarter turns counter-clockwise that make a photo with this EXIF orientation upright. */
+    fun turnsFor(exifOrientation: Int) = exifTurns[exifOrientation] ?: 0
+
+    /**
+     * A photo as the pipeline takes it in: `bitmap` is upright and at most MAX_SIDE on its long side.
+     * fullWidth: the file's own width; storedWidth x storedHeight: what the decoder handed over, before the turn.
+     */
+    class Upright(val bitmap: Bitmap, val fullWidth: Int, val storedWidth: Int, val storedHeight: Int)
+
+    /**
+     * Reads a photo upright (`turns` quarter turns counter-clockwise) and at most MAX_SIDE on its long side.
+     * The decoder halves it first (averaging, inside the JPEG decoder) so that the last step shrinks by less than two.
+     * Also what a photo is measured on when the best of several is chosen at capture (PhotoMeter).
+     */
+    fun upright(file: File, turns: Int): Upright {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0) throw IllegalStateException("${file.name} okunamadı")
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        val stored = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }) ?: throw IllegalStateException("${file.name} okunamadı")       // pixel data as stored: no EXIF turn
+        val w = if (turns % 2 == 0) stored.width else stored.height
+        val h = if (turns % 2 == 0) stored.height else stored.width
+        val scale = minOf(1.0, MAX_SIDE.toDouble() / maxOf(w, h)).toFloat()
+        val matrix = Matrix().apply {
+            postRotate(-90f * turns)                               // positive angles turn clockwise on screen
+            postScale(scale, scale)
+        }
+        val turned = Bitmap.createBitmap(stored, 0, 0, stored.width, stored.height, matrix, true)
+        val storedWidth = stored.width
+        val storedHeight = stored.height
+        if (turned !== stored) stored.recycle()
+        return Upright(turned, bounds.outWidth, storedWidth, storedHeight)
+    }
+
     class Stage(val name: String, val seconds: Double)
     class Prepared(val shots: Int, val withDepth: Boolean, val withNormals: Boolean, val stages: List<Stage>)
 
@@ -86,36 +124,20 @@ object CapturePipeline {
                 val lens = info.getJSONArray("intrinsics").let { a -> DoubleArray(4) { a.getDouble(it) } }
                 val reference = info.optDouble("referenceWidth", 0.0)
 
-                // 1. The photo, upright and at most MAX_SIDE on its long side. The decoder halves it
-                // first (averaging, inside the JPEG decoder) so that the last step shrinks by less than two.
+                // 1. The photo, upright and at most MAX_SIDE on its long side.
                 val (upright, K) = timed("fotoğrafları açma") {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(File(folder, file).path, bounds)
-                    if (bounds.outWidth <= 0) throw IllegalStateException("$file okunamadı")
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
-                    val stored = BitmapFactory.decodeFile(File(folder, file).path, BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    }) ?: throw IllegalStateException("$file okunamadı")       // pixel data as stored: no EXIF turn
-                    var w = stored.width
-                    var h = stored.height
-                    val full = if (reference > 0) reference else bounds.outWidth.toDouble()
-                    var k = DoubleArray(4) { lens[it] * bounds.outWidth / full * w / bounds.outWidth }
+                    val photo = upright(File(folder, file), turns)
+                    var w = photo.storedWidth
+                    var h = photo.storedHeight
+                    val full = if (reference > 0) reference else photo.fullWidth.toDouble()
+                    var k = DoubleArray(4) { lens[it] * photo.fullWidth / full * w / photo.fullWidth }
                     for (i in 0 until turns) {
                         k = doubleArrayOf(k[1], k[0], k[3], w - k[2])
                         w = h.also { h = w }
                     }
-                    val scale = minOf(1.0, MAX_SIDE.toDouble() / maxOf(w, h)).toFloat()
-                    val matrix = Matrix().apply {
-                        postRotate(-90f * turns)                               // positive angles turn clockwise on screen
-                        postScale(scale, scale)
-                    }
-                    val turned = Bitmap.createBitmap(stored, 0, 0, stored.width, stored.height, matrix, true)
-                    if (turned !== stored) stored.recycle()
-                    val kx = turned.width.toDouble() / w
-                    val ky = turned.height.toDouble() / h
-                    Pair(turned, doubleArrayOf(k[0] * kx, k[1] * ky, k[2] * kx, k[3] * ky))
+                    val kx = photo.bitmap.width.toDouble() / w
+                    val ky = photo.bitmap.height.toDouble() / h
+                    Pair(photo.bitmap, doubleArrayOf(k[0] * kx, k[1] * ky, k[2] * kx, k[3] * ky))
                 }
                 val width = upright.width
                 val height = upright.height

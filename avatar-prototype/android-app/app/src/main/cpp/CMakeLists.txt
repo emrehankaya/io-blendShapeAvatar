@@ -18,6 +18,7 @@ add_library(avatarproto SHARED
         ${CORE}/src/capture.cpp
         ${CORE}/src/speech.cpp
         ${CORE}/src/control.cpp
+        ${CORE}/src/quality.cpp
         ${ROOT}/filament_renderer/avatar_renderer.cpp)
 target_include_directories(avatarproto PRIVATE ${CORE}/include ${CORE}/src ${ROOT}/filament_renderer ${FILAMENT}/include)
 target_compile_options(avatarproto PRIVATE -O2)

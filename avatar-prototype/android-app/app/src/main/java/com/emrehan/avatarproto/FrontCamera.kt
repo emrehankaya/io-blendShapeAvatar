@@ -177,28 +177,35 @@ class FrontCamera(context: Context) {
     }
 
     /**
-     * Takes one photo and saves it as `folder/name.jpg` with its record `folder/name.json`.
-     * onDone gets the record, or null and what went wrong.
+     * Takes `count` photos one after the other, of which the caller keeps the best (PhotoMeter): they are saved
+     * as `folder/adaylar/name_0.jpg`, `name_1.jpg`, ... onTaken is told after each how many have arrived;
+     * onDone gets the files that were saved (fewer than `count` when one failed after others had arrived),
+     * or an empty list and what went wrong.
      */
-    fun capture(folder: File, name: String, label: String, onDone: (JSONObject?, String?) -> Unit) {
+    fun captureBurst(folder: File, name: String, count: Int, onTaken: (Int) -> Unit, onDone: (List<File>, String?) -> Unit) {
         val camera = device
         val current = session
         val photos = reader
-        if (camera == null || current == null || photos == null) return onDone(null, "Kamera hazır değil")
-        handler.post {
+        if (camera == null || current == null || photos == null) return onDone(emptyList(), "Kamera hazır değil")
+        val saved = ArrayList<File>()
+        val candidates = File(folder, "adaylar")
+        fun finish(error: String?) = main.post { if (saved.isEmpty()) onDone(emptyList(), error ?: "Çekim başarısız") else onDone(saved, null) }
+        fun next() {
             try {
                 photos.setOnImageAvailableListener({ source ->
                     try {
                         val image = source.acquireNextImage() ?: return@setOnImageAvailableListener
                         val bytes = ByteArray(image.planes[0].buffer.remaining()).also { image.planes[0].buffer.get(it) }
                         image.close()
-                        val file = File(folder, "$name.jpg")
+                        candidates.mkdirs()
+                        val file = File(candidates, "${name}_${saved.size}.jpg")
                         file.writeBytes(bytes)
-                        val info = describe(file, label)
-                        File(folder, "$name.json").writeText(info.toString(2))
-                        main.post { onDone(info, null) }
+                        saved += file
+                        val arrived = saved.size
+                        main.post { onTaken(arrived) }
+                        if (arrived < count) next() else finish(null)
                     } catch (e: Exception) {
-                        main.post { onDone(null, "Fotoğraf kaydedilemedi: ${e.message}") }
+                        finish("Fotoğraf kaydedilemedi: ${e.message}")
                     }
                 }, handler)
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
@@ -209,13 +216,14 @@ class FrontCamera(context: Context) {
                 request.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                 current.capture(request.build(), object : CameraCaptureSession.CaptureCallback() {
                     override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, failure: CaptureFailure) {
-                        main.post { onDone(null, "Çekim başarısız (${failure.reason})") }
+                        finish("Çekim başarısız (${failure.reason})")
                     }
                 }, handler)
             } catch (e: Exception) {
-                main.post { onDone(null, "Çekim başarısız: ${e.message}") }
+                finish("Çekim başarısız: ${e.message}")
             }
         }
+        handler.post { next() }
     }
 
     fun close() {
@@ -231,7 +239,7 @@ class FrontCamera(context: Context) {
     }
 
     /** What the fit needs to know about a saved photo: its size, how to turn it upright and its lens values. */
-    private fun describe(file: File, label: String): JSONObject {
+    fun describe(file: File, label: String): JSONObject {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         val w = bounds.outWidth

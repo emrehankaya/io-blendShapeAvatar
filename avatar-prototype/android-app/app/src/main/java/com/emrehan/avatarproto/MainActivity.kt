@@ -51,6 +51,9 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    --ef rate 30: ask the display for that many frames a second instead of 60
  *                                    (--ef rate 0: leave the display alone, 120 on a 120 Hz screen)
  *   ... --es guidetest <folder>      runs the capture guidance's face measurement on the photos in <app folder>/<folder>
+ *   ... --es photoquality <folder>   scores the photos in <app folder>/<folder> with the code the capture uses to keep the
+ *                                    best of the several it takes at each pose (QUALITY lines); no camera
+ *   ... --ei capture 1 --ez keepburst true   the capture keeps the photos it did not choose, in the session's "adaylar" folder
  *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines).
  *                                    --es mirrorpictures <folder>: it follows the stored pictures in <app folder>/<folder>
  *                                    (a mirror recording's pictures) instead, and the camera stays shut, unless
@@ -102,6 +105,7 @@ class MainActivity : Activity(), Navigator {
             intent.getStringExtra("livetest") != null -> { tools(); inBackground { liveTest(intent.getStringExtra("livetest")!!) } }
             intent.getIntExtra("selftest", 0) > 0 -> { tools(); inBackground { selfTest() } }
             guideFolder != null -> { tools(); inBackground { guideTest(guideFolder) } }
+            intent.getStringExtra("photoquality") != null -> { tools(); inBackground { photoQuality(intent.getStringExtra("photoquality")!!) } }
             intent.getIntExtra("thumbs", 0) > 0 -> { tools(); inBackground { redrawThumbnails() } }
             intent.getIntExtra("capture", 0) > 0 -> capture()
             else -> home()
@@ -158,7 +162,7 @@ class MainActivity : Activity(), Navigator {
             return requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1)
         }
         show(CaptureScreen(this, shared, onFinish = { folder -> process(folder) }, onCancel = { home() },
-            logGuide = intent.getBooleanExtra("guidelog", false)), lightBars = false)
+            logGuide = intent.getBooleanExtra("guidelog", false), keepBurst = intent.getBooleanExtra("keepburst", false)), lightBars = false)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -398,6 +402,24 @@ class MainActivity : Activity(), Navigator {
         }
         guide.close()
         say("GUIDETEST done")
+    }
+
+    /** Scores the photos in a folder as the capture does when it keeps the best of a pose's several (PhotoMeter). No camera. */
+    private fun photoQuality(folder: String) {
+        val dir = File(shared, folder)
+        val photos = (dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
+        if (photos.isEmpty()) return say("QUALITY error: ${dir.path} içinde .jpg yok")
+        val meter = PhotoMeter(this)
+        for (photo in photos) {
+            val started = System.nanoTime()
+            val m = meter.measure(photo)
+            say("QUALITY ${photo.name}: " + (m?.let {
+                "sharpness %.3f, eyes %.3f, mouth %.3f, score %.3f (face %d px wide; %.0f ms)".format(java.util.Locale.US, it.sharpness, it.eyesOpen, it.mouthOpen,
+                    it.score, it.faceWidth, (System.nanoTime() - started) / 1e6)
+            } ?: "no face found"))
+        }
+        meter.close()
+        say("QUALITY done")
     }
 
     /**

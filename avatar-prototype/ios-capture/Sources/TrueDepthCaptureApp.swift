@@ -96,6 +96,12 @@ struct TrueDepthCaptureApp: App {
             Self.printPipeline(session: CommandLine.arguments[i + 1])
             exit(0)
         }
+        // `... -- -quality <session folder name>` measures a session's saved photos with the code the capture uses to
+        // choose the best of several (PhotoMeter), without the camera, for comparing with the Mac.
+        if let i = CommandLine.arguments.firstIndex(of: "-quality"), i + 1 < CommandLine.arguments.count {
+            PhotoMeter.printSession(CommandLine.arguments[i + 1])
+            exit(0)
+        }
         // `... -- -guidecheck <session folder name>` reads the head's turn from a session's saved photos with the
         // capture guide's own code (TurnMeter), without the camera, for comparing with the Mac.
         if let i = CommandLine.arguments.firstIndex(of: "-guidecheck"), i + 1 < CommandLine.arguments.count {

@@ -5,4 +5,5 @@
 #include "avatar_core_avatar.h"
 #include "avatar_core_speech.h"
 #include "avatar_core_control.h"
+#include "avatar_core_quality.h"
 #import "FilamentBridge.h"

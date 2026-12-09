@@ -183,6 +183,10 @@ struct CaptureScreen: View {
         if let problem = camera.problem { return problem }
         if done { return "Avatarınızı şimdi oluşturabilirsiniz" }
         if let error = camera.captureError { return error }
+        // A few photos are taken at each pose and the best is kept: the head stays still until the last one.
+        if camera.isCapturing {
+            return camera.burstTaken < CameraModel.burstCount ? "Kıpırdamayın · \(min(camera.burstTaken + 1, CameraModel.burstCount)) / \(CameraModel.burstCount)" : "En iyi kare seçiliyor"
+        }
         return advice.text
     }
 
@@ -312,6 +316,7 @@ struct CaptureScreen: View {
     private var detailColor: Color {
         if camera.problem != nil || done { return .white.opacity(0.65) }
         if camera.captureError != nil { return Theme.caution }
+        if camera.isCapturing { return Theme.good }
         return advice == .good ? Theme.good : .white.opacity(0.65)
     }
 

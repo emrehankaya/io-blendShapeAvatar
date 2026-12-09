@@ -30,6 +30,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 # AVC_CLI_DIR: a folder holding fit_cli, texture_cli, avatar_cli, capture_cli and speech_cli of another writing of the
 # shared code (the Swift or the Kotlin one), to hold it to the same checks. The C++ programs in core/build otherwise.
+# (A check whose program that folder lacks, such as quality_cli, is skipped.)
 CLI_DIR = Path(__import__("os").environ.get("AVC_CLI_DIR") or ROOT / "core/build").resolve()
 OTHER = bool(__import__("os").environ.get("AVC_CLI_DIR"))      # another writing is under test: keep its files apart
 TAG = CLI_DIR.name if OTHER else "core"
@@ -268,6 +269,52 @@ def controller(report: Report):
     sealed = re.search(r"live layer's lips shut where .*: largest difference from the expected weights ([0-9.e+-]+)", done.stdout)
     report.at_most("live layer's lips shut where the avatar parts them further than the tracker means: difference from the expected weights",
                    float(sealed.group(1)) if sealed else 1.0, 1e-4)
+
+
+def quality_cli(folder: Path, stem: str, photos: list[tuple[np.ndarray, np.ndarray]]) -> dict:
+    """What the photo-quality program gives for these (image, landmarks) pairs."""
+    program = CLI_DIR / "quality_cli"
+    if not program.exists():
+        raise Skip(f"{program.name} is not among the programs under test")
+    folder.mkdir(parents=True, exist_ok=True)
+    pack = {"count": np.array([len(photos)], dtype=np.int32)}
+    for i, (image, landmarks) in enumerate(photos):
+        pack[f"p{i}_image"] = np.ascontiguousarray(image, dtype=np.uint8)
+        pack[f"p{i}_landmarks"] = np.ascontiguousarray(landmarks, dtype=np.float32)
+    write_pack(folder / f"{stem}.pack", pack)
+    done = run([program, folder / f"{stem}.pack", folder / f"{stem}_out.pack"])
+    if done.returncode != 0:
+        raise Failure(f"quality_cli failed: {done.stderr.strip()}")
+    return read_pack(folder / f"{stem}_out.pack")
+
+
+def quality_against_reference(report: Report, got: dict, photos: list[tuple[np.ndarray, np.ndarray]], names: list[str]) -> list[dict]:
+    wanted = [reference.photo_quality(image, landmarks) for image, landmarks in photos]
+    for key, limit in (("sharpness", 1e-4), ("eyes_open", 1e-5), ("mouth_open", 1e-5), ("score", 1e-4)):
+        worst = max(abs(float(got[key][i]) - w[key]) / max(abs(w[key]), 1e-6) for i, w in enumerate(wanted))
+        report.at_most(f"{key}: C++ differs from the reference by a share of at most", worst, limit)
+    for name, w in zip(names, wanted):
+        report.note(f"{name}: sharpness {w['sharpness']:.3f}, eyes {w['eyes_open']:.3f}, mouth {w['mouth_open']:.3f}, score {w['score']:.3f}")
+    return wanted
+
+
+@check("repo", "photo quality: C++ against the NumPy reference; blur, shut eyes and an open mouth lower the score")
+def photo_quality(report: Report):
+    image, resting = reference.make_face()
+    shut_eyes = reference.set_face(resting, eyes=0.06, mouth=0.02)
+    open_mouth = reference.set_face(resting, eyes=0.30, mouth=0.30)
+    photos = [(reference.blurred(image, 2), resting), (image, shut_eyes), (image, resting), (image, open_mouth),
+              (reference.blurred(image, 1), resting), (image[..., 1:2], resting), (np.dstack([image, image[..., :1]]), resting)]
+    names = ["blurred twice", "eyes shut", "as it is", "mouth open", "blurred once", "grey only", "with a fourth channel"]
+    got = quality_cli(WORK / "quality", "made_up", photos)
+    wanted = quality_against_reference(report, got, photos, names)
+    score = [w["score"] for w in wanted]
+    report.true("blurring lowers the sharpness, more blur lowers it more", wanted[2]["sharpness"] > wanted[4]["sharpness"] > wanted[0]["sharpness"])
+    report.at_most("eyes shut: the score over the resting photo's", score[1] / score[2], 0.21)
+    report.at_most("mouth open: the score over the resting photo's", score[3] / score[2], 0.51)
+    report.equal("of the first four photos the one kept is number", int(np.argmax(got["score"][:4])), 2)
+    report.equal("the program's own choice among all seven is number", int(got["best"][0]), int(np.argmax(got["score"])))
+    report.at_most("a fourth channel changes the sharpness by a share of", abs(float(got["sharpness"][6]) - float(got["sharpness"][2])) / float(got["sharpness"][2]), 1e-6)
 
 
 @check("repo", "config: a mapping changes the weights as the reference says; a wrong one is refused")
