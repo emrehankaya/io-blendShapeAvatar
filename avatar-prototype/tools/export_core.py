@@ -46,6 +46,8 @@ def export_template(name: str = "ict") -> Path:
         # (the latter decide what hides what when a photo is projected onto the head).
         "uv": tpl.uv, "tri_corners": tpl.tri_corners,
         "skin_tris": np.nonzero(tpl.tri_subset == tpl.subset_id(tpl.skin))[0],
+        # The rest of the head's skin (the back of the head): with skin_tris, the surface hair grows on (core/src/hair.cpp).
+        "skin_extra_tris": np.nonzero(np.isin(tpl.tri_subset, [tpl.subset_id(n) for n in tpl.skin_extra]))[0],
         "draw_tris": np.nonzero(~np.isin(tpl.tri_subset, [tpl.subset_id(h) for h in tpl.hidden]))[0],
         "skin_tone": np.array(tpl.flat_colors.get(tpl.skin, (0.8, 0.62, 0.52)), dtype=np.float32) * 255.0,
         # For writing a drawable avatar: the template vertex of every drawn vertex, and the

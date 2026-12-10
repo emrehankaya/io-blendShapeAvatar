@@ -40,6 +40,7 @@
 #include <fstream>
 #include <deque>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 
@@ -90,6 +91,11 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
         else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
+        else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
+        else if (key == "hair") {
+            Hair h;
+            if (in >> h.mesh >> h.vertexCount >> h.indexCount >> h.texture >> h.texW >> h.texH) hair.push_back(h);
+        }
         else if (key == "part") {
             Part p;
             in >> p.name >> p.material >> p.offset >> p.count >> p.color[0] >> p.color[1] >> p.color[2] >> p.roughness >> p.texture >> p.texW >> p.texH;
@@ -146,6 +152,18 @@ struct Renderer::Impl {
     std::vector<Moves> avatarMoves, lashMoves;
     VertexBuffer* avatarVertices = nullptr;
     VertexBuffer* lashVertices = nullptr;
+    // The person's hair (see hair): each piece a mesh of its own. A vertex of the shell on the head is tied to a vertex
+    // of the avatar and moves as that one does (the scalp moves a little with the brows); the curtain stands still.
+    struct HairPiece {
+        utils::Entity entity;
+        VertexBuffer* vertices = nullptr;
+        std::vector<uint8_t> data, pixels;
+        std::vector<float> rest;
+        std::vector<quatf> quats;
+        std::vector<Moves> moves;
+        bool moving = false;
+    };
+    std::vector<std::unique_ptr<HairPiece>> hairPieces;
     bool moved = false;         // the vertices have been handed over at least once
 
     static std::vector<Moves> movesOf(const float* deltas, size_t shapes, size_t n) {
@@ -427,6 +445,83 @@ struct Renderer::Impl {
         hasLashes = true;
     }
 
+    // The person's own hair (the avatar's `hair` lines; hair.filamat beside the other materials). Without the material
+    // (resources from before the hair existed) or with `showhair 0` the avatar is drawn bald, as before.
+    void hair(const std::string& materialDir) {
+        if (job.hair.empty() || !job.showHair) return;
+        { std::ifstream f(materialDir + "/hair.filamat", std::ios::binary); if (!f) return; }
+        packages["hair"] = readFile(materialDir + "/hair.filamat");
+        Material* material = Material::Builder().package(packages["hair"].data(), packages["hair"].size()).build(*engine);
+        if (!material) throw std::runtime_error("material 'hair' was not built for this platform");
+        materialList.push_back(material);
+        const size_t drawn = (size_t) job.vertexCount;
+        for (const Hair& h : job.hair) {
+            auto piece = std::make_unique<HairPiece>();
+            const size_t n = (size_t) h.vertexCount, m = (size_t) h.indexCount;
+            auto inFolder = [&](const std::string& name) { return name[0] == '/' ? name : job.dir + "/" + name; };
+            piece->data = readFile(inFolder(h.mesh));
+            piece->pixels = readFile(inFolder(h.texture));
+            if (!n || !m || piece->data.size() != n * 36 + m * 4 || piece->pixels.size() != (size_t) h.texW * h.texH * 4)
+                throw std::runtime_error("hair files do not match the job: " + h.mesh);
+            const size_t normalsAt = n * 12, uvsAt = n * 24, anchorsAt = n * 32, indicesAt = n * 36;
+            const float* positions = (const float*) piece->data.data();
+            const int32_t* anchors = (const int32_t*) (piece->data.data() + anchorsAt);
+            piece->rest.assign(positions, positions + n * 3);
+            piece->quats.resize(n);
+            auto* orientation = geometry::SurfaceOrientation::Builder().vertexCount(n)
+                    .normals((const float3*) (piece->data.data() + normalsAt)).build();
+            orientation->getQuats(piece->quats.data(), n);
+            delete orientation;
+
+            VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(3)
+                    .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                    .attribute(VertexAttribute::TANGENTS, 1, VertexBuffer::AttributeType::FLOAT4)
+                    .attribute(VertexAttribute::UV0, 2, VertexBuffer::AttributeType::FLOAT2)
+                    .build(*engine);
+            vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(piece->rest.data(), piece->rest.size() * sizeof(float)));
+            vb->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(piece->quats.data(), n * sizeof(quatf)));
+            vb->setBufferAt(*engine, 2, VertexBuffer::BufferDescriptor(piece->data.data() + uvsAt, n * 8));
+            IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) m).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+            ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(piece->data.data() + indicesAt, m * 4));
+            piece->vertices = vb;
+
+            // Which of the piece's vertices each of the avatar's carries along, and so what every shape does to the piece.
+            std::vector<std::vector<uint32_t>> tied(drawn);
+            for (size_t i = 0; i < n; i++)
+                if (anchors[i] >= 0 && (size_t) anchors[i] < drawn) { tied[(size_t) anchors[i]].push_back((uint32_t) i); piece->moving = true; }
+            if (piece->moving) {
+                piece->moves.resize(avatarMoves.size());
+                for (size_t k = 0; k < avatarMoves.size(); k++) {
+                    const Moves& from = avatarMoves[k];
+                    for (size_t j = 0; j < from.vertex.size(); j++)
+                        for (uint32_t i : tied[from.vertex[j]]) {
+                            piece->moves[k].vertex.push_back(i);
+                            piece->moves[k].by.insert(piece->moves[k].by.end(), from.by.begin() + 3 * j, from.by.begin() + 3 * j + 3);
+                        }
+                }
+            }
+
+            Texture* texture = Texture::Builder().width((uint32_t) h.texW).height((uint32_t) h.texH).levels(0xff)
+                    .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::SRGB8_A8)
+                    .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
+            texture->setImage(*engine, 0, Texture::PixelBufferDescriptor(piece->pixels.data(), piece->pixels.size(), Texture::Format::RGBA, Texture::Type::UBYTE));
+            texture->generateMipmaps(*engine);
+            TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::CLAMP_TO_EDGE);
+            sampler.setAnisotropy(8);
+            MaterialInstance* mi = material->createInstance("hair");
+            mi->setParameter("albedo", texture, sampler);
+            mi->setParameter("roughness", 0.62f);
+            instances.push_back(mi);
+
+            piece->entity = utils::EntityManager::get().create();
+            RenderableManager::Builder(1).boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(true).receiveShadows(true)
+                    .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, m).material(0, mi)
+                    .build(*engine, piece->entity);
+            scene->addEntity(piece->entity);
+            hairPieces.push_back(std::move(piece));
+        }
+    }
+
     // How much of the outside light reaches each vertex of the mouth's inside, written into its colour's green
     // (red is ambient occlusion): 1 for the front teeth, which stand right behind the lips and are lit as soon as
     // the lips part, falling to 0 at the back teeth and the throat, which stay dark until the mouth is wide open.
@@ -591,6 +686,10 @@ Renderer::~Renderer() {
         if (s.hasLashes) {
             s.scene->remove(s.lashEntity);
             s.engine->destroy(s.lashEntity);
+        }
+        for (auto& piece : s.hairPieces) {
+            s.scene->remove(piece->entity);
+            s.engine->destroy(piece->entity);
         }
         for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
         for (auto* mi : s.instances) s.engine->destroy(mi);
@@ -804,6 +903,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         rb.build(*engine, s.avatarEntity);
         s.scene->addEntity(s.avatarEntity);
         if (job.lashes) s.lashes(shared, job.materials);
+        s.hair(job.materials);
         s.moved = false;
         s.loaded = true;
         s.placeCamera();
@@ -825,6 +925,8 @@ void Renderer::setWeights(const float* weights, size_t count) {
     if (w != s.lastWeights || !s.moved) {
         s.move(s.avatarVertices, (const float*) s.positions.data(), (size_t) s.job.vertexCount, s.avatarMoves, w);
         if (s.hasLashes) s.move(s.lashVertices, s.lashPositions.data(), s.lashPositions.size() / 3, s.lashMoves, w);
+        for (auto& piece : s.hairPieces)
+            if (piece->moving) s.move(piece->vertices, piece->rest.data(), piece->rest.size() / 3, piece->moves, w);
         s.moved = true;
     }
     s.lastWeights = w;

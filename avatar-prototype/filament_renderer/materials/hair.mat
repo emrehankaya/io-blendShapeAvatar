@@ -1,0 +1,26 @@
+// Hair: the person's own, as surfaces made from the capture (core/src/hair.cpp): a shell over the scalp and, where
+// the hair hangs down, a curtain round the neck. The texture's colour is the photos'; its alpha says where there is
+// hair, and what is below a half is cut away, so the hairline is the photos' own and not the mesh's (with several
+// samples a pixel the edge is softened by how many of them the hair covers). Seen from both sides: the curtain's
+// inside shows behind the neck. Rows are stored top first and the texture coordinates count down the picture.
+material {
+    name : hair,
+    shadingModel : lit,
+    blending : masked,
+    maskThreshold : 0.5,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : float, name : roughness }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = texture(materialParams_albedo, getUV0());
+        material.roughness = materialParams.roughness;
+        material.reflectance = 0.35;
+    }
+}

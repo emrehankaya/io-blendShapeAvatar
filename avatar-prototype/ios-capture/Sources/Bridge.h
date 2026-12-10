@@ -3,6 +3,7 @@
 #include "avatar_core_fixture.h"
 #include "avatar_core_texture.h"
 #include "avatar_core_avatar.h"
+#include "avatar_core_hair.h"
 #include "avatar_core_speech.h"
 #include "avatar_core_control.h"
 #include "avatar_core_quality.h"

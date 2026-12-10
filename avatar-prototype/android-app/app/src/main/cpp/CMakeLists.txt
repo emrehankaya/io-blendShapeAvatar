@@ -15,6 +15,7 @@ add_library(avatarproto SHARED
         ${CORE}/src/fixture.cpp
         ${CORE}/src/texture.cpp
         ${CORE}/src/avatar.cpp
+        ${CORE}/src/hair.cpp
         ${CORE}/src/capture.cpp
         ${CORE}/src/speech.cpp
         ${CORE}/src/control.cpp

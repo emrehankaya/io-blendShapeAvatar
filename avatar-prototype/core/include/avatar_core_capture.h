@@ -9,12 +9,16 @@
 //   v{i}_image              uint8 [h,w,3|4]  the photo, red green blue first
 //   v{i}_skin_mask          float32 [mh,mw]  optional: how surely a pixel is facial skin
 //   v{i}_hair_mask          float32 [hh,hw]  optional: how surely a pixel is hair of the head (kept out of the skin texture)
+//   v{i}_body_mask          float32 [bh,bw]  optional: how surely a pixel is skin of the body (the neck); for the hair
+//   v{i}_face_mask          float32 [fh,fw]  optional: facial skin alone, when skin_mask counts the neck as skin too; for the hair
 //   v{i}_normals, v{i}_normal_mask, v{i}_normal_rect   optional: surface normals (see avatar_core.h)
 //   v{i}_depth, v{i}_depth_K                           optional: measured depth
 //   texture_reach           float32 [1]      optional: avc_texture_options.reach, metres (0.024 when absent)
 //   texture_below_chin      float32 [1]      optional: avc_texture_options.below_chin, metres (no limit when absent)
 //   texture_detail_sigma    float32 [1]      optional: avc_texture_options.detail_sigma, texels (0, one band, when absent)
 //   texture_detail_power    float32 [1]      optional: avc_texture_options.detail_power (8 when absent)
+//   hair                    int32 [1]        optional: 0 leaves the person's hair out (avatar_core_hair.h); it is made when
+//                                            every view has a hair mask and a skin mask
 // The same file can be copied to the Mac and run there (core/tools/capture_cli) to check a phone's result.
 #pragma once
 
@@ -29,6 +33,10 @@ typedef struct {
     double seconds_read, seconds_fit, seconds_refine, seconds_texture, seconds_write;
     double coefficient_rms;
     float texture_coverage;
+    // The hair (avatar_core_hair.h): 1 made, 0 none (none found on the head, or the capture has no masks for it, or it
+    // was left out), -1 it failed (the avatar is still written, without hair).
+    int hair, hair_curtain, hair_vertices;
+    double seconds_hair;
 } avc_capture_report;
 
 // result_pack_path may be NULL; otherwise the fit's inputs (without the images) and results are

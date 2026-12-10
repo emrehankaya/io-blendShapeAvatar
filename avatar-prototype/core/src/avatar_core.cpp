@@ -809,6 +809,7 @@ avc_template* avc_template_load(const char* path, char* error, size_t error_size
         if (const avc::Array* a = optional("tri_corners")) tpl->tri_corners.assign(a->i32(), a->i32() + a->count());
         if (const avc::Array* a = optional("skin_tris")) tpl->skin_tris.assign(a->i32(), a->i32() + a->count());
         if (const avc::Array* a = optional("draw_tris")) tpl->draw_tris.assign(a->i32(), a->i32() + a->count());
+        if (const avc::Array* a = optional("skin_extra_tris")) tpl->skin_extra_tris.assign(a->i32(), a->i32() + a->count());
         if (const avc::Array* a = optional("render_src_v")) tpl->render_src_v.assign(a->i32(), a->i32() + a->count());
         if (const avc::Array* a = optional("eye_vertices_0")) tpl->eye_vertices[0].assign(a->i32(), a->i32() + a->count());
         if (const avc::Array* a = optional("eye_vertices_1")) tpl->eye_vertices[1].assign(a->i32(), a->i32() + a->count());

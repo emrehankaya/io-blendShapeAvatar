@@ -16,8 +16,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", error);
         return 1;
     }
-    std::printf("%d photos%s%s: read %.2f s, fit %.2f s, free surface %.2f s, texture %.2f s, write %.2f s; coefficient rms %.3f, coverage %.3f\n",
+    std::printf("%d photos%s%s: read %.2f s, fit %.2f s, free surface %.2f s, texture %.2f s, write %.2f s, hair %.2f s (%s); coefficient rms %.3f, coverage %.3f\n",
                 r.view_count, r.with_normals ? ", normals" : "", r.with_depth ? ", depth" : "", r.seconds_read, r.seconds_fit, r.seconds_refine,
-                r.seconds_texture, r.seconds_write, r.coefficient_rms, r.texture_coverage);
+                r.seconds_texture, r.seconds_write, r.seconds_hair,
+                r.hair < 0 ? "failed" : !r.hair ? "none" : r.hair_curtain ? "shell and curtain" : "shell", r.coefficient_rms, r.texture_coverage);
     return 0;
 }

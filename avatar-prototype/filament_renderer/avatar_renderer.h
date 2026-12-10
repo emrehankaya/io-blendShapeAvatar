@@ -27,6 +27,14 @@ struct Light {
     bool shadows = false;
 };
 
+// A piece of the person's hair (core/src/hair.cpp, avc_add_hair): a mesh file (positions, normals, texture
+// coordinates, the avatar's vertex each of its vertices moves with, triangles) and its RGBA8 texture, both in the
+// avatar's folder.
+struct Hair {
+    std::string mesh, texture;
+    int vertexCount = 0, indexCount = 0, texW = 0, texH = 0;
+};
+
 struct Frame {
     float yaw = 0;                           // camera angle around the head, degrees
     std::vector<float> weights;              // blendshape weights, in the avatar's order
@@ -47,6 +55,9 @@ struct Job {
     bool lashes = true;
     // `clay 1` in a job: the skin without the photographs, in one plain colour, so that the head's shape is seen on its own.
     bool clay = false;
+    // The person's hair, where the avatar has it (its `hair` lines); `showhair 0` in a job leaves it out, for comparing.
+    std::vector<Hair> hair;
+    bool showHair = true;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;

@@ -479,7 +479,7 @@ bağlar; `Sources/FilamentBridge.{h,mm}` Swift'e açar.
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-ios.tgz
 .venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi; kirpikler dahil)
 .venv/bin/python tools/export_core.py scenes       # assets/core/scenes/ (üç sahne: ayar metni + ışık + 512 px arka plan)
-for m in skin eye mouth lash lidshade; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade hair; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/
 
 ./core/build.sh && ./core/build/avatar_cli assets/core/template_ict.pack out/core_fixture/ad/texture_input.pack "$PWD/assets/core/render_ict" "$PWD/out/core_fixture/ad/avatar"
@@ -1703,7 +1703,7 @@ Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köp
 # Bir kez: Filament'in Android yerel paketi (87 MB) assets/filament-android/ altına açılır:
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-android-native.tgz
 A=android-app/app/src/main/assets
-for m in skin eye mouth lash lidshade; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade hair; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
 cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
 
@@ -2920,10 +2920,217 @@ ve telleri yok. Herkeste: arka ve tepe düz renkli (hiçbir fotoğraf görmüyor
 çizgisi düz bir kesik. Derinliksiz telefonda (Android) perde kurulamaz; orada sarkan saç için ilk
 yol (boyun ve omuzların taşıması) kalır.
 
-**Henüz yapılmayan.** Yalnız Mac'te ve basit çiziciyle (düz ışık) görüldü; telefonun çizicisinde
-(Filament) saç malzemesi yok, ortak çekirdeğe taşınmadı. Kabuk kafayla birlikte katı durur; ifadelerle
-(kaş kaldırma) nasıl davrandığına bakılmadı. Ölçümün doğruluğu bilinen bir saçla sınanmadı
-(sentetik bir sınama yazılmadı). Değerlendirme küçük resimlere bakılarak yapıldı, dokuz kişi.
+**Henüz yapılmayan (9 Aralık'taki durum).** Ortak çekirdeğe ve telefonların çizicisine taşınması
+bir gün sonra yapıldı (aşağıdaki bölüm). Ölçümün doğruluğu bilinen bir saçla sınanmadı (sentetik
+bir sınama yazılmadı). Değerlendirme küçük resimlere bakılarak yapıldı, dokuz kişi.
+
+### Saç telefonlarda: ortak çekirdek ve ortak çizici (10 Aralık 2026)
+
+Saç artık çekimden avatara giden yolun bir adımı: iki telefon da avatarı saçıyla üretiyor ve
+çiziyor. Yöntem yukarıdakiyle aynı; yeni olan, onun ortak C++ koduna ve Filament çizicisine
+taşınması.
+
+| Parça | Dosya | Ne yapar |
+|---|---|---|
+| Çekirdek | `core/src/hair.cpp`, `core/include/avatar_core_hair.h` | `avatarproto/hair.py`'nin birebir karşılığı: `avc_add_hair` fotoğrafları, bölütleyicinin üç güven haritasını (saç, yüz cildi, beden cildi) ve varsa derinliği alır; kabuğu, sarkan saçta perdeyi ve dokularını avatar klasörüne yazar |
+| Tek çağrı | `core/src/capture.cpp` | `avc_avatar_from_capture` gözlerden sonra saçı ekler (Android bu yoldan gelir). Saç başarısız olursa avatar saçsız kalır, işlem durmaz |
+| Çizici | `filament_renderer/avatar_renderer.cpp`, `materials/hair.mat` | Avatarın `hair` satırlarını okur; her parça kendi ağı ve dokusuyla çizilir. Mac, iPhone ve Android aynı kodu kullanır |
+| iPhone | `ios-capture/Sources/AvatarPipeline.swift` | Gözlerden sonra `avc_add_hair`; işleme ekranında yeni adım: "Saç hazırlanıyor" |
+| Android | `CapturePipeline.kt`, `native.cpp` | Çekim paketine beden cildi haritası eklendi; gerisi ortak kodda |
+
+**Avatar klasörüne eklenenler.** `hair_shell.u8` (kabuğun ağı) ve `hair_shell.rgba` (2048 × 1024
+doku, 8,4 MB); sarkan saçta ayrıca `hair_curtain.u8` ve `hair_curtain.rgba` (1024 × 512, 2,1 MB).
+`avatar.job` sonuna parça başına bir satır: `hair <ağ> <köşe> <indis> <doku> <en> <boy>`. Ağ dosyası
+sırayla konumları, normalleri, doku koordinatlarını, her köşenin birlikte hareket ettiği avatar
+köşesini ve üçgenleri taşır. Saç bulunmayan kafada (tıraşlı, ya da bölütleyici saç görmedi; sınır 30
+deri noktası) dosya ve satır yazılmaz. Daha önce üretilmiş avatarlar olduğu gibi çizilir (saçsız);
+saç için çekimin yeniden işlenmesi gerekir.
+
+**Çizimde.** Malzeme ışıklı, iki yüzlü ve maskeli: dokunun saydamlığı yarımın altındaysa piksel
+atılır, yani saç çizgisi fotoğraflardan gelen çizgidir (4 örnekli kenar yumuşatmada kenar
+örneklere göre yumuşar). Kabuğun her köşesi, kafa derisindeki karşılığı olan avatar köşesine
+bağlıdır ve onun blendshape kaymalarını alır: kaşlar kalkınca alın derisi oynadığı kadar kabuk da
+oynar, deri kabuğun içinden çıkmaz. Perde hiçbir köşeye bağlı değildir, yerinde durur. Saç gölge
+düşürür ve gölge alır. `showhair 0` satırı saçı çizdirmez (karşılaştırma için).
+
+**Başvurudan bilerek ayrılan üç yer** (ikisi çekirdekte, biri iki tarafta):
+
+- *Sınıflar güven haritalarından.* Telefonlar bölütleyicinin altı sınıf arasından yaptığı seçimi
+  değil, üç güven haritasını tutuyor. Bir piksel, güveni yarımın üstünde olan sınıftandır. Mac
+  denemesi de buna çevrildi (`hair.classes_from_confidence`), böylece Mac'teki sonuç telefondakiyle
+  aynı girdiden çıkıyor. Saç taşıyan nokta sayısı bununla az değişti: kullanıcının çekiminde
+  1.147 → 1.149, K6'da 3.826 → 3.846 (öteki yedi kişide önceki sayıyla karşılaştırılmadı).
+- *Geniş bulanıklaştırmalar.* Fotoğrafların görmediği yerlerin rengini dolduran beş geniş
+  bulanıklaştırma (en genişi 120 doku pikseli) başvuruda gerçek Gauss; çekirdekte art arda üç kutu
+  ortalaması. Maliyeti genişlikle artmıyor; telefonda saniyeler yerine saniyenin onda biri.
+- *Yumuşak taşıma.* Görülmeyen yerlere taşıma başvuruda doğrudan çözülüyor, çekirdekte yinelemeyle
+  (eşlenik gradyan, yüzeyin Laplace matrisi üstünde).
+
+**Çekirdek başvuruyu tutuyor mu?** `tools/compare_hair.py` ikisine aynı fotoğrafları, kameraları,
+derinliği ve güven haritalarını verir. Dokuz çekimde (kullanıcı ve K1–K8), derinlikle ve derinliksiz,
+18 çalıştırma:
+
+| Ölçü | En kötü değer (18 çalıştırma) |
+|---|---|
+| Yalnız birinin saç koyduğu deri noktası | 0 (hepsinde aynı noktalar) |
+| Kabuk kalınlığı farkı, noktaların %95'inde | 0,09 mm |
+| Kabuk kalınlığı farkı, en çok | 2,2 mm (K6 derinliksiz, tek nokta; derinlikle en çok 1,4 mm, K1) |
+| Dokuda yalnız birinin saç dediği piksel (saç piksellerine oranla) | on binde 1,6 |
+| Saç rengi farkı, ortalama | 6,8 / 255 (kabuk), 9,2 / 255 (perde) |
+| Perde yüzeyi farkı, en çok (K6, K7) | 0,05 mm |
+| Perde kararı (var / yok) | hepsinde aynı |
+
+Renk farkı, görülmeyen yerlerin doldurulmasından geliyor (kabuk dokusunun %53–73'ü, perdeninkinin
+%79–81'i; kutu ortalaması ve rastgele pürüz). Tek noktadaki milimetrelik farklar, başvurunun kafayı grafik yongasıyla, çekirdeğin
+kendi döngüsüyle çizmesinden: üçgenin tam kenarındaki piksel iki tarafa da düşebiliyor.
+
+**Telefonlarda.**
+
+| | iPhone 13 | Android |
+|---|---|---|
+| Nasıl denendi | Kamerasız `-process` ile kullanıcının çekimi yeniden işlendi | Emülatörde (`medium_phone`), aynı çekim klasörü `--es process` ile işlendi |
+| Saç | Kabuk; 1.152 nokta, tipik 7,1 mm, en çok 25,9 mm | Kabuk; 1.166 nokta |
+| Saç adımının süresi | 0,69–0,75 sn | Emülatörde 2,2 sn (telefonu temsil etmez) |
+| Bütün işleme | 5,3 sn (bunun 0,7 sn'si saç) | Emülatörde 39 sn |
+| Çizim | Telefonun kendi çizdiği resim (`device_render.png`) saçlı | Emülatörün çizdiği resim ve konuşma ekranı saçlı |
+
+Mac'te aynı çekimde 1.149 nokta: üç sonuç arasındaki küçük fark, her platformun bölütleyicisinin
+haritalarından ve fotoğrafı kendi açmasından geliyor. Mac'te saç adımı 0,32–0,41 sn.
+
+iPhone 13'te ekran dışı çizim hızı (`-fps`, 300 kare, kaşlar ve ağız oynarken):
+
+| Çözünürlük | Sahne | Saçlı | Saçsız |
+|---|---|---|---|
+| 1170 × 1560 | ev / dış | 75 / 72 | 74 / 76 |
+| 1170 × 2532 (tam ekran) | ev / dış | 60 / 60 | 63 / 64 |
+
+Tam ekranda saç 3–4 kare götürüyor; ekrandaki tavan 60 olduğu için sınırda kalıyor. Kısa saçla
+ölçüldü (3.153 üçgen); perdeli uzun saç (yaklaşık 13.000 üçgen) telefonda ölçülmedi.
+
+```bash
+./core/build.sh                                                         # core/build/hair_cli ve saçı da ekleyen capture_cli
+.venv/bin/python tools/compare_hair.py <çekim klasörü> [--no-depth]     # çekirdek ile Python başvurusu, sayılarla
+.venv/bin/python tools/hair_avatar.py <çekim klasörü>                   # telefonun yoluyla avatar + saçsız/saçlı sayfa: out/hair_phone/<ad>/sheet.jpg
+xcrun devicectl device process launch --console --device <id> com.emrehan.TrueDepthCapture -- -process <çekim> [-hair 0]
+adb shell am start -n com.emrehan.avatarproto/.MainActivity --es process <çekim>
+```
+
+Şablon paketi bir dizi kazandı (`skin_extra_tris`: başın arkasının üçgenleri); paket yeniden
+üretilip iki uygulamanın kaynaklarına kopyalanmalı, `hair.filamat` da öteki malzemeler gibi
+derlenmeli (aşağıda, iPhone ve Android kurulum komutları). Eski paketle saç adımı hata verir ve
+avatar saçsız kalır.
+
+**Gözle (değerlendirme Claude'un; sayfalar `out/hair_phone/` altında, depoda değil).** Dokuz kişinin
+avatarı telefonun yoluyla Mac'te üretilip Filament'le çizildi. Önden ve 35° yandan kısa saçlı altı
+kişide saç kişinin kendi kesimi gibi okunuyor ve avatar saçsız hâline göre belirgin biçimde daha çok
+kişiye benziyor; sahne ışığı saçı ciltle aynı ışıkta gösteriyor. Kaşlar tam kalkıkken (kullanıcının
+avatarı, 1280 pikselde alın yakından, önden ve 30° yandan) saç çizgisinde yırtılma ya da deri çıkması
+görülmedi. Yandan bakınca uzak şakakta, kabuğun kenarında bir iki piksellik koyu bir çizgi var
+(kabuğun iç yüzü). Kusurlar Mac denemesindekilerle aynı, çünkü yöntem
+aynı: arkadan bakınca düz koyu bir başlık ve ensede çentikli düz bir kesik; uzun saçta (K6, K7)
+arkada doldurma basamaklarının renk kuşakları, kulak hizasında basamak, perdenin tırtıklı alt
+kenarı ve yanak yanında birkaç koyu parça. Avatar telefonda önden ve yandan gösterildiği için ilk
+grup görünen alanın dışında kalıyor; uzun saçtakiler önden de görülüyor.
+
+**Denenmeyenler.** Gerçek Android telefonda (Galaxy A56 bağlı değildi): süre, kare hızı ve ekranda
+görünüş ölçülmedi. Android'in kendi çekimiyle (derinliksiz) saç: yalnız Mac'te, iPhone çekimlerinin
+derinliği kapatılarak görüldü; derinliksiz yolda sarkan saç perde yerine boyun ve omuzlara taşınıyor
+ve bu, gerçek bir Android çekiminde hiç görülmedi. iPhone'da konuşma ekranı açılıp bakılmadı
+(telefonun ekran dışı çizimi görüldü). Kamerayla yeni bir çekim yapılmadı. Uzun saçın telefondaki
+süresi ve hızı ölçülmedi. Saçsız (tıraşlı) bir kafa denenmedi: eldeki dokuz kişinin hepsinin saçı var.
+
+### Kullanıcının değerlendirmesi ve ardından yapılanlar (10 Aralık 2026)
+
+Kullanıcı saçı telefonun çizimiyle görünce **çok kötü** buldu: gerçekçi değil ve fotoğraftaki saçın
+aynısı değil; nedenlerden biri olarak da çekimi gösterdi (fotoğraflar saçı yeterince görmüyor). Yukarıdaki
+"Gözle" paragrafındaki değerlendirme (Claude'un) fazla iyimserdi. Bunun üzerine üç şey yapıldı.
+
+**1. Deneme: saçı katmanlı teller olarak çizmek (geri alındı).** Tek yüzey yerine saçın yüzeyi 16 kez
+üst üste çizildi (Filament'te aynı ağın çoğaltılması, her katman kalınlığın bir payı kadar dışarıda);
+her katmanda yalnız o yüksekliğe ulaşan teller görünüyordu. Teller tepeden aşağı akan, kökten uca
+yükselen dar şeritlerdi; renk fotoğraflardan yumuşatılarak, ışık saça özgü biçimde (tel boyunca
+gerilmiş parlama) geliyordu. Mac'te kullanıcının çekiminde bakıldı: saç hacimli ve telli göründü,
+kenarı tüylendi; ama teller fazla düz ve uzundu (gerçek saç kısa ve kıvırcık), tepe gri bir pusla
+kaplandı, şakaktaki kısa kesim saman rengi şeritlere döndü. Kullanıcı **önceki saçı daha iyi buldu**;
+deneme koddan çıkarıldı (çekirdek, çizici ve malzeme önceki hâline döndü, 20 denetim yine geçiyor).
+Denemenin gösterdiği bir şey kaldı: fotoğraftan alınan saç rengi kirli. Dokunun yalnız saç çizgisine
+yakın dar bir şeridi fotoğraftan geliyor, gerisi ortanca renkle doluyor; şakaklarda ten rengi ve arka
+planın açık rengi dokuya sızıyor, ortanca renk de gerçek saçtan açık ve gri.
+
+**2. Maske kulağa kadar: üç fotoğrafta doku sınırı 24 mm yerine 65 mm.** Kullanıcının gözlemi: cilt
+dokusu (maske) yanlarda kulağa kadar gelmiyor, yüzle saç arasında düz tenli bir bant kalıyor ve saç
+oraya oturamıyor. Üç fotoğraflı çekimde doku yalnız yüzün kendisinden alınıyordu (bir yüz noktasına
+24 mm); sakal çenenin ortasında kesiliyor, yanak kulağa doğru düz ten rengine dönüyordu. Sınır 50 ve
+65 mm ile denendi (`tools/hair_avatar.py --reach`), dokuz kişide, başın iki yanı 60° ve 90°'den yakından
+çizilerek:
+
+| Sınır | Kullanıcının çekiminde fotoğraftan gelen doku payı | Yandan görünen |
+|---|---|---|
+| 24 mm | 0,374 | Sakal çenenin ortasında bitiyor, yanağın arkası düz ten |
+| 50 mm | 0,386 | Sakal çene boyunca kulağa yaklaşıyor |
+| 65 mm | 0,389 | Sakal ve yanak dokusu kulağın önüne kadar geliyor |
+
+65 mm ile sekiz kişide de aynı: sakallı kişilerde sakal kulağın altına kadar sürüyor; kulaklarda ve
+boyunda bozulma görülmedi (değerlendirme Claude'un, 560 piksellik karelerde). Yüzün yan fotoğrafta az
+dönen tarafı daha az kazanıyor: kullanıcının çekiminde yanlar 35° ve 21,5° dönmüş, 21,5°'lik tarafta
+kazanç belirgin biçimde az. Sekiz kişide yan açılar 21–40° arasında. Hedef açılı çekim (35°) iki yanı
+da iyi tarafın durumuna getirmeli; bu yeni bir çekimle sınanmadı.
+
+İki uygulamada üç fotoğrafın varsayılanı artık 65 mm (`AvatarPipeline.sideReach`,
+`CapturePipeline.SIDE_REACH_M`); yüzün ötesinde olduğu için boyun cildi cilt sayılıyor ve çene
+çizgisinin 5 mm altından aşağısı alınmıyor (beş fotoğraflı çekimdeki kurallar). Beş fotoğraflı
+çekim 50 mm'de kaldı (65 mm'den sonra uzak yan fotoğraflar kulakları bulanık getirmişti). Mac'teki
+`tools/eval_people.py` ve `tools/hair_avatar.py` da telefonların yeni varsayılanını kullanıyor.
+
+Bedeli: iPhone 13'te doku pişirme 2,5 sn'den 5,1 sn'ye, bütün işleme 5,3 sn'den 8,0 sn'ye çıktı
+(kamerasız `-process`, ikinci çalıştırma). Android derlendi; telefonda denenmedi.
+
+**3. Araştırma: lisansı ticari kullanıma uygun saç modeli var mı?** Kullanıcının isteğiyle ayrı bir
+araştırma yapıldı; raporu depo kökünde `reports/Ticari lisanslı 3D saç modelleri.md` (depoya girmiyor).
+Sonuç: kişinin fotoğraflarından saç üreten ve kodu, ağırlıkları, eğitim verisi birlikte ticari kullanıma
+açık hazır bir model yok; saça özel modellerin hiçbiri telefonda çalışmıyor. Lisansı bugün temiz olan
+tek yol hazır saç kütüphanesi (MakeHuman'in CC0 saçları; satın alınan saç kartı paketleri).
+
+**4. Deneme: hazır saç kütüphanesi (`tools/library_hair.py`, yalnız Mac).** Kullanıcının izniyle
+MakeHuman'in iki CC0 paketi indirildi (`makehuman_system_assets_cc0.zip` 281 MB, `hair01_cc0.zip`
+228 MB; `assets/makehuman/` altında, depoya girmiyor; 35 saç modeli, her dosya CC0 olduğunu kendi
+başlığında yazıyor). Bir MakeHuman saçı uzayda duran bir ağ değil: dosyası (`.mhclo`) her saç köşesini
+MakeHuman'in taban gövdesinin üç köşesine bağlar (ağırlıklar ve kafanın eni, boyu, derinliğiyle
+ölçeklenen bir kayma). Araç taban kafanın köşelerini kişinin oturtulan kafasına taşır, sonra saçın kendi
+kuralını uygular:
+
+1. Taban kafa paketten kurulur: `male_generic` gövde ağı köşelerinin çoğu için hangi taban köşesi
+   olduğunu söyler (taban gövdenin 13.380 köşesinden 11.193'ü; kalanı pakette yok).
+2. İki kafa yüzlerinden üst üste konur: MakeHuman kafasının resmindeki MediaPipe noktaları ile
+   oturtulan kafadaki aynı noktalar bir dönme, ölçek ve yer verir (kullanıcının çekiminde 336 nokta,
+   ölçek 1,071; noktalar arası kalan fark ortanca 3,5 mm, %95'i 8,7 mm).
+3. Kafatasında her taban köşesi kafanın ortasından yönünü korur, o yönde oturtulan kafanın uzaklığını
+   alır. Kulakların altında bu, düz üst üste koymaya geçer.
+4. Saçın dokusu kişinin saç rengine boyanır: fotoğraflarda saçın iyice içindeki piksellerin ortanca
+   rengi (bu çekimde 72, 65, 63); dokunun en açık telleri o renk, gerisi daha koyu.
+
+Sonuç çizicinin `hair` satırı biçiminde yazılır ve telefonların çizicisiyle çizilir; modeller 0,9–3,2
+bin köşe. Kullanıcının çekiminde altı kısa model denendi (`short01`–`short04`, `afro01`,
+`cortu_short_messy_hair`), bugünkü fotoğraftan yapılan saçla ve fotoğrafın kendisiyle yan yana.
+
+Gözle (değerlendirme Claude'un; sayfa `out/hair_phone/<çekim>/library_hair_with_photo.jpg`): hazır
+saçlar kafaya oturuyor ve her açıdan, arka ve tepe dahil, saç gibi görünüyor; fotoğraftan yapılan
+saçın arkadaki düz koyu başlığı ve ensedeki kesiği yok. Ama **hiçbiri kişinin kendi saçı değil**:
+kullanıcının saçı kısa, kıvırcık ve şakaklarda kısalan bir kesim; en yakın model (`short01`) düz telli
+ve şakakları dolu. `short03`'ün perçemi gözü kapatıyor, `afro01`'in dokusu maskeli çizimde beyaz
+benekli çıkıyor, `cortu_short_messy_hair` çizgi film tarzı. Küçük kusurlar: kulak memesinin yanında
+kulağın içinden geçen birkaç tutam, `short04`'te tepede pakette olmayan taban köşelerine bağlı
+üçgenlerin düşmesiyle açılan iki küçük delik.
+
+Bilinen eksikler: taban ağın beşte biri pakette olmadığı için uzun saç modelleri (tabanın yardımcı
+geometrisine bağlı olanlar) bu yolla kullanılamıyor; tam taban ağ (`base.obj`) MakeHuman'in kaynak
+deposunda, indirilmedi. En yakın modelin fotoğraftan kendiliğinden seçilmesi yazılmadı (modeller elle
+verildi). Saç kafayla birlikte katı duruyor (avatar köşelerine bağlanmadı). Telefonlara taşınmadı.
+
+```bash
+.venv/bin/python tools/hair_avatar.py out/captures_iphone/<çekim>                     # önce avatar: out/hair_phone/<çekim>/
+.venv/bin/python -I tools/library_hair.py out/captures_iphone/<çekim> --avatar out/hair_phone/<çekim> [--hair short01 short02 ...]
+```
 
 ## Sahne ve ışık (Filament)
 
@@ -3044,6 +3251,7 @@ Her satır neyin ölçüldüğünü ve tutulduğu sınırı yazar. Üç tür den
 | `[files]` Kirpikler: bağlar şablona uygulanınca şablondaki yer; avatarda yalnızca göz şeridi değişir | 0,01 mm; resmin %3'ü, satırların %22–52'si | 0,0000005 mm; %0,3, %35–40 |
 | `[files]` Doku: C++ ile Python | fotoğraftan gelen bölgede ortalama 0,05/255 | 0,005/255 |
 | `[files]` Göz resmi: fotoğraftan okunan iris ve göz akı rengi, C++ ile Python; ayrıca iris yarıçapı 4,8–7,2 mm, gözbebeği koyu, göz akı 215/255'ten parlak değil | resim 1/255; renk 0,01/255; yarıçap 0,0001 | 0; 0,0001; 0,0000008 |
+| `[files]` Saç: C++ ile Python (`out/` altındaki en yeni iPhone çekimi ve uzun saçlı K6) | aynı noktalar (%1); kalınlık noktaların %95'inde 0,2 mm, en çok 2 mm; doku saydamlığı %1; renk 15/255 (perde 20/255) | 0 nokta; 0,005 mm, 0,05 mm; yüz binde 0,5; 4,6/255 (perde 7,7/255) |
 | `[files]` Gerçek model: paketteki 10 klibin akışı ile toplu işlemesi | fark tam 0 | 0 |
 | `[files]` Gerçek model: C++ ile iPhone'un Core ML yolu (kayıtlı sonuç) | ortalama 0,0003; en çok 0,01 | 0,00006; 0,0026 |
 | `[iphone]` Akış telefonda: parçalar ile bütün klip | fark tam 0; 0,1 sn'lik ses en çok 20 ms | 0; 2,5 ms |
@@ -3111,6 +3319,11 @@ swift tools/scenekit_play.swift out/kisi/avatar.scn take.json out/kisi/frames
 
 # Çekimin kalite ölçüsü gerçek fotoğraflarda bulanık kareyi net olandan ayırıyor mu? (yalnızca sayılar)
 .venv/bin/python tools/eval_quality.py out/captures_iphone
+
+# Saç: Mac denemesi (Python), çekirdeğin onunla karşılaştırması, telefonun yoluyla saçlı avatar
+.venv/bin/python tools/hair_shell.py out/captures_iphone/<çekim>
+.venv/bin/python tools/compare_hair.py out/captures_iphone/<çekim>
+.venv/bin/python tools/hair_avatar.py out/captures_iphone/<çekim>
 
 # Birden çok kişinin iPhone çekiminde (klasörde kişi başına bir oturum): oturtmanın görmediği derinliğe
 # uzaklık; sonra her kişinin avatarı, altı pozda çizimi ve rig ölçüleri

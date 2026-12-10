@@ -417,6 +417,42 @@ def eyes(report: Report):
         report.at_most(f"{fixture.name}: the picture's corner is the white's colour, to", float(np.abs(got[0, 0, :3] - r["white"]).max()), 0.51, " of 255")
 
 
+@check("files", "hair: the C++ core's hair against the Python reference on the captures in out/ that hold a phone's fit")
+def hair(report: Report):
+    import compare_hair
+    need(CLI_DIR / "hair_cli")
+    need(ROOT / "assets/core/template_ict.pack")
+    # The latest capture copied from an iPhone, and of the eight people the one whose hair hangs down (a curtain).
+    sessions = sorted((p.parent for p in (ROOT / "out/captures_iphone").glob("*/device_fit.pack") if (p.parent / "01_on.jpg").exists()), key=lambda p: p.name)[-1:]
+    sessions += [p for p in [ROOT / "out/people8/sessions/K6"] if (p / "device_fit.pack").exists()]
+    if not sessions:
+        raise Skip("no capture with device_fit.pack in out/captures_iphone or out/people8/sessions")
+    import contextlib
+    import io
+    for session in sessions:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = compare_hair.run(session, ROOT / "out/hair_compare" / ("test_" + session.name))
+        name = session.name
+        report.true(f"{name}: hair was made", r["made"])
+        if not r["made"]:
+            continue
+        shell = r["shell"]
+        report.at_most(f"{name}: vertices that only one of the two puts hair on, as a share", shell["vertices_only_one_has"] / max(shell["vertices_reference"], 1), 0.01)
+        report.at_most(f"{name}: the shell's thickness differs on 95 % of its vertices by at most", shell["thickness_apart_mm_p95"], 0.2, " mm")
+        report.at_most(f"{name}: the shell's thickness differs by at most", shell["thickness_apart_mm_most"], 2.0, " mm")
+        report.true(f"{name}: the shell's normals have length one and its texture coordinates lie in the picture", shell["normals_unit"] and shell["uv_inside"])
+        report.at_most(f"{name}: texels where only one of the two has hair, as a share of the hair's", r["shell_texture"]["alpha_disagrees"], 0.01)
+        report.at_most(f"{name}: the hair's colour differs on average by", r["shell_texture"]["colour_mean"], 15, " of 255")
+        report.equal(f"{name}: a curtain for hair that hangs down (C++, Python):", (r["curtain_core"], r["curtain_reference"]), (r["curtain_reference"],) * 2)
+        if r["curtain_core"] and r["curtain_reference"]:
+            curtain = r["curtain"]
+            report.true(f"{name}: the curtain has the same cells and is tied to no vertex of the avatar", curtain["same_cells"] and curtain["not_tied"])
+            report.at_most(f"{name}: the curtain's surface differs on 95 % of its vertices by at most", curtain["apart_mm_p95"], 0.2, " mm")
+            report.at_most(f"{name}: the curtain's surface differs by at most", curtain["apart_mm_most"], 2.0, " mm")
+            report.at_most(f"{name}: curtain texels where only one of the two has hair, as a share", r["curtain_texture"]["alpha_disagrees"], 0.01)
+            report.at_most(f"{name}: the curtain's colour differs on average by", r["curtain_texture"]["colour_mean"], 20, " of 255")
+
+
 @check("files", "live gains: the iPhone's brow gains are what ARKit's own mesh and the avatar's shapes give")
 def live_gains(report: Report):
     import eval_live_shapes

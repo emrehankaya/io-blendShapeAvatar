@@ -167,8 +167,9 @@ Java_com_emrehan_avatarproto_Native_avatarFromCapture(JNIEnv* env, jclass, jstri
                                 str(env, resultPack).c_str(), &r, error, sizeof(error)) != 0) {
         std::snprintf(line, sizeof(line), "error: %s", error);
     } else {
-        std::snprintf(line, sizeof(line), "fit %.0f ms, free surface %.0f ms, texture %.0f ms, write %.0f ms; %d photos, depth %s, normals %s, coefficient rms %.3f, coverage %.3f",
-                      r.seconds_fit * 1000, r.seconds_refine * 1000, r.seconds_texture * 1000, r.seconds_write * 1000, r.view_count,
+        std::snprintf(line, sizeof(line), "fit %.0f ms, free surface %.0f ms, texture %.0f ms, write %.0f ms, hair %.0f ms (%s, %d vertices); %d photos, depth %s, normals %s, coefficient rms %.3f, coverage %.3f",
+                      r.seconds_fit * 1000, r.seconds_refine * 1000, r.seconds_texture * 1000, r.seconds_write * 1000, r.seconds_hair * 1000,
+                      r.hair < 0 ? "failed" : !r.hair ? "none" : r.hair_curtain ? "shell and curtain" : "shell", r.hair_vertices, r.view_count,
                       r.with_depth ? "yes" : "no", r.with_normals ? "yes" : "no", r.coefficient_rms, r.texture_coverage);
     }
     return env->NewStringUTF(line);

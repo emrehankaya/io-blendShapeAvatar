@@ -27,6 +27,7 @@ final class AvatarPipeline {
         var withDepth = false
         var withNormals = false
         var textureCoverage = 0.0
+        var hair = "yok"                // what was made of the person's hair: "yok", "kabuk" or "kabuk ve perde"
         var avatarFolder: URL?
         var vertexCount = 0
         var coefficientRMS = 0.0
@@ -68,22 +69,28 @@ final class AvatarPipeline {
         var hair: [Float] = []
         var hairWidth = 0
         var hairHeight = 0
-        // How surely each pixel is skin of the body (the neck); same size as `skin`. Counted as skin only when the
-        // texture is taken from further round the face than the face itself (wideReach).
+        // How surely each pixel is skin of the body (the neck); same size as `skin`. For the texture it counts as skin
+        // only when the texture is taken from further round the face than the face itself (wideReach); the hair
+        // always takes it (bare skin is bare skin).
         var body: [Float] = []
     }
 
-    /// How far from a face landmark the skin texture is taken from the photos. Three photos (front, and the head
-    /// turned a little to each side) show only the face itself well: 24 mm, the rest is the person's skin tone.
-    /// The capture of five (the head also turned further to each side) shows the jaw and the cheeks back to the
-    /// ears: 50 mm, the skin under the jaw counts as skin, and nothing is taken from lower than 5 mm under the
-    /// chin. (70 mm, tried first, brought a strip of the neck under an empty band, and the ears, smeared: README,
-    /// "Kaç fotoğraf?".) `-reach <millimetres>` at launch sets it by hand, for trying either on a saved session.
-    static let faceReach = 0.024, wideReach = 0.05, belowChin = 0.005
+    /// How far from a face landmark the skin texture is taken from the photos; beyond it the skin is the person's
+    /// skin tone. The face itself is 24 mm (`faceReach`), and that was the reach of three photos at first: the sides
+    /// of the face then stayed plain skin, the beard stopped half way along the jaw, and between the face and the
+    /// hair above the ear lay a bare band (the user: the mask has to reach the ears, so that the hair can sit there).
+    /// Three photos, the side ones turned 35 degrees, see the cheek and the jaw back to the ear: 65 mm
+    /// (`sideReach`; on nine captures the beard and the cheek's skin then run to the front of the ear, and neither
+    /// the ears nor the neck came out smeared; README, "Maske kulağa kadar"). The capture of five (the head also
+    /// turned further to each side) keeps its 50 mm (`wideReach`): from about 65 mm on its far side photos brought
+    /// the ears in, smeared (README, "Kaç fotoğraf?"). Beyond the face itself the skin under the jaw counts as skin
+    /// and nothing is taken from lower than 5 mm under the jaw line. `-reach <millimetres>` at launch sets it by
+    /// hand, for trying on a saved session.
+    static let faceReach = 0.024, sideReach = 0.065, wideReach = 0.05, belowChin = 0.005
     static func textureReach(shots: Int) -> Double {
         let asked = UserDefaults.standard.double(forKey: "reach")
         if asked > 0 { return asked / 1000 }
-        return shots > 3 ? wideReach : faceReach
+        return shots > 3 ? wideReach : sideReach
     }
 
     /// With more than three photos the texture is blended in two bands (avc_texture_options.detail_sigma): the photos
@@ -105,7 +112,7 @@ final class AvatarPipeline {
 
     /// The steps as the user sees them (the processing screen lists these); `run` reports each as it starts.
     enum Step: Int, CaseIterable {
-        case photos, face, shape, texture, avatar
+        case photos, face, shape, texture, hair, avatar
 
         var title: String {
             switch self {
@@ -113,6 +120,7 @@ final class AvatarPipeline {
             case .face: return "Yüz bulunuyor"
             case .shape: return "Yüz şekli oturtuluyor"
             case .texture: return "Cilt dokusu hazırlanıyor"
+            case .hair: return "Saç hazırlanıyor"
             case .avatar: return "Avatar hazırlanıyor"
             }
         }
@@ -124,6 +132,7 @@ final class AvatarPipeline {
             case .face: return "Yüz bulundu"
             case .shape: return "Yüz şekli oturtuldu"
             case .texture: return "Cilt dokusu hazırlandı"
+            case .hair: return "Saç hazırlandı"
             case .avatar: return "Avatar hazır"
             }
         }
@@ -136,7 +145,8 @@ final class AvatarPipeline {
             case .photos: return 0.9 * more
             case .face: return 0.6 * more
             case .shape: return 0.4 * (0.5 + 0.5 * more)
-            case .texture: return 2.3 * more * (shots > 3 ? 1.5 : 1)      // the wider reach, and the blend in two bands
+            case .texture: return (shots > 3 ? 3.5 : 5.0) * more          // three photos: taken 65 mm round the face (5.1 s measured); more: 50 mm, in two bands
+            case .hair: return 1.2 * more
             case .avatar: return 0.1
             }
         }
@@ -222,7 +232,7 @@ final class AvatarPipeline {
                     shots[i].hairWidth = hair.width
                     shots[i].hairHeight = hair.height
                     let body = masks[2]
-                    if wide, body.width == m.width, body.height == m.height {
+                    if body.width == m.width, body.height == m.height {
                         shots[i].body = Array(UnsafeBufferPointer(start: body.float32Data, count: body.width * body.height))
                     }
                 }
@@ -330,7 +340,7 @@ final class AvatarPipeline {
             }
             // Further round the face than the face itself, the neck (the segmenter's "body skin") is skin too.
             let skinBuffers = shots.map { shot -> UnsafeMutablePointer<Float>? in
-                guard shot.body.count == shot.skin.count, !shot.skin.isEmpty else { return pinned(shot.skin) }
+                guard wide, shot.body.count == shot.skin.count, !shot.skin.isEmpty else { return pinned(shot.skin) }
                 return pinned(zip(shot.skin, shot.body).map { min($0 + $1, 1) })
             }
             let hairBuffers = shots.map { pinned($0.hair) }
@@ -388,8 +398,11 @@ final class AvatarPipeline {
             }
             lap("Dokuyu kaydetme")
 
-            // 8. The avatar as the renderer draws it: positions, normals, texture and its job lines.
-            progress?(.avatar)
+            // 8. The avatar as the renderer draws it: positions, normals, texture and its job lines. (The hair's step
+            // begins here on the screen: the hair is added to these files, and writing them takes a tenth of a second.)
+            let wantsHair = (UserDefaults.standard.object(forKey: "hair") == nil || UserDefaults.standard.bool(forKey: "hair"))
+                && shots.allSatisfy { !$0.hair.isEmpty && !$0.skin.isEmpty }
+            progress?(wantsHair ? .hair : .avatar)
             let avatarFolder = folder.appendingPathComponent(useDepth ? "avatar" : "avatar_photo")
             try FileManager.default.createDirectory(at: avatarFolder, withIntermediateDirectories: true)
             var iris = [Float](repeating: 0, count: 3)
@@ -407,8 +420,62 @@ final class AvatarPipeline {
                 throw Failure.message("Gözler yazılamadı: \(String(cString: error))")
             }
             print("eyes: \(irisRead == 1 ? "iris read from the photo" : "too little of the eyes shows; an iris is painted")")
-            outcome.avatarFolder = avatarFolder
             lap("Avatar dosyalarını yazma")
+
+            // 8b. The person's own hair, from the same photos, masks and depth maps (avatar_core_hair.h): a shell over
+            // the scalp and, where the hair hangs down, a curtain round the neck. The avatar does not depend on it:
+            // when it fails, the avatar stays as it is, without hair. `-hair 0` at launch leaves it out.
+            if wantsHair {
+                let faceBuffers = shots.map { pinned($0.skin) }
+                let bodyBuffers = shots.map { pinned($0.body) }
+                defer {
+                    faceBuffers.forEach { $0?.deallocate() }
+                    bodyBuffers.forEach { $0?.deallocate() }
+                }
+                var hairViews: [avc_hair_view] = []
+                for (i, shot) in shots.enumerated() {
+                    var hv = avc_hair_view()
+                    hv.width = Int32(shot.width)
+                    hv.height = Int32(shot.height)
+                    hv.fx = shot.K[0]; hv.fy = shot.K[1]; hv.cx = shot.K[2]; hv.cy = shot.K[3]
+                    hv.R = UnsafePointer(result.rotations + 9 * i)
+                    hv.t = UnsafePointer(result.translations + 3 * i)
+                    hv.pixels = UnsafePointer(pixelBuffers[i])
+                    hv.channels = 4
+                    hv.landmarks = UnsafePointer(landmarkBuffers[i])
+                    hv.hair_mask = hairBuffers[i].map { UnsafePointer($0) }
+                    hv.hw = Int32(shot.hairWidth)
+                    hv.hh = Int32(shot.hairHeight)
+                    hv.face_mask = faceBuffers[i].map { UnsafePointer($0) }
+                    hv.fw = Int32(shot.skinWidth)
+                    hv.fh = Int32(shot.skinHeight)
+                    if let body = bodyBuffers[i] {
+                        hv.body_mask = UnsafePointer(body)
+                        hv.bw = Int32(shot.skinWidth)
+                        hv.bh = Int32(shot.skinHeight)
+                    }
+                    if let depth = depthBuffers[i] {
+                        hv.depth = UnsafePointer(depth)
+                        hv.dw = Int32(shot.depthWidth)
+                        hv.dh = Int32(shot.depthHeight)
+                    }
+                    hairViews.append(hv)
+                }
+                var hairOptions = avc_default_hair_options()
+                var hairReport = avc_hair_report()
+                if avc_add_hair(template, result.points, &hairViews, Int32(hairViews.count), &hairOptions, avatarFolder.path, &hairReport,
+                                &error, error.count) == 0 {
+                    outcome.hair = hairReport.made == 0 ? "yok" : hairReport.curtain == 1 ? "kabuk ve perde" : "kabuk"
+                    print(String(format: "hair: %@; on %d of the head's %d vertices, measured on %d; typical %.1f mm, most %.1f mm; %d + %d triangles; %.2f s",
+                                 outcome.hair, hairReport.hair_vertices, hairReport.head_vertices, hairReport.measured_vertices, hairReport.typical_mm,
+                                 hairReport.most_mm, hairReport.shell_triangles, hairReport.curtain_triangles, hairReport.seconds))
+                } else {
+                    print("hair: failed (\(String(cString: error))); the avatar is left without hair")
+                }
+                lap("Saç (\(outcome.hair))")
+                progress?(.avatar)
+            }
+            outcome.avatarFolder = avatarFolder
 
             // 9. Draw it once off screen, as a check that can be compared with the Mac's picture.
             if renderCheck {

@@ -42,6 +42,17 @@ LONG_LEAST = 25         # hair seen over this many vertices below the mouth's he
 FACING_LEAST = 0.35     # how squarely a piece of scalp has to face a camera for that photo to say anything about it
 
 
+def classes_from_confidence(hair: np.ndarray, body: np.ndarray, face: np.ndarray) -> np.ndarray:
+    """The class of every pixel from the segmenter's confidences, as the phones have them (they keep the three
+    confidences, not the segmenter's own choice among its six classes): a pixel is of a class where that class's
+    confidence is above a half. The same rule as core/src/hair.cpp."""
+    cls = np.zeros(hair.shape, np.uint8)
+    cls[hair > 0.5] = HAIR
+    cls[body > 0.5] = BODY_SKIN
+    cls[face > 0.5] = FACE_SKIN
+    return cls
+
+
 @dataclass
 class HairShell:
     vertices: np.ndarray        # indices into the head's points: the scalp's vertices that carry hair
@@ -581,3 +592,39 @@ def bake_curtain(tpl: Template, points: np.ndarray, c: Curtain, views: list[View
                  sharpness: float = 3.0, others: list[DrawItem] | None = None) -> tuple[np.ndarray, float]:
     """The curtain's texture from the photos (see _bake): (height, width, 4) uint8, and the share of it from a photo."""
     return _bake(tpl, points, curtain_item(c), c.positions, c.tris, c.normals, c.uv[c.tris], c.cover, views, classes, size, sharpness, others or [])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# All of it
+
+@dataclass
+class Hair:
+    shell: HairShell
+    texture: np.ndarray                 # (size, 2 * size, 4)
+    from_photos: float
+    curtain: Curtain | None = None
+    curtain_texture: np.ndarray | None = None
+    curtain_from_photos: float = 0.0
+    floor: float | None = None
+
+
+def make(tpl: Template, points: np.ndarray, views: list[View], classes: list[np.ndarray], use_depth: bool = True, carried: bool = False,
+         size: int = 1024) -> Hair:
+    """The hair of a capture: the shell on the head, a curtain where the hair hangs down (and the depth sensor saw
+    it), and their textures. The order of the steps is avc_add_hair's (core/src/hair.cpp).
+    carried: hair that hangs down is carried by the neck and the shoulders instead of by a curtain."""
+    seen = observe(tpl, points, views, classes, use_depth=use_depth)
+    s = shell(tpl, points, seen)
+    c = None
+    if s.notes["hangs_down"] and not carried and use_depth:
+        # Hair that hangs down: a curtain of its own carries it, and the head's hair stays on the head.
+        high = observe(tpl, points, views, classes, outline_above=seen["floor"] + 0.02)
+        c = curtain(tpl, points, high)
+        if c is not None:
+            s = shell(tpl, points, high, carry_hanging=False)
+    texture, from_photos = bake(tpl, points, s, views, classes, size=size, others=[curtain_item(c)] if c else None)
+    out = Hair(s, texture, from_photos, floor=seen["floor"])
+    if c is not None:
+        out.curtain = c
+        out.curtain_texture, out.curtain_from_photos = bake_curtain(tpl, points, c, views, classes, size=(size, size // 2), others=[shell_item(s)])
+    return out

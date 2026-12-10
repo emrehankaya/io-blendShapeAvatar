@@ -51,13 +51,21 @@ def load_views(session: Path, pack: dict) -> list[View]:
     return views
 
 
-def segment(views: list[View]) -> list[np.ndarray]:
+def segment(views: list[View], confidences: bool = False):
+    """The class of every pixel of every photo (hair.classes_from_confidence: from the confidences, as on the
+    phones). confidences: also the three confidences themselves, per view (hair, body skin, face skin)."""
     import mediapipe as mp
     from mediapipe.tasks import python as mpt
     from mediapipe.tasks.python import vision
     seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-        base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "assets/models/selfie_multiclass.tflite")), output_category_mask=True))
-    return [seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(v.image))).category_mask.numpy_view().squeeze().copy() for v in views]
+        base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "assets/models/selfie_multiclass.tflite")),
+        output_category_mask=False, output_confidence_masks=True))
+    masks = []
+    for v in views:
+        found = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(v.image))).confidence_masks
+        masks.append([found[k].numpy_view().squeeze().astype(np.float32).copy() for k in (hair.HAIR, hair.BODY_SKIN, hair.FACE_SKIN)])
+    classes = [hair.classes_from_confidence(*m) for m in masks]
+    return (classes, masks) if confidences else classes
 
 
 def main():
@@ -75,26 +83,16 @@ def main():
     views = load_views(args.session, pack)
     classes = segment(views)
 
-    seen = hair.observe(tpl, points, views, classes, use_depth=not args.no_depth)
-    shell = hair.shell(tpl, points, seen)
-    curtain = None
-    if shell.notes["hangs_down"] and not args.carried and not args.no_depth:
-        # Hair that hangs down: a curtain of its own carries it, and the head's hair stays on the head.
-        seen = hair.observe(tpl, points, views, classes, outline_above=seen["floor"] + 0.02)
-        curtain = hair.curtain(tpl, points, seen)
-        if curtain is not None:
-            shell = hair.shell(tpl, points, seen, carry_hanging=False)
-    texture, from_photos = hair.bake(tpl, points, shell, views, classes, others=[hair.curtain_item(curtain)] if curtain else None)
+    made = hair.make(tpl, points, views, classes, use_depth=not args.no_depth, carried=args.carried)
+    shell, curtain, texture, from_photos, curtain_texture = made.shell, made.curtain, made.texture, made.from_photos, made.curtain_texture
     Image.fromarray(texture).save(out / "hair_texture.png")
     notes = dict(shell.notes, texture_from_photos=from_photos, depth_used=not args.no_depth)
-    curtain_texture = None
     if curtain is not None:
-        curtain_texture, curtain_from_photos = hair.bake_curtain(tpl, points, curtain, views, classes, others=[hair.shell_item(shell)])
         Image.fromarray(curtain_texture).save(out / "curtain_texture.png")
-        notes["curtain"] = dict(curtain.notes, texture_from_photos=curtain_from_photos, triangles=int(len(curtain.tris)))
+        notes["curtain"] = dict(curtain.notes, texture_from_photos=made.curtain_from_photos, triangles=int(len(curtain.tris)))
         print("curtain: %d cells measured, %d with hair, from %.0f mm above the mouth down to %.0f mm below it; %.0f mm from the head's axis (middle); %.0f %% of its texture from the photos" % (
-            curtain.notes["cells_measured"], curtain.notes["cells_with_hair"], (curtain.notes["top"] - seen["floor"]) * 1000,
-            (seen["floor"] - curtain.notes["bottom"]) * 1000, curtain.notes["radius_mm"][1], 100 * curtain_from_photos))
+            curtain.notes["cells_measured"], curtain.notes["cells_with_hair"], (curtain.notes["top"] - made.floor) * 1000,
+            (made.floor - curtain.notes["bottom"]) * 1000, curtain.notes["radius_mm"][1], 100 * made.curtain_from_photos))
     (out / "notes.json").write_text(json.dumps(notes, indent=1))
     for line in shell.notes["views"]:
         print("view", line)

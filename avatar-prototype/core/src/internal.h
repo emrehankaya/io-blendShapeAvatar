@@ -77,6 +77,7 @@ struct avc_template {
     vector<int> tri_corners;    // (T,3) index into uv
     vector<int> skin_tris;      // triangles of the skin
     vector<int> draw_tris;      // triangles that are drawn (hide what is behind them)
+    vector<int> skin_extra_tris; // the rest of the head's skin (the back of the head); absent in packs written before the hair existed
     float skin_tone[3] = {204.0f, 158.0f, 133.0f};
 
     // For writing a drawable avatar.

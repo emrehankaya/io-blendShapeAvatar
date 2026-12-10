@@ -11,6 +11,7 @@
 #include "avatar_core.h"
 #include "avatar_core_avatar.h"
 #include "avatar_core_fixture.h"
+#include "avatar_core_hair.h"
 #include "avatar_core_texture.h"
 #include "pack.h"
 
@@ -120,6 +121,39 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
         if (avc_write_avatar(tpl, fit.points, texture.rgb, texture.size, texture.skin_tone, iris, static_dir, out_dir, error, error_size) != 0 ||
             avc_add_eyes(tpl, fit.points, photos.data(), count, out_dir, nullptr, error, error_size) != 0)
             throw std::runtime_error(error);
+        // The person's own hair, from the same photos, masks and depth maps. The avatar does not depend on it: if it
+        // fails, the avatar stays as it is, without hair.
+        avc_hair_report hair = {};
+        bool wanted = !in.count("hair") || in.at("hair").i32()[0] != 0;
+        std::vector<avc_hair_view> hair_views(count);
+        for (int i = 0; i < count && wanted; ++i) {
+            std::string p = "v" + std::to_string(i) + "_";
+            avc_hair_view v = {};
+            v.width = photos[i].width; v.height = photos[i].height;
+            v.fx = photos[i].fx; v.fy = photos[i].fy; v.cx = photos[i].cx; v.cy = photos[i].cy;
+            v.R = photos[i].R; v.t = photos[i].t;
+            v.pixels = photos[i].pixels; v.channels = photos[i].channels;
+            v.landmarks = photos[i].landmarks;
+            v.hair_mask = photos[i].hair_mask; v.hw = photos[i].hw; v.hh = photos[i].hh;
+            v.face_mask = photos[i].skin_mask; v.fw = photos[i].mw; v.fh = photos[i].mh;
+            if (in.count(p + "face_mask")) {
+                const avc::Array& m = in.at(p + "face_mask");
+                v.face_mask = m.f32(); v.fh = int(m.shape[0]); v.fw = int(m.shape[1]);
+            }
+            if (in.count(p + "body_mask")) {
+                const avc::Array& m = in.at(p + "body_mask");
+                v.body_mask = m.f32(); v.bh = int(m.shape[0]); v.bw = int(m.shape[1]);
+            }
+            v.depth = views[i].depth; v.dw = views[i].dw; v.dh = views[i].dh;
+            wanted = v.hair_mask && v.face_mask;
+            hair_views[i] = v;
+        }
+        int hair_status = 0;
+        if (wanted) {
+            char hair_error[256] = "";
+            hair_status = avc_add_hair(tpl, fit.points, hair_views.data(), count, nullptr, out_dir, &hair, hair_error, sizeof(hair_error)) == 0 ? hair.made : -1;
+            if (hair_status < 0) std::fprintf(stderr, "hair: %s\n", hair_error);
+        }
         if (FILE* f = std::fopen((std::string(out_dir) + "/texture.rgb").c_str(), "wb")) {      // for comparing textures across devices
             std::fwrite(texture.rgb, 1, size_t(texture.size) * texture.size * 3, f);
             std::fclose(f);
@@ -134,7 +168,11 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
             report->seconds_fit = fit.seconds_fit;
             report->seconds_refine = fit.seconds_refine;
             report->seconds_texture = texture.seconds;
-            report->seconds_write = since(t1);
+            report->seconds_write = since(t1) - hair.seconds;
+            report->hair = hair_status;
+            report->hair_curtain = hair.curtain;
+            report->hair_vertices = hair.hair_vertices;
+            report->seconds_hair = hair.seconds;
             report->coefficient_rms = std::sqrt(sum / (fit.mode_count > 0 ? fit.mode_count : 1));
             report->texture_coverage = texture.coverage;
         }

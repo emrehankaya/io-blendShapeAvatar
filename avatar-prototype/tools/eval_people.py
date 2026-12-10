@@ -48,7 +48,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from avatarproto.binding import load_or_build_binding  # noqa: E402
 from avatarproto.capture import load_capture  # noqa: E402
 from avatarproto.fit import _LocalNormals  # noqa: E402
-from avatarproto.landmarks import face_masks  # noqa: E402
+from avatarproto.landmarks import class_masks  # noqa: E402
 from avatarproto.lips import LipGauge  # noqa: E402
 from avatarproto.pack import read_pack, write_pack  # noqa: E402
 from avatarproto.templates import binding_cache, get_template, measurable  # noqa: E402
@@ -62,9 +62,15 @@ POSES = [("dinlenen", 0.0, {}), ("soldan", -32.0, {}), ("sağdan", 32.0, {}),
          ("konuşma", -14.0, {"jawOpen": 0.45, "mouthFunnel": 0.3, "browInnerUp": 0.3})]
 
 
-def capture_pack(shots) -> dict:
-    """What the iPhone hands to the shared code: upright photos, face points, skin and hair masks, depth maps."""
-    pack = {"view_count": np.array([len(shots)], np.int32)}
+def capture_pack(shots, reach_mm: float = 65.0) -> dict:
+    """What the iPhone hands to the shared code: upright photos, face points, skin and hair masks, depth maps.
+    reach_mm: how far from a face landmark the skin texture is taken from the photos (the apps' 65 mm for three
+    photos; beyond the face itself, 24, the neck's skin counts as skin and nothing is taken from lower than 5 mm under
+    the jaw line, as in the apps)."""
+    pack = {"view_count": np.array([len(shots)], np.int32), "texture_reach": np.array([reach_mm / 1000], np.float32)}
+    far = reach_mm > 24.5
+    if far:
+        pack["texture_below_chin"] = np.array([0.005], np.float32)
     for i, s in enumerate(shots):
         p = f"v{i}_"
         h, w = s.image.shape[:2]
@@ -72,9 +78,12 @@ def capture_pack(shots) -> dict:
         pack[p + "K"] = np.array([s.K[0, 0], s.K[1, 1], s.K[0, 2], s.K[1, 2]], np.float32)
         pack[p + "landmarks"] = s.obs.points.astype(np.float32)
         pack[p + "image"] = np.ascontiguousarray(s.image)
-        skin, hair = face_masks(s.image)
-        pack[p + "skin_mask"] = skin.astype(np.float32)
+        skin, hair, body = class_masks(s.image, (3, 1, 2))
+        pack[p + "skin_mask"] = (np.minimum(skin + body, 1) if far else skin).astype(np.float32)
         pack[p + "hair_mask"] = hair.astype(np.float32)
+        pack[p + "body_mask"] = body.astype(np.float32)        # for the hair (core/src/hair.cpp)
+        if far:
+            pack[p + "face_mask"] = skin.astype(np.float32)    # the facial skin alone, for the hair
         if s.depth is not None:
             pack[p + "depth"] = np.nan_to_num(s.depth, nan=0.0).astype(np.float32)
             pack[p + "depth_K"] = np.array([s.depth_K[0, 0], s.depth_K[1, 1], s.depth_K[0, 2], s.depth_K[1, 2]], np.float32)
