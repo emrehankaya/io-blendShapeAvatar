@@ -953,8 +953,12 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.uvs = readFile(shared + "/uvs.f32");
         s.indices = readFile(shared + "/indices.u32");
         s.deltas = readFile(shared + "/deltas.f32");
-        std::vector<uint8_t> ao;
+        std::vector<uint8_t> ao, thick;
         { std::ifstream f(shared + "/ao.u8", std::ios::binary); if (f) ao = readFile(shared + "/ao.u8"); }
+        // How thick the head is behind each vertex, for the light that passes through thin places (ears, the nose's
+        // wings): 0 thin, 255 thick (tools/export_core.py, bake_thickness). In the colours' alpha; without the file
+        // every vertex is thick and no light passes.
+        { std::ifstream f(shared + "/thickness.u8", std::ios::binary); if (f) thick = readFile(shared + "/thickness.u8"); }
         const size_t n = (size_t) job.vertexCount;
         s.shapeCount = (size_t) job.shapeCount;
         if (s.positions.size() != n * 12 || s.normals.size() != n * 12 || s.uvs.size() != n * 8 || s.deltas.size() != s.shapeCount * n * 12)
@@ -970,6 +974,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.lastWeights.assign(s.shapeCount, 0.0f);
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
+        if (thick.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4 + 3] = thick[i];
         s.eyeCoordinates();
         s.mouthDepth();
 

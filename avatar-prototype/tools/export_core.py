@@ -4,6 +4,7 @@
                                                (once per template; also the lashes and the lids' shadow,
                                                tools/export_lashes.py)
     export_core.py scenes                   -> assets/core/scenes/ (lighting presets for the phone)
+    export_core.py thickness                -> assets/core/render_ict/thickness.u8 alone (part of `template`)
     export_core.py fixture <capture> <out>  -> <out>/input.pack + <out>/expected.pack
     export_core.py texture <capture> <out> [reach mm [mm under the jaw line [detail sigma]]]  -> <out>/texture_input.pack + texture_expected.pack
                                             (with a reach beyond 24 mm the neck's skin counts as skin too, as in the app;
@@ -91,7 +92,86 @@ def export_render(name: str = "ict") -> np.ndarray:
     from avatarproto.lips import rig_settings
     rig = rig_settings(tpl, tpl.points, tpl.blend_offsets)
     (out / "rig.txt").write_text(f"{rig['jaw_open_mm_per_unit']} {rig['mouth_close_seal_ratio']}\n")
+    bake_thickness(tpl.points[src_v], out)
     return src_v
+
+
+def _ray_hits(origins: np.ndarray, dirs: np.ndarray, P: np.ndarray, tris: np.ndarray, reach: float, step: float = 0.002) -> np.ndarray:
+    """How far each ray (origins, unit dirs) goes before it meets one of the triangles `tris` of points P, within
+    `reach` metres (inf where it meets none). Triangles near the ray are found by their centres every `step` along it,
+    then tested exactly (Möller–Trumbore)."""
+    from scipy.spatial import cKDTree
+    centres = cKDTree(P[tris].mean(1))
+    ray, tri = [], []
+    for k in np.arange(0.0, reach + step / 2, step):
+        for i, near in enumerate(centres.query_ball_point(origins + dirs * k, 3 * step)):
+            ray += [i] * len(near)
+            tri += near
+    if not ray:
+        return np.full(len(origins), np.inf)
+    pairs = np.unique(np.stack([ray, tri], 1), axis=0)
+    ray, tri = pairs[:, 0], pairs[:, 1]
+    o, d = origins[ray], dirs[ray]
+    a = P[tris[tri, 0]]
+    e1, e2 = P[tris[tri, 1]] - a, P[tris[tri, 2]] - a
+    h = np.cross(d, e2)
+    det = (e1 * h).sum(1)
+    ok = np.abs(det) > 1e-14
+    inv = 1.0 / np.where(ok, det, 1.0)
+    s = o - a
+    u = (s * h).sum(1) * inv
+    q = np.cross(s, e1)
+    v = (d * q).sum(1) * inv
+    t = (e2 * q).sum(1) * inv
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 3e-4) & (t < reach)
+    out = np.full(len(origins), np.inf)
+    np.minimum.at(out, ray[hit], t[hit])
+    return out
+
+
+def bake_thickness(points: np.ndarray, render: Path) -> np.ndarray:
+    """Writes <render>/thickness.u8: how thick the head is behind each drawn vertex, for the light that passes through
+    thin places (the ears, the nose's wings; skin.mat): 255 thick, towards 0 as thin as a few millimetres.
+
+    From each skin vertex a ray goes into the head against its normal to where it leaves the skin again (up to 3 cm).
+    A thin layer counts only with air behind it, nothing for 8 mm on along the same line: the lids lie on the eyeballs
+    and the lips on the teeth, which no light comes through. Near the eyes (12 mm) all is thick, as the line from a lid
+    can pass the eyeball through the socket's gap. 1 - exp(-thickness / 6 mm), smoothed twice over the neighbours.
+    Same for every avatar made from the template (its shape changes the ears little)."""
+    from scipy.spatial import cKDTree
+    P = points.astype(np.float64)
+    idx = np.fromfile(render / "indices.u32", dtype="<u4").reshape(-1, 3).astype(np.int64)
+    parts = {}
+    for line in (render / "parts.txt").read_text().split("\n"):
+        if line.strip():
+            f = line.split()
+            parts[f[0]] = idx[int(f[2]) // 3:(int(f[2]) + int(f[3])) // 3]
+    skin = np.concatenate([parts["M_Face"], parts["M_BackHead"]])
+    face_n = np.cross(P[skin[:, 1]] - P[skin[:, 0]], P[skin[:, 2]] - P[skin[:, 0]])
+    N = np.zeros_like(P)
+    for c in range(3):
+        np.add.at(N, skin[:, c], face_n)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    used = np.unique(skin)
+    reach = 0.03
+    depth = _ray_hits(P[used] - N[used] * 2e-4, -N[used], P, skin, reach)
+    thin = np.isfinite(depth)
+    out_at = P[used[thin]] - N[used[thin]] * (2e-4 + depth[thin] + 3e-4)[:, None]
+    closed = np.isfinite(_ray_hits(out_at, -N[used[thin]], P, idx, 0.008))
+    depth[np.flatnonzero(thin)[closed]] = np.inf
+    eyes = np.unique(np.concatenate([t.ravel() for name, t in parts.items() if name.startswith("M_Sclera")]))
+    depth[cKDTree(P[eyes]).query(P[used])[0] < 0.012] = np.inf
+    a = np.ones(len(P))
+    a[used] = 1.0 - np.exp(-np.minimum(depth, 1.0) / 0.006)
+    for _ in range(2):
+        acc, cnt = a.copy(), np.ones(len(a))
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            np.add.at(acc, skin[:, i], a[skin[:, j]]); np.add.at(cnt, skin[:, i], 1)
+            np.add.at(acc, skin[:, j], a[skin[:, i]]); np.add.at(cnt, skin[:, j], 1)
+        a = acc / cnt
+    thick = (np.clip(a, 0.0, 1.0) * 255).astype(np.uint8)
+    thick.tofile(render / "thickness.u8")
+    return thick
 
 
 def export_scenes() -> None:
@@ -283,6 +363,9 @@ if __name__ == "__main__":
         export_fixture(Path(sys.argv[2]), Path(sys.argv[3]) if Path(sys.argv[3]).is_absolute() else ROOT / sys.argv[3])
     elif len(sys.argv) >= 2 and sys.argv[1] == "scenes":
         export_scenes()
+    elif len(sys.argv) == 2 and sys.argv[1] == "thickness":
+        bake_thickness(get_template("ict").points[read_pack(ROOT / "assets" / "core" / "template_ict.pack")["render_src_v"]],
+                       ROOT / "assets" / "core" / "render_ict")
     elif len(sys.argv) == 3 and sys.argv[1] == "texture-expected":
         rebake_expected(Path(sys.argv[2]) if Path(sys.argv[2]).is_absolute() else ROOT / sys.argv[2])
     elif len(sys.argv) in (4, 5, 6, 7) and sys.argv[1] == "texture":

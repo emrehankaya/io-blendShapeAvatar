@@ -1,11 +1,26 @@
-// Skin: photo-derived albedo, soft subsurface look, baked ambient occlusion in vertex colour.
+// Skin: photo-derived albedo, light scattered under the skin, baked ambient occlusion in vertex colour.
 // The texture's alpha is how much of a texel is skin (255 everywhere for a face made from photos). Where it is less,
 // short hair is painted on the skin (tools/hair_from_capture.py, paint_scalp): no light scatters under hair as it
 // does under skin (lit as skin, dark hair came out orange brown), it is rougher, and part of it is shown as it was
 // filmed, as the hair's own mesh is (hairscan.mat, HAIR_OWN_LIGHT), so that the two are one hair.
+//
+// Light under the skin (subsurface scattering), in three parts; how much of it there is: 1 - thickness.
+// 1. The sun (the scene's one light), by our own shading (customSurfaceShading). Light that enters the skin comes
+//    out again some millimetres on, red the furthest (blood), blue the least: the light wraps round past where the
+//    surface turns from it, red most, so the edge of the light on the face is soft and warm, not a grey line. It
+//    wraps further where the surface curves tightly (nose, lips, ears, eyelids), where those millimetres are a larger
+//    part of the curve: the curvature is read from how fast the normal turns on the screen. The shadow's edge is
+//    softened likewise (red goes deepest into the shadow). The specular is two lobes, a broad one and a sharper one
+//    (skin's oil), as in measured skin.
+// 2. The room (the scene's HDRI), whose light is the larger part: the same blurring of light under the skin, done on
+//    the room's light as Filament holds it (nine spherical harmonics): the light's changes over the face, smoothed,
+//    red most. Added to what Filament computes (postLightingColor).
+// 3. Thin places (the ears, the nose's wings: vertex colour alpha, 0 thin, 255 thick; baked for the template) let
+//    light through from behind: from the room (Filament's diffuseTransmission) and from the sun (in 1).
 material {
     name : skin,
-    shadingModel : subsurface,
+    shadingModel : lit,
+    customSurfaceShading : true,
     requires : [ uv0, color ],
     postLightingBlending : add,
     parameters : [
@@ -18,6 +33,24 @@ material {
     ]
 }
 fragment {
+    // What material() works out for each pixel, for surfaceShading (which runs per light, where screen derivatives
+    // cannot be taken).
+    vec3 skinWrap;       // how far past the terminator each colour's light wraps (0 = Lambert)
+    float skinThin;      // 1 where the light passes through (ears), 0 where the head is thick
+    float skinShare;     // 1 skin, 0 hair painted on it
+    vec3 skinAlbedo;
+
+    // The room's light on a surface facing n, with its changes over directions kept by `k1` (the first band, how the
+    // light differs from one side to the other) and `k2` (the second): Filament's Irradiance_SphericalHarmonics, with
+    // the bands scaled. Under 1, the light is smoothed as scattering under the skin smooths it.
+    vec3 roomLight(vec3 n, vec3 k1, vec3 k2) {
+        vec3 b1 = frameUniforms.iblSH[1] * n.y + frameUniforms.iblSH[2] * n.z + frameUniforms.iblSH[3] * n.x;
+        vec3 b2 = frameUniforms.iblSH[4] * (n.y * n.x) + frameUniforms.iblSH[5] * (n.y * n.z)
+                + frameUniforms.iblSH[6] * (3.0 * n.z * n.z - 1.0) + frameUniforms.iblSH[7] * (n.z * n.x)
+                + frameUniforms.iblSH[8] * (n.x * n.x - n.y * n.y);
+        return max(frameUniforms.iblSH[0] + k1 * b1 + k2 * b2, 0.0);
+    }
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec2 uv = getUV0();
@@ -26,12 +59,83 @@ fragment {
         float skin = picture.a;
         const float HAIR_OWN_LIGHT = 0.6;
         material.baseColor.rgb = picture.rgb * (1.0 - HAIR_OWN_LIGHT * (1.0 - skin));
-        material.postLightingColor = vec4(picture.rgb * HAIR_OWN_LIGHT * (1.0 - skin), 0.0);
         material.roughness = mix(0.7, materialParams.roughness, skin);
         material.reflectance = mix(0.3, 0.42, skin);  // F0 = 0.028, the usual value for skin
-        material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
-        material.thickness = materialParams.thickness;
-        material.subsurfaceColor = materialParams.subsurfaceColor * skin;
-        material.subsurfacePower = materialParams.subsurfacePower;
+        float ao = mix(1.0, getColor().r, materialParams.aoStrength);
+        material.ambientOcclusion = ao;
+
+        float scatter = (1.0 - materialParams.thickness) * skin;
+        // The colours' reach under the skin, relative to red's (subsurfaceColor: red the largest).
+        vec3 reach = materialParams.subsurfaceColor / max(materialParams.subsurfaceColor.r, 1e-3);
+        // How tightly the surface curves: the normal's turn over the distance it turns in, per centimetre
+        // (a cheek about 0.1, the nose's tip and wings and the ear's rim 0.5 to 1).
+        vec3 n = shading_normal;
+        float curve = length(fwidth(n)) / max(length(fwidth(shading_position)), 1e-6) * 0.01;
+        float tight = clamp(curve, 0.0, 1.0);
+        skinWrap = scatter * reach * (0.3 + 0.45 * tight);
+        skinThin = (1.0 - getColor().a) * skin;
+        skinShare = skin;
+        skinAlbedo = material.baseColor.rgb;
+
+        // 2. The room's light, smoothed under the skin: what it adds to (or takes from) Filament's own diffuse.
+        vec3 k1 = 1.0 - 0.45 * scatter * reach;
+        vec3 k2 = 1.0 - 0.85 * scatter * reach;
+        vec3 change = roomLight(n, k1, k2) - roomLight(n, vec3(1.0), vec3(1.0));
+        material.postLightingColor = vec4(material.baseColor.rgb * change * frameUniforms.iblLuminance * ao * (1.0 - skinThin * 0.6)
+                                          + picture.rgb * HAIR_OWN_LIGHT * (1.0 - skin), 0.0);
+
+        // 3. Light through the thin places from the room behind them, coloured by the blood it passes.
+        material.diffuseTransmission = 0.4 * skinThin * (1.0 - materialParams.thickness);
+        material.diffuseTransmissionColor = material.baseColor.rgb * materialParams.subsurfaceColor * 1.2;
+    }
+
+    float skinGGX(float a, float NoH) {          // GGX distribution, a = roughness squared
+        float a2 = a * a;
+        float d = NoH * NoH * (a2 - 1.0) + 1.0;
+        return a2 / (3.14159265 * d * d);
+    }
+
+    float skinVis(float a, float NoV, float NoL) {   // height-correlated Smith visibility
+        float a2 = a * a;
+        float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+        float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+        return 0.5 / max(gv + gl, 1e-5);
+    }
+
+    vec3 surfaceShading(const MaterialInputs materialInputs, const ShadingData shadingData, const LightData lightData) {
+        vec3 n = shading_normal;
+        vec3 v = shading_view;
+        vec3 l = lightData.l;
+        float facing = dot(n, l);
+        float NoL = clamp(facing, 0.0, 1.0);
+        float NoV = max(dot(n, v), 1e-4);
+
+        // 1. Diffuse, each colour wrapping past the terminator by its reach (Lambert where skinWrap is 0); the shadow
+        // map's edge softened alike, red going deepest into the shadow.
+        vec3 w = skinWrap;
+        vec3 wrapped = pow(clamp((vec3(facing) + w) / (1.0 + w), 0.0, 1.0), 1.0 + w);
+        float seen = lightData.visibility;
+        vec3 shade = pow(vec3(seen), 1.0 / (1.0 + 3.0 * w));
+        vec3 diffuse = shadingData.diffuseColor * (1.0 / 3.14159265) * wrapped * shade;
+
+        // Specular: two lobes, the second sharper and weaker (skin's oil), only where light falls.
+        vec3 h = normalize(v + l);
+        float NoH = clamp(dot(n, h), 0.0, 1.0);
+        float LoH = clamp(dot(l, h), 0.0, 1.0);
+        float a1 = shadingData.roughness;
+        float a2 = max(a1 * 0.45, 0.02);
+        float lobes = mix(skinGGX(a1, NoH) * skinVis(a1, NoV, NoL), skinGGX(a2, NoH) * skinVis(a2, NoV, NoL), 0.2 * skinShare);
+        vec3 fresnel = shadingData.f0 + (1.0 - shadingData.f0) * pow(1.0 - LoH, 5.0);
+        vec3 specular = fresnel * lobes * NoL * seen;
+
+        // 3. The sun through the thin places: strongest looking towards it through them (forward scattering),
+        // some light whichever way.
+        float toward = clamp(dot(v, -l), 0.0, 1.0);
+        float forward = exp2(materialParams.subsurfacePower * (toward - 1.0));
+        float behind = clamp(-facing, 0.0, 1.0);
+        vec3 through = skinAlbedo * materialParams.subsurfaceColor * skinThin * (1.0 - materialParams.thickness)
+                     * (0.6 * forward + 0.4 * behind) * 1.5;
+
+        return (diffuse + specular + through) * lightData.colorIntensity.rgb * (lightData.colorIntensity.w * lightData.attenuation);
     }
 }

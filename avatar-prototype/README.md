@@ -3880,13 +3880,39 @@ pozlama ve ton eşleme. Ön ayar değiştirmek yalnızca bu değerleri değişti
 | Nötr ton eşleme (Khronos PBR Neutral) | Var |
 | Gözler: ayrı malzeme, ıslak parıltı (clear coat) | Var; iris ve göz bebeği düz renk, kornea kırılması yok |
 | Pişirilmiş ortam kapanması | Var: avatar üretilirken köşe noktası başına hesaplanır (`ao.u8`) |
-| Yumuşak cilt modeli | Var: Filament'in `subsurface` modeli; LUT tabanlı ön-bütünlenmiş model değil |
+| Yumuşak cilt modeli | Var: ciltaltı saçılması kendi gölgelendirmemizle (`skin.mat`, 11 Aralık 2026; aşağıda) |
 | Portre kamerası (85 mm eşdeğeri, 1,05 m) | Var |
 | 4x MSAA, yumuşak ana ışık gölgesi (PCSS) | Var |
 | Ağız içi: çene açıklığına bağlı koyulaşma | Var |
 | SSAO, TAA, ekran uzayı SSS, çalışma anı alan derinliği | Bilerek kapalı (mobil maliyeti yüksek) |
 | Normal/pürüz haritası, gözenek ayrıntısı, saç | Yok |
 | Film greni, vinyet, renk LUT'u | Yok (vinyet ve parlama parametreleri var, kapalı) |
+
+**Ciltaltı saçılması (subsurface scattering, 11 Aralık 2026).** Cilde giren ışık birkaç milimetre ötede çıkar;
+kırmızı en uzağa gider (kan). Önceki Filament `subsurface` modeli bunu yalnız çok az veriyordu: cilt mat, kil gibi
+duruyordu, ışığın gölgeye döndüğü yer gri bir çizgiydi, kulaklar arkadan gelen ışıkta kızarmıyordu.
+`filament_renderer/materials/skin.mat` artık `lit` modeli ve kendi ışık hesabıyla (`customSurfaceShading`) çiziyor:
+
+- **Ana ışık:** her renk gölge sınırının ötesine sarkıyor, en çok kırmızı. Sınır yumuşak ve sıcak oluyor. Yüzeyin
+  sıkı kıvrıldığı yerlerde (burun, dudak, kulak, göz kapağı) daha çok sarkıyor; kıvrım ekranda normalin dönüş
+  hızından okunuyor. Gölge haritasının kenarı da aynı şekilde yumuşuyor. Parlaklık iki loblu: geniş bir lob ve
+  ciltteki yağdan gelen daha keskin bir lob.
+- **Odanın ışığı (HDRI, ışığın büyük kısmı):** Filament'in dokuz küresel harmonik katsayısı üzerinde aynı
+  bulanıklaştırma yapılıyor. Yönle değişen bantlar kırmızıda en çok zayıflatılıyor; fark Filament'in kendi
+  dağınık ışığına ekleniyor (`postLightingColor`).
+- **İnce yerler:** kulak ve burun kanatları arkadaki ışığı geçiriyor. Odanın ışığı için Filament'in
+  `diffuseTransmission`'ı, ana ışık için ileri saçılma kullanılıyor. Kalınlık köşe noktası başına bir kez
+  hesaplanıyor: `tools/export_core.py thickness` → `assets/core/render_ict/thickness.u8`. Her noktadan başın içine
+  bir ışın atılıyor; katman yalnız arkasında 8 mm boşluk varsa ince sayılıyor. Kapaklar göz küresinin, dudaklar
+  dişlerin üstünde kaldığı için onlar kalın sayılıyor; göz çevresi 12 mm boyunca kalın. Çizici dosyayı köşe
+  rengi alfasına yüklüyor; dosya yoksa her yer kalın kalıyor.
+- **Ayar:** sahnelerin `skin` satırındaki kalınlık 0,8'den 0,4'e indi (`SKIN` ve üç sahne dosyası, telefon
+  kopyaları dahil). Saçılmanın oranı 1 − kalınlık.
+- **Maliyet:** Mac'te 1080 px'te kare başına eskisinden yavaş değil (5,6–5,9 ms, eskisi 6,7 ms ve üstü). Filament'in
+  `subsurface` modeli bundan ağırdı. Telefonda ayrıca ölçülmedi.
+- **Telefonlar:** `skin.filamat` iOS (`-p mobile -a metal`) ve Android (`-a opengl -a vulkan`) için derlendi.
+  `thickness.u8` `ios-capture/Resources` ve Android `assets` altına kopyalandı; iOS ve Mac proje dosyaları
+  `xcodegen` ile yeniden üretildi.
 
 **Hız (Mac, ekran dışı, diske okuma dahil):** 640×640'ta 301 kare/sn, 1080×1080'de 93 kare/sn. Bunlar
 masaüstü GPU rakamlarıdır; telefon performansı hakkında bir şey söylemez.

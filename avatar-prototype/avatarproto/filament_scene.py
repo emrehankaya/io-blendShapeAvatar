@@ -44,7 +44,9 @@ PRESETS = {
         "exposure": (16, 1 / 125, 100), "tone": "pbrNeutral", "contrast": 1.0, "saturation": 1.0,
     },
 }
-SKIN = {"roughness": 0.52, "thickness": 0.8, "subsurface_color": (0.80, 0.36, 0.26), "subsurface_power": 12.0, "ao": 1.0}
+# thickness: 1 - how much light scatters under the skin (skin.mat): 0.4 since 11 December 2026, when the skin
+# got its own scattering (light wrapping past the shadow's edge, red the furthest; the room's light smoothed).
+SKIN = {"roughness": 0.52, "thickness": 0.4, "subsurface_color": (0.80, 0.36, 0.26), "subsurface_power": 12.0, "ao": 1.0}
 CAMERA = {"focal_mm": 85.0, "distance": 1.05, "pitch_deg": 2.0}      # a portrait lens at conversation distance
 
 

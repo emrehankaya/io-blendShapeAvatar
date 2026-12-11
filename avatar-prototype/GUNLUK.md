@@ -75,3 +75,9 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - taramanın payı çene çizgisinde tamamlanıyor; çizginin altında ten renginde boş bant kalmıyor;
   - parlaklık eşitlemesi kıllara ve aralarındaki tene aynı oranda uygulanıyor; sakal soluk ve pul pul değil;
   - sakalın boğazdaki alt kenarı diş diş değil, yumuşak bitiyor.
+- Cilde ciltaltı saçılması eklendi (Mac, iOS, Android ortak `skin.mat`):
+  - ışık gölge sınırının ötesine kırmızı ağırlıklı sarkıyor; burun, dudak ve kulakta daha çok;
+  - odanın (HDRI) ışığı da cildin altında yumuşuyor;
+  - kulak ve burun kanatları arkadan gelen ışıkta kırmızı parlıyor (kalınlık haritası `thickness.u8`);
+  - parlaklık iki loblu (cilt yağı);
+  - Mac'te çizim eskisinden yavaş değil.
