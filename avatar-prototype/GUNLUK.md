@@ -70,3 +70,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - taramadan yalnız sakal alınıyor; çıplak ten avatarın tonunda kalıyor.
 - Mac kütüphanesindeki iki avatar (U2 ve IMG_1183) yeni kodla yeniden yapıldı.
 - Gün gün çalışma günlüğü (bu dosya) başlatıldı.
+- Kullanıcı IMG_1183 videosunda çene altı sakalında silinme gördü (özellikle sol yanda). Tarama ile avatar
+  yan yana çizildi; taramanın sakalı temizdi, sorun aktarmadaydı. Düzeltildi:
+  - taramanın payı çene çizgisinde tamamlanıyor; çizginin altında ten renginde boş bant kalmıyor;
+  - parlaklık eşitlemesi kıllara ve aralarındaki tene aynı oranda uygulanıyor; sakal soluk ve pul pul değil;
+  - sakalın boğazdaki alt kenarı diş diş değil, yumuşak bitiyor.

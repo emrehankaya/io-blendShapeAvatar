@@ -3799,6 +3799,31 @@ Nedenleri ve düzeltmeler (`tools/avatar_from_video.py`):
 Dikkat edilecek bir şey: çizici, doku çiziminde normalleri bir uzunluğuna getiriyor. Bu yüzden "bulundu mu"
 işareti iki kanalda taşınıp oranından okunuyor; sıfır vektörle denendiğinde NaN çıktı ve boyun siyaha döndü.
 
+### Çene altı sakalında silinme (11 Aralık 2026)
+
+Kullanıcı, IMG_1183 videosunda boğazdaki sakalı iyi bulmadı: özellikle sol yanda, çene çizgisinin altında sakal
+silinmiş gibiydi. Tarama ve avatar aynı kameralardan düz ışıkla yan yana çizildi (taramanın kendi dokusu; ortak
+kodun dokusu, `neck_colour`'dan önce ve sonra). Taramada çene altı sakalı koyu, sık ve keskin. Sorun taramada
+değil, aktarmadaydı. Üç neden:
+
+- **Çene çizgisinin altında boş bant.** Ortak kodun resimleri çizginin 5 mm altında bitiyor. Taramanın payı ise
+  çizginin 2 mm üstünden 8 mm altına kadar yavaşça artıyordu; üstüne kenar yumuşatması (6 mm) da biniyordu. Pay
+  ancak çizginin 15 mm kadar altında tamamlanıyordu. Arada ne resim ne tarama vardı, ten rengi kalıyordu.
+  - Artık pay çizginin 4 mm üstünde başlıyor, 2 mm altında tamamlanıyor. Çizginin üstünde resimler ve tarama
+    aynı sakalı gösteriyor, bu yüzden geçiş dikiş bırakmıyor.
+  - Kenar yumuşatması (artık 4 mm) yalnız dış kenarlara uygulanıyor; çene çizgisi tarafına uygulanmıyor.
+- **Soluk, pul pul sakal.** Taramanın sakalı resimlerin parlaklığına getiriliyor (IMG_1183'te ×1,6). Bu kazanç
+  her pikselin kendi koyuluğuna göre veriliyordu: koyu kıllar, aralarındaki açık tenden fazla aydınlanıyordu.
+  Kılların dokusu yassılaşıyor, sakal pul pul ve soluk çıkıyordu.
+  - Artık kazanç sakalın 2 mm çevresindeki koyuluğuna göre veriliyor; kıllar ve aradaki ten birlikte aydınlanıyor.
+  - Hiçbir piksel ten tonunun onda dokuzunu geçmiyor (yumuşak bir dirsekle). Bu sınır olmadan sakalın
+    ucunda kıllar arasındaki ten ağarıyor, sakalın çevresinde açık bir saçak kalıyordu.
+- **Boğazda dişli kenar.** Taramanın erişildiği yer (normal boyunca bulundu mu, ne kadar yakın, kesik kenardan
+  uzaklık) piksel piksel avatarın üçgenlerini izliyordu; sakalın alt kenarı diş diş bitiyordu. Artık bu pay
+  doku üstünde yaklaşık 2 mm bulanıklıkla yumuşatılıyor.
+
+İki kütüphane avatarı (U2, IMG_1183) yeni kodla yeniden yapıldı.
+
 ### Kulak arkasındaki açık halka (11 Aralık 2026)
 
 İkinci videonun avatarında sol kulağın üstünde ve arkasında, saçın bittiği yerde açık turuncu bir halka

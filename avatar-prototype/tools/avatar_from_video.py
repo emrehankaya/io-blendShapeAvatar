@@ -470,8 +470,8 @@ def neck_colour(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
     `fit_under_chin` the avatar lies on the model there, so each texel of the face's part below the chin takes the
     colour of the model's texture at the nearest place of its surface (beard or skin; within 4 mm, fading out by 8),
     read at that place's own texture coordinates (nearest of points spread over the triangles came out blurred),
-    brought to the avatar's tone by the middle colour of the model's skin. It comes in over 10 mm under the chin's
-    line, where the shared code's pictures end, and goes out from 10 to 35 mm off the model's open edge (the mask's
+    brought to the avatar's tone by the middle colour of the model's skin. It comes in from 4 mm over the jaw's line
+    to 2 mm under it, where the shared code's pictures end, and goes out from 10 to 35 mm off the model's open edge (the mask's
     cut round the neck, ragged and with the background's colour in it), into the tone of the place. The model's
     surfaces that face down are lit less by the room (its downward neck skin is 0.88 of the skin facing ahead); they
     are lifted by as much, so that the renderer's own light is not added to the room's shadow. The share's edge is
@@ -506,10 +506,13 @@ def neck_colour(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
                              tri_ids=np.arange(len(t), dtype=np.float32))], None, size=(side, side), uv_space=True)
     z = where.position[..., 2].astype(np.float64)
     ramp = lambda x: np.clip(x, 0.0, 1.0) ** 2 * (3 - 2 * np.clip(x, 0.0, 1.0))
-    # Under the jaw's line, all along it: from 2 mm over it, whole 8 mm under (the shared code's pictures reach 5 mm
-    # under it, seen there almost edge on and smeared).
+    # Under the jaw's line, all along it: from 4 mm over it, whole 2 mm under. The shared code's pictures reach 5 mm
+    # under it, seen there almost edge on and smeared. Coming in from 2 mm over to 8 mm under (and its edge softened
+    # over 6 mm besides), the model's beard was whole only some 15 mm under the line, where the pictures' had long
+    # faded: a band in the skin's tone under the jaw, the beard there seemed wiped off (11 December 2026, the user's
+    # video, its left side most). Over the line the pictures and the model show the same beard, so the two meet there.
     rise = jaw_height(jaw, where.position[..., 0].astype(np.float64))
-    amount = where.mask * ramp((rise + 0.002 - z) / 0.010)
+    amount = where.mask * ramp((rise + 0.004 - z) / 0.006)
     # Where on the model each vertex of the face lies: along its own normal, the nearest crossing within 20 mm either
     # way of a model surface facing the same way. The texels' places on the model are then drawn between their
     # vertices' (the second drawing, in the texture's own layout). Each texel's nearest place on the model instead
@@ -569,18 +572,25 @@ def neck_colour(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
     tex = texture.astype(np.float32)
     picked = ((1 - fy) * ((1 - fx) * tex[y0, x0] + fx * tex[y0, x0 + 1]) + fy * ((1 - fx) * tex[y0 + 1, x0] + fx * tex[y0 + 1, x0 + 1])).astype(np.float64)
     picked *= (1 + 0.14 * np.clip(-facing[tri, 2], 0, 1))[:, None]           # the room's shadow on what faces down
-    share = (amount[rows, cols] * ramp((found_on[rows, cols] - 0.5) / 0.5) * ramp((0.004 - far) / 0.002)
-             * ramp((rim.query(at)[0] - 0.010) / 0.025))
+    # Where the model is reached (found along the normals, near, away from its open edge), smoothed over some 2 mm:
+    # texel by texel it followed the avatar's triangles and the beard's foot on the throat ended in teeth.
+    reach = np.zeros((side, side), np.float32)
+    reach[rows, cols] = ramp((found_on[rows, cols] - 0.5) / 0.5) * ramp((0.004 - far) / 0.002) * ramp((rim.query(at)[0] - 0.010) / 0.025)
+    inside = np.zeros((side, side), np.float32)
+    inside[rows, cols] = 1.0
+    reach = cv2.GaussianBlur(reach, (0, 0), 12) / np.maximum(cv2.GaussianBlur(inside, (0, 0), 12), 1e-3)
+    share = reach[rows, cols].astype(np.float64)
     # Two things over the texture itself (about 6.6 texels a millimetre here). The share's edges are softened over
-    # some 6 mm, inwards: where the avatar leaves the model the beard ended in a hard line. And the model's colour by
+    # some 4 mm, inwards: where the avatar leaves the model the beard ended in a hard line. Not the jaw line's side:
+    # there `amount` alone brings it in (softened as well, the band under the jaw stayed bare). And the model's colour by
     # region (a lamp's yellow on one side of the neck) is taken out, its brightness by place kept: each texel's colour
     # is divided by its surroundings' hue (some 18 mm round) and given the hue of the whole.
     # Nor up to the face part's own edge in the texture (past it the neck is another part, in the tone): 10 mm in.
     share *= ramp(distance_transform_edt(where.mask)[rows, cols] / 66.0)
     sheet = np.zeros((side, side), np.float32)
     sheet[rows, cols] = share
-    sheet = np.minimum(sheet, cv2.GaussianBlur(sheet, (0, 0), 40))
-    share = sheet[rows, cols].astype(np.float64)[:, None]
+    sheet = np.minimum(sheet, cv2.GaussianBlur(sheet, (0, 0), 25))
+    share = (sheet[rows, cols].astype(np.float64) * amount[rows, cols])[:, None]
     lit = np.zeros((side, side, 3), np.float32)
     lit[rows, cols] = picked * gain
     seen = np.zeros((side, side), np.float32)
@@ -607,10 +617,16 @@ def neck_colour(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
     band = (near_jaw < 0.002) & (near_jaw > -0.004) & (far < 0.002) & (beard > 0.5)
     if band.sum() > 500:
         match = float(np.clip(np.median(face[rows[band], cols[band], :3].astype(np.float64) @ luma) / max(np.median(picked[band] @ luma), 1.0), 0.8, 1.6))
-        # On the beard only, by how much darker than the skin's tone a texel is: lifted alike, the bare skin of the
-        # neck's sides came out pale.
-        dark = np.clip((tone @ luma - picked @ luma) / (0.5 * (tone @ luma)), 0.0, 1.0)
-        picked *= (1 + (match - 1) * dark)[:, None]
+        # On the beard only: by `beard`, how much darker than the skin's tone the model is some 2 mm round, so that
+        # the hairs and the skin between them are lifted alike and the beard keeps its grain. Lifted by each texel's
+        # own darkness, the dark hairs went up more than the light between them: the beard came out pale and
+        # flaky, as if wiped (11 December 2026). Nothing is lifted past nine tenths of the skin's tone (a soft knee):
+        # at the beard's foot the light skin between the hairs went pale, a fringe round the beard.
+        before = picked @ luma
+        lifted = before * (1 + (match - 1) * beard)
+        top = 0.9 * (tone @ luma)
+        knee = np.where(lifted > top, top + 0.1 * (tone @ luma) * np.tanh((lifted - top) / (0.1 * (tone @ luma))), lifted)
+        picked *= (np.maximum(np.minimum(knee, lifted), before) / np.maximum(before, 1.0))[:, None]
         print("under the chin: the model's beard brought to the pictures' brightness (x %.2f)" % match)
     share, picked = np.nan_to_num(share), np.nan_to_num(picked)
     face[rows, cols, :3] = np.clip(share * picked + (1 - share) * face[rows, cols, :3], 0, 255).astype(np.uint8)
