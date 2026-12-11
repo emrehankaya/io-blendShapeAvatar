@@ -23,6 +23,11 @@ struct AvatarStudioView: View {
     @State private var videoHead = true
     @State private var problem: String?
     @State private var choosingSound = false
+    /// The light in the lighting panel, the scene file's own light (as the renderer read it) and that light's numbers.
+    @State private var light: SceneLight?
+    @State private var sceneLight: SceneLight?
+    @State private var sceneLightValues: [Float] = []
+    @State private var copied = false
 
     init(item: AvatarItem, library: AvatarLibrary) {
         self.item = item
@@ -39,6 +44,7 @@ struct AvatarStudioView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     sceneCard
+                    lightCard
                     headCard
                     speechCard
                     liveCard
@@ -66,9 +72,11 @@ struct AvatarStudioView: View {
     private var canvas: some View {
         ZStack(alignment: .topLeading) {
             Theme.canvas
-            AvatarCanvas(avatarFolder: item.avatarFolder, scene: scene, framing: framing, inputs: inputs) { message in
+            AvatarCanvas(avatarFolder: item.avatarFolder, scene: scene, framing: framing, inputs: inputs, onProblem: { message in
                 DispatchQueue.main.async { problem = message }
-            }
+            }, onLighting: { own in
+                DispatchQueue.main.async { sceneLoaded(own) }
+            })
             if let problem {
                 VStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle)
@@ -78,7 +86,7 @@ struct AvatarStudioView: View {
                 .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(spacing: 8) {
-                Chip(text: AvatarScene.scenes.first { $0.key == scene }?.label ?? scene, symbol: "lightbulb")
+                Chip(text: (AvatarScene.scenes.first { $0.key == scene }?.label ?? scene) + (lightChanged ? " · ışık ayarlı" : ""), symbol: "lightbulb")
                 if live.state == .running {
                     Chip(text: live.tracking ? (live.measuringRest ? "Dinlenme yüzü ölçülüyor…" : "Yüz takip ediliyor") : "Yüz aranıyor",
                          symbol: "camera.fill", tint: live.tracking ? Theme.good : Theme.warn)
@@ -127,6 +135,113 @@ struct AvatarStudioView: View {
             }
             Toggle("Kamera yavaşça salınsın", isOn: $sway).onChange(of: sway) { inputs.sway = sway }
         }
+    }
+
+    // MARK: the light
+
+    /// The scene's light was read as the avatar was loaded: the panel shows the light kept for this scene, or the
+    /// scene's own.
+    private func sceneLoaded(_ own: [Float]) {
+        sceneLightValues = own
+        sceneLight = SceneLight(values: own)
+        if let kept = SceneLight.saved(scene: scene) {
+            light = kept
+            inputs.lighting = kept.values
+        } else {
+            light = sceneLight
+            inputs.lighting = nil
+        }
+        inputs.lightingStamp += 1
+    }
+
+    private var lightChanged: Bool { light != nil && light != sceneLight }
+
+    /// A slider's binding to one of the light's numbers: a change is drawn at once and kept for this scene.
+    private func lightValue<T>(_ path: WritableKeyPath<SceneLight, T>) -> Binding<T> {
+        Binding(get: { (light ?? SceneLight())[keyPath: path] },
+                set: { value in
+                    var changed = light ?? SceneLight()
+                    changed[keyPath: path] = value
+                    light = changed
+                    SceneLight.save(changed, scene: scene)
+                    inputs.lighting = changed.values
+                    inputs.lightingStamp += 1
+                    copied = false
+                })
+    }
+
+    private var lightCard: some View {
+        Card(title: "Işık", symbol: "sun.max") {
+            if light != nil {
+                lightSlider("Yön", value: lightValue(\.azimuth), range: -180...180, shown: Self.side(light?.azimuth ?? 0),
+                            tip: "Ana ışığın başın çevresindeki yeri: 0 önden, eksi resmin solundan, artı sağından; ±180 arkadan.")
+                lightSlider("Yükseklik", value: lightValue(\.elevation), range: -30...90, shown: "\(Int((light?.elevation ?? 0).rounded()))°",
+                            tip: "Ana ışık ne kadar yukarıdan geliyor: 0 yüz hizasından, 90 tam tepeden, eksi aşağıdan.")
+                lightSlider("Şiddet", value: lightValue(\.lux), range: 0...150000, shown: Self.thousands(light?.lux ?? 0) + " lx",
+                            tip: "Ana ışığın gücü (lüks).")
+                lightSlider("Renk", value: lightValue(\.kelvin), range: 2000...9000, shown: "\(Int((light?.kelvin ?? 0) / 50) * 50) K",
+                            tip: "Ana ışığın renk sıcaklığı: düşük sıcak (akkor lamba), yüksek soğuk (gölgede gün ışığı).")
+                    .tint(Self.tint(kelvin: light?.kelvin ?? 6500))
+                lightSlider("Oda ışığı", value: lightValue(\.room), range: 0...80000, shown: Self.thousands(light?.room ?? 0) + " lx",
+                            tip: "Odanın (HDRI) her yönden gelen ışığı; gölgedeki yerleri bu aydınlatır. Arka plan da bununla açılır, kararır.")
+                Toggle("Gölge", isOn: lightValue(\.shadows))
+                    .help("Ana ışık gölge düşürsün: burun yanağa, çene boyna, saç alna.")
+                lightSlider("Gölge kenarı", value: lightValue(\.softness), range: 0.2...4, shown: String(format: "%.1f", light?.softness ?? 1),
+                            tip: "Gölgenin kenarı: küçük keskin (küçük, uzak ışık), büyük yumuşak (büyük, yakın ışık).")
+                    .disabled(light?.shadows != true)
+                HStack {
+                    Button("Sahnenin ışığı") {
+                        light = sceneLight
+                        SceneLight.save(nil, scene: scene)
+                        inputs.lighting = sceneLightValues
+                        inputs.lightingStamp += 1
+                    }
+                    .disabled(!lightChanged)
+                    .help("Bu sahnenin dosyadaki ışığına dön.")
+                    Spacer()
+                    Button { copyLight() } label: { Label(copied ? "Kopyalandı" : "Değerleri kopyala", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                        .help("Işığı sahne dosyası satırları olarak panoya kopyalar; sahnenin kendisi bu ışıkla güncellenebilir.")
+                }
+                Text("Ayarlar bu sahne için saklanır; konuşma videosu da bu ışıkla çizilir.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Avatar yüklenince sahnenin ışığı burada ayarlanır.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func lightSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, shown: String, tip: String) -> some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range) { Text(label) }.labelsHidden()
+                Text(shown).monospacedDigit().foregroundStyle(.secondary).frame(width: 62, alignment: .trailing)
+            }
+        } label: { Text(label) }
+        .help(tip)
+    }
+
+    private func copyLight() {
+        guard let light else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("# \(scene)\n" + light.sceneLines, forType: .string)
+        copied = true
+    }
+
+    /// Where the light stands, in words: "önden", "56° solda", "140° sağda (arkadan)".
+    private static func side(_ azimuth: Double) -> String {
+        let a = Int(azimuth.rounded())
+        if abs(a) <= 2 { return "önden" }
+        if abs(a) >= 178 { return "arkadan" }
+        return "\(abs(a))° " + (a < 0 ? "sol" : "sağ")
+    }
+
+    private static func thousands(_ value: Double) -> String {
+        value >= 1000 ? String(format: "%.0f bin", value / 1000) : String(format: "%.0f", value)
+    }
+
+    private static func tint(kelvin: Double) -> Color {
+        let c = SceneLight.rgb(kelvin: kelvin)
+        return Color(red: c.0, green: c.1, blue: c.2)
     }
 
     private var headCard: some View {
@@ -223,7 +338,7 @@ struct AvatarStudioView: View {
             Button { NSWorkspace.shared.open(item.hairUSDZ) } label: { Label("Saçı 3B aç (USDZ)", systemImage: "cube") }
                 .disabled(!FileManager.default.fileExists(atPath: item.hairUSDZ.path))
             HStack {
-                Button { export.render(item: item, scene: scene, head: videoHead) } label: { Label("Konuşma videosu üret", systemImage: "film") }
+                Button { export.render(item: item, scene: scene, head: videoHead, light: lightChanged ? light : nil) } label: { Label("Konuşma videosu üret", systemImage: "film") }
                     .disabled(export.running)
                 if export.running { ProgressView(value: export.progress).frame(width: 90) }
             }
@@ -308,12 +423,22 @@ final class ExportModel: ObservableObject {
     @Published private(set) var problem: String?
     private var process: ToolProcess?
 
-    func render(item: AvatarItem, scene: String, head: Bool = true) {
+    /// `light`: the light set by hand in the lighting panel; the video is drawn with the scene's file changed to it.
+    func render(item: AvatarItem, scene: String, head: Bool = true, light: SceneLight? = nil) {
         if let problem = Paths.problem { self.problem = problem; return }
+        var sceneArgument = scene
+        if let light, let url = Bundle.main.url(forResource: scene, withExtension: "scene"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(scene)_isik.scene")
+            do {
+                try light.applied(to: text).write(to: file, atomically: true, encoding: .utf8)
+                sceneArgument = file.path
+            } catch { self.problem = error.localizedDescription; return }
+        }
         running = true
         progress = 0
         problem = nil
-        let process = ToolProcess(Paths.python, ["-u", Paths.tool("avatar_video.py").path, item.folder.path, item.talkVideo.path, "--scene", scene]
+        let process = ToolProcess(Paths.python, ["-u", Paths.tool("avatar_video.py").path, item.folder.path, item.talkVideo.path, "--scene", sceneArgument]
                                   + (head ? ["--head", "--swing", "35"] : []),
                                   line: { [weak self] line in
                                       let words = line.split(separator: " ")

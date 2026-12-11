@@ -45,6 +45,20 @@
     _renderer->setHeadPose(yaw, pitch, roll);
 }
 
+- (void)lightingInto:(float *)values {
+    avatar::Lighting l = _renderer->lighting();
+    const float all[9] = {l.azimuth, l.elevation, l.lux, l.color[0], l.color[1], l.color[2], l.shadows ? 1.0f : 0.0f, l.softness, l.room};
+    for (int k = 0; k < 9; k++) values[k] = all[k];
+}
+
+- (void)setLighting:(const float *)values {
+    avatar::Lighting l;
+    l.azimuth = values[0]; l.elevation = values[1]; l.lux = values[2];
+    l.color[0] = values[3]; l.color[1] = values[4]; l.color[2] = values[5];
+    l.shadows = values[6] > 0.5f; l.softness = values[7]; l.room = values[8];
+    _renderer->setLighting(l);
+}
+
 - (void)lipGap:(float *)gapMM dose:(float *)dose {
     _renderer->lipSeal(*gapMM, *dose);
 }

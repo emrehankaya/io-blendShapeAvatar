@@ -348,6 +348,9 @@ struct Renderer::Impl {
     // nodding, the shapes and the hair. Given to the pieces that cast and take shadows, so that the light's shadow
     // map is fitted to it (see the light below); {centre, half extent}.
     Box reach{{0, 0, 0}, {1, 1, 1}};
+    // The lights and the room's light, kept for setLighting.
+    std::vector<utils::Entity> lightEntities;
+    IndirectLight* indirect = nullptr;
     std::vector<quatf> quats;
     std::vector<std::vector<uint8_t>> pixels;
     std::map<std::string, std::vector<uint8_t>> packages;
@@ -928,7 +931,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             b.reflections(iblTex).intensity(job.iblIntensity)
              .rotation(mat3f::rotation(job.iblRotation * (float) M_PI / 180.0f, float3{0, 1, 0}));
             if (hasSh) b.irradiance(3, sh);
-            s.scene->setIndirectLight(b.build(*engine));
+            s.indirect = b.build(*engine);
+            s.scene->setIndirectLight(s.indirect);
         }
         if (!job.skybox.empty() && job.skybox != "-") {
             s.skyData = readFile(job.skybox);
@@ -952,6 +956,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                     .intensity(l.intensity).direction(normalize(float3{l.dir[0], l.dir[1], l.dir[2]})).castShadows(l.shadows).shadowOptions(so)
                     .build(*engine, e);
             s.scene->addEntity(e);
+            s.lightEntities.push_back(e);
         }
 
         // ---- mesh -----------------------------------------------------------------------------
@@ -1166,6 +1171,50 @@ void Renderer::setHeadPose(float yaw, float pitch, float roll) {
     s.pose[0] = yaw; s.pose[1] = pitch; s.pose[2] = roll;
     s.posed();
     if (s.loaded && s.moved) s.upload(s.lastWeights);
+}
+
+Lighting Renderer::lighting() const {
+    const Job& job = impl->job;
+    Lighting l;
+    if (!job.lights.empty()) {
+        const Light& key = job.lights[0];
+        float3 to = -normalize(float3{key.dir[0], key.dir[1], key.dir[2]});      // towards the light
+        l.azimuth = std::atan2(to.x, to.z) * 180.0f / (float) M_PI;
+        l.elevation = std::asin(std::clamp(to.y, -1.0f, 1.0f)) * 180.0f / (float) M_PI;
+        l.lux = key.intensity;
+        for (int k = 0; k < 3; k++) l.color[k] = key.color[k];
+        l.shadows = key.shadows;
+    }
+    l.softness = job.shadowSoftness;
+    l.room = job.iblIntensity;
+    return l;
+}
+
+void Renderer::setLighting(const Lighting& l) {
+    Impl& s = *impl;
+    Job& job = s.job;
+    const float a = l.azimuth * (float) M_PI / 180.0f, e = l.elevation * (float) M_PI / 180.0f;
+    const float3 dir = -float3{std::sin(a) * std::cos(e), std::sin(e), std::cos(a) * std::cos(e)};
+    if (!job.lights.empty()) {
+        Light& key = job.lights[0];
+        key.dir[0] = dir.x; key.dir[1] = dir.y; key.dir[2] = dir.z;
+        key.intensity = l.lux;
+        for (int k = 0; k < 3; k++) key.color[k] = l.color[k];
+        key.shadows = l.shadows;
+    }
+    job.shadowSoftness = l.softness;
+    job.iblIntensity = l.room;
+    if (!s.loaded) return;
+    if (!s.lightEntities.empty()) {
+        auto& lm = s.engine->getLightManager();
+        auto i = lm.getInstance(s.lightEntities[0]);
+        lm.setDirection(i, dir);
+        lm.setIntensity(i, l.lux);
+        lm.setColor(i, Color::toLinear<ACCURATE>(sRGBColor(l.color[0], l.color[1], l.color[2])));
+        lm.setShadowCaster(i, l.shadows);
+    }
+    if (job.shadowType != "pcf") s.view->setSoftShadowOptions({.penumbraScale = l.softness, .penumbraRatioScale = 1.0f});
+    if (s.indirect) s.indirect->setIntensity(l.room);
 }
 
 void Renderer::lipSeal(float& gapMM, float& dose) const {

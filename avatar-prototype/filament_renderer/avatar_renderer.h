@@ -108,6 +108,20 @@ bool renderTestSheet(const std::string& avatarFolder, const std::string& resourc
 double drawingSpeed(const std::string& avatarFolder, const std::string& resources, const std::string& scene,
                     int width, int height, int frames, std::string& error, const std::string& extra = "");
 
+// The scene's light as it can be changed while the avatar is shown (Renderer::setLighting; the Mac app's lighting
+// panel). The key light is the scene's first `light`; the room's light is its `ibl`. The backdrop is as bright as
+// the room's light (Filament draws a skybox at the indirect light's intensity when there is one).
+struct Lighting {
+    float azimuth = 0;          // where the key light stands round the head, degrees: 0 in front (where the camera
+                                // stands at yaw 0), +90 at the picture's right (the avatar's left), -90 at its left
+    float elevation = 30;       // how high it stands, degrees above level (negative: from below)
+    float lux = 30000;          // its intensity
+    float color[3] = {1, 1, 1}; // its colour, sRGB
+    bool shadows = true;
+    float softness = 1;         // how soft the shadows' edges are (the scene's `look` shadow softness, PCSS)
+    float room = 30000;         // the room's light (the HDRI's intensity), and so the backdrop's brightness
+};
+
 class Renderer {
 public:
     // nativeLayer: the surface to draw on (a CAMetalLayer* on Apple systems, an ANativeWindow* on
@@ -132,6 +146,12 @@ public:
     // length instead of at one fold. The hair, the eyes, the teeth and the lashes go with the head. Works on any
     // avatar of the shared topology; the joints are placed from the eyes (see Impl::prepareTurn).
     void setHeadPose(float yaw, float pitch, float roll);
+
+    // The light, changed while the avatar is shown: the key light's place, intensity, colour and shadows, the
+    // room's light (and with it the backdrop). lighting() gives it as the job set it, or as last changed. Nothing is rebuilt;
+    // the skin's own scattering follows the new light (skin.mat reads the room's light from the scene).
+    Lighting lighting() const;
+    void setLighting(const Lighting& light);
 
     // The lips at rest. A fitted head can leave the template's lips slightly apart although the photographs
     // show a shut mouth; the renderer then adds a constant dose of the rig's own mouthClose shape to every

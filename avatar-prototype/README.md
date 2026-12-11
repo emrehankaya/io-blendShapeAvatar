@@ -3930,6 +3930,21 @@ uygulamanın sahne listesinde de var. Bu sahne iki eski kusuru ortaya çıkardı
   Kutu ışığa göre sabit, LiSPSM kapalı; kamera dönerken gölge kenarı kıpırdamıyor. Diğer üç sahnede görüntü
   neredeyse aynı (ortalama fark 0,3/255).
 
+**Işığı elle ayarlama (Mac uygulaması, 11 Aralık 2026).** Avatar Stüdyo'nun "Işık" kartı o anki sahnenin
+ışığını avatar çizilirken değiştirir:
+- ana ışığın yönü (başın çevresinde; 0 önden, eksi resmin solu, artı sağı), yüksekliği, şiddeti (lüks) ve renk
+  sıcaklığı (K);
+- gölge açık/kapalı ve gölge kenarının yumuşaklığı;
+- oda ışığı (HDRI şiddeti). Arka plan da bununla açılıp kararır: Filament, dolaylı ışık varken gökyüzü
+  görüntüsünü onun şiddetiyle çizer.
+
+Ortak çizicide `avatar::Lighting` ve `Renderer::lighting()` / `setLighting()` bunu yapar; sahne yeniden kurulmaz,
+cildin saçılması yeni ışığa uyar. Telefonlar da aynı işlevi çağırabilir (`FilamentBridge` `setLighting:`); şimdilik
+yalnız Mac'te panel var. Ayarlar sahne başına saklanır (UserDefaults). "Sahnenin ışığı" dosyadaki ışığa döndürür.
+"Değerleri kopyala", ışığı sahne dosyası satırları olarak panoya koyar; beğenilen ışık bununla bir sahneye ya da
+`PRESETS`'e yazılabilir. "Konuşma videosu üret" ayarlı ışıkla çizer: uygulama sahne dosyasını bu ışıkla geçici
+bir dosyaya yazar, `avatar_video.py --scene` sahne adı yerine `.scene` dosyası da kabul eder.
+
 **Hız (Mac, ekran dışı, diske okuma dahil):** 640×640'ta 301 kare/sn, 1080×1080'de 93 kare/sn. Bunlar
 masaüstü GPU rakamlarıdır; telefon performansı hakkında bir şey söylemez.
 

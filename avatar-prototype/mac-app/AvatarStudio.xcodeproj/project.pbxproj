@@ -55,6 +55,7 @@
 		717B266BF22618F0DFA28991 /* PocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 1DEAFA68AE0C105EB883BD94 /* PocketFFT */; };
 		74591A2634E8AF6305641A4E /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F09AC258753E1BF5B9C274F /* IOKit.framework */; };
 		75BF23E9A344F744B5FA33A9 /* AvatarRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */; };
+		7A383EEF7566A2C415A535DA /* SceneLight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */; };
 		7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA711628016DE9FE9C262FAF /* ContentView.swift */; };
 		7AC620C9D3CCFEACB05A4FD5 /* 01_Chirp3-HD-Leda.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 0288D4745AAA0AAFD43F3750 /* 01_Chirp3-HD-Leda.closures.json */; };
 		7AD0C83927C490933B260156 /* 03_Chirp3-HD-Sulafat.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */; };
@@ -150,6 +151,7 @@
 		84D0320553BBAA8C7825FD6A /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
 		8A04EA4287F774487AADACF0 /* ao.u8 */ = {isa = PBXFileReference; path = ao.u8; sourceTree = "<group>"; };
 		8BA48B0F71F82A64B337D3E7 /* mesh.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = mesh.txt; sourceTree = "<group>"; };
+		8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneLight.swift; sourceTree = "<group>"; };
 		8D88131F3869555074794899 /* avatar.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar.cpp; sourceTree = "<group>"; };
 		92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioProcessor.swift; sourceTree = "<group>"; };
 		93701DFB7605C502F1627A30 /* FilamentBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FilamentBridge.h; sourceTree = "<group>"; };
@@ -370,6 +372,7 @@
 				994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */,
 				B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */,
 				D7E13984D438FE5BEC9CB8DB /* Paths.swift */,
+				8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */,
 				3EACEAE921BAA6CF841ECBD7 /* SpeechModel.swift */,
 				518EB205A9B848E78082ACE3 /* UI */,
 			);
@@ -585,6 +588,7 @@
 				2ABB5E141757CD82602B233E /* MelSpectromConverter.swift in Sources */,
 				E3F07F618159EBD07A2571FE /* Paths.swift in Sources */,
 				B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */,
+				7A383EEF7566A2C415A535DA /* SceneLight.swift in Sources */,
 				9786E915FE2386632AAE2C91 /* SpeechDriver.swift in Sources */,
 				640E8515D7B520BD060C5DD4 /* SpeechModel.swift in Sources */,
 				2FC9A509FDA4271380285543 /* Theme.swift in Sources */,

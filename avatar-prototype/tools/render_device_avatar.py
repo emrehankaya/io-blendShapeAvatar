@@ -1,6 +1,6 @@
 """Draws an avatar folder written by the C++ core (core/src/avatar.cpp), on the Mac.
 
-    render_device_avatar.py <avatar folder> [--scene ev|ofis|dis] [--size 640] [--out picture.png]
+    render_device_avatar.py <avatar folder> [--scene ev|ofis|dis|studyo|<file>.scene] [--size 640] [--out picture.png]
 
 The folder holds what the phone writes: positions, normals, the skin texture and avatar.job.
 The scene comes from assets/core/scenes/ (tools/export_core.py scenes), the same files the app
@@ -39,7 +39,9 @@ def job_text(avatar: Path, scene: str, size: int, frames=FRAMES) -> str:
                 f[9] = str(avatar / Path(f[9]).name)
             line = " ".join(f)
         lines.append(line)
-    scene_text = (ROOT / "assets" / "core" / "scenes" / f"{scene}.scene").read_text().replace("{res}", str(ROOT / "assets" / "core" / "scenes"))
+    # A scene by name, or a scene file of its own (the Mac app's lighting panel writes one with the light set by hand).
+    scene_file = Path(scene) if scene.endswith(".scene") else ROOT / "assets" / "core" / "scenes" / f"{scene}.scene"
+    scene_text = scene_file.read_text().replace("{res}", str(ROOT / "assets" / "core" / "scenes"))
     head = [f"materials {ROOT / 'filament_renderer' / 'materials'}", f"size {size} {size}", "msaa 4"]
     # A frame is (camera yaw, weights) or (camera yaw, weights, (head yaw, pitch, roll)): the head turned on the neck.
     tail = []

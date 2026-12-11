@@ -19,6 +19,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setYaw:(float)degrees;
 /// The head turned on the neck, degrees (avatar::Renderer::setHeadPose): yaw to the avatar's left, pitch down, roll to its right shoulder.
 - (void)setHeadYaw:(float)yaw pitch:(float)pitch roll:(float)roll;
+/// The scene's light (avatar::Lighting), 9 numbers: the key light's azimuth and elevation (degrees; azimuth 0 in front,
+/// +90 at the picture's right), lux, colour (3, sRGB), shadows (0/1), shadow softness, and the room's light (which
+/// also sets the backdrop's brightness).
+- (void)lightingInto:(float *)values;
+- (void)setLighting:(const float *)values;
 /// The opening between the avatar's inner lips at rest, in mm, and the dose of mouthClose the renderer adds to every pose to shut it.
 - (void)lipGap:(float *)gapMM dose:(float *)dose;
 /// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the

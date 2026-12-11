@@ -84,3 +84,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Dördüncü sahne "Stüdyo" eklendi (Mac, iOS, Android): oda ışığı kısık, sert ışık sol üst köşeden; gölgeleri görmek için.
   - Bu sahne gölgedeki tırtıklı açık lekeleri gösterdi; giderildi (gölge, saçılan ışığı artık karartmıyor).
   - Gölge haritası avatarın çevresine oturtuldu; gölge kenarlarındaki basamaklar gitti.
+- Mac uygulamasına "Işık" kartı eklendi: sahnenin ışığı çalışırken ayarlanıyor.
+  - Ana ışığın yönü, yüksekliği, şiddeti, rengi; gölge ve gölge kenarı; oda ışığı.
+  - Ayarlar sahne başına saklanıyor; konuşma videosu da bu ışıkla çiziliyor.
+  - Ortak çizicide `setLighting`; telefonlar da kullanabilir.
+- Değişiklikler dört commit halinde `prototype` dalına gönderildi.

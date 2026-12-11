@@ -16,6 +16,10 @@ final class FaceInputs {
     /// degrees to the sides, 18 of nodding, 12 of tilt), times `headMotionAmount`; a third of that while it is silent.
     var headMotion = true
     var headMotionAmount: Float = 1
+    /// The scene's light as set in the lighting panel (SceneLight.values), or nil for the scene file's own light.
+    /// Applied when `lightingStamp` changes.
+    var lighting: [Float]?
+    var lightingStamp = 0
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
     fileprivate func note(_ w: [Float]) { lastWeights = w }
@@ -38,7 +42,10 @@ final class AvatarNSView: NSView {
     private var headShown: [Float] = [0, 0, 0]       // the person's head pose, smoothed
     private var motionShown: Float = 0               // how much of the head's own motion is on (eases in and out)
     private var restStamp = -1
+    private var lightingShown = -1
     var onProblem: ((String?) -> Void)?
+    /// The scene's own light (SceneLight.values) each time the avatar is loaded, for the lighting panel.
+    var onLighting: (([Float]) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -56,6 +63,7 @@ final class AvatarNSView: NSView {
 
     func show(avatarFolder: URL, scene: String, framing: Double) {
         guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || renderer == nil else { return }
+        if scene != self.scene { inputs.lighting = nil }     // another scene: its own light until the panel says otherwise
         self.avatarFolder = avatarFolder
         self.scene = scene
         self.framing = framing
@@ -87,6 +95,10 @@ final class AvatarNSView: NSView {
         renderer = fresh
         started = CACurrentMediaTime()
         restStamp = -1
+        var own = [Float](repeating: 0, count: 9)
+        fresh.lighting(into: &own)
+        onLighting?(own)
+        lightingShown = -1                              // the light set by hand, if any, again on the new renderer
         let link = displayLink(target: self, selector: #selector(step))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -134,6 +146,10 @@ final class AvatarNSView: NSView {
             controller.setLiveBrows(live.browRise, mirror: false)      // which brow is up, from the picture's points
             controller.setLive(names: live.names, values: live.values, mirror: false)
         }
+        if inputs.lightingStamp != lightingShown {
+            lightingShown = inputs.lightingStamp
+            if let light = inputs.lighting, light.count == 9 { renderer.setLighting(light) }
+        }
         let w = controller.weights(now: t, heard: speechShown?.currentSeconds)
         inputs.note(w)
         renderer.setWeights(w, count: Int32(w.count))
@@ -179,6 +195,7 @@ struct AvatarCanvas: NSViewRepresentable {
     var framing = 1.25
     let inputs: FaceInputs
     var onProblem: (String?) -> Void = { _ in }
+    var onLighting: ([Float]) -> Void = { _ in }
 
     func makeNSView(context: Context) -> AvatarNSView {
         let view = AvatarNSView()
@@ -189,6 +206,7 @@ struct AvatarCanvas: NSViewRepresentable {
     func updateNSView(_ view: AvatarNSView, context: Context) {
         view.inputs = inputs
         view.onProblem = onProblem
+        view.onLighting = onLighting
         view.show(avatarFolder: avatarFolder, scene: scene, framing: framing)
     }
 }

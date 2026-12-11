@@ -2,7 +2,7 @@
 in motion and from its sides (README, "Avatar: tek videodan").
 
     avatar_video.py <avatar folder's parent> <out.mp4> [--scan <object capture folder>] [--wavs a.wav b.wav ...]
-                    [--more-expressions] [--scene ev] [--size 720] [--fps 30] [--swing 55] [--period 9] [--distance metres]
+                    [--more-expressions] [--scene ev|<file>.scene] [--size 720] [--fps 30] [--swing 55] [--period 9] [--distance metres]
 
 The avatar folder is one the shared code wrote (tools/hair_avatar.py, tools/avatar_from_video.py). It is drawn by the
 Mac's Filament renderer, the code the phones draw with, one picture per frame of the video.
