@@ -110,13 +110,16 @@ fragment {
         float NoL = clamp(facing, 0.0, 1.0);
         float NoV = max(dot(n, v), 1e-4);
 
-        // 1. Diffuse, each colour wrapping past the terminator by its reach (Lambert where skinWrap is 0); the shadow
-        // map's edge softened alike, red going deepest into the shadow.
+        // 1. Diffuse, each colour wrapping past the terminator by its reach (Lambert where skinWrap is 0). The shadow
+        // map darkens the Lambert part, its edge softened alike (red going deepest into the shadow); the part that
+        // wraps past Lambert is not shadowed by it. Filament tests the shadow map only where the surface faces the
+        // light (visibility is 1 beyond the terminator): shadowing the wrapped light by it lit the far side of the
+        // terminator and left the near side dark in jagged patches (seen in the corner light of the "studyo" scene).
         vec3 w = skinWrap;
         vec3 wrapped = pow(clamp((vec3(facing) + w) / (1.0 + w), 0.0, 1.0), 1.0 + w);
         float seen = lightData.visibility;
         vec3 shade = pow(vec3(seen), 1.0 / (1.0 + 3.0 * w));
-        vec3 diffuse = shadingData.diffuseColor * (1.0 / 3.14159265) * wrapped * shade;
+        vec3 diffuse = shadingData.diffuseColor * (1.0 / 3.14159265) * (NoL * shade + max(wrapped - NoL, 0.0));
 
         // Specular: two lobes, the second sharper and weaker (skin's oil), only where light falls.
         vec3 h = normalize(v + l);

@@ -81,3 +81,6 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - kulak ve burun kanatları arkadan gelen ışıkta kırmızı parlıyor (kalınlık haritası `thickness.u8`);
   - parlaklık iki loblu (cilt yağı);
   - Mac'te çizim eskisinden yavaş değil.
+- Dördüncü sahne "Stüdyo" eklendi (Mac, iOS, Android): oda ışığı kısık, sert ışık sol üst köşeden; gölgeleri görmek için.
+  - Bu sahne gölgedeki tırtıklı açık lekeleri gösterdi; giderildi (gölge, saçılan ışığı artık karartmıyor).
+  - Gölge haritası avatarın çevresine oturtuldu; gölge kenarlarındaki basamaklar gitti.

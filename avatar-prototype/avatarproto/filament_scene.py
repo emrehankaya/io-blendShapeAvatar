@@ -43,6 +43,14 @@ PRESETS = {
         "lights": [{"dir": (0.25, -0.60, -0.75), "color": (1.00, 0.99, 0.97), "lux": 30000, "shadows": True}],
         "exposure": (16, 1 / 125, 100), "tone": "pbrNeutral", "contrast": 1.0, "saturation": 1.0,
     },
+    "studyo": {        # for looking at shadows: a dim room and one hard light from a high front corner (upper left),
+                       # so the nose, brows, chin and hair throw clear shadows on the face and neck
+        "label": "Stüdyo (köşe ışığı)", "hdri": "small_empty_room_1", "rotation": 0, "blur": 0.08,
+        "ibl": 7000, "sky": 7000,
+        "lights": [{"dir": (0.55, -0.75, -0.37), "color": (1.00, 0.97, 0.92), "lux": 75000, "shadows": True}],
+        "exposure": (16, 1 / 125, 100), "tone": "pbrNeutral", "contrast": 1.0, "saturation": 1.0,
+        "shadow_softness": 0.6,
+    },
 }
 # thickness: 1 - how much light scatters under the skin (skin.mat): 0.4 since 11 December 2026, when the skin
 # got its own scattering (light wrapping past the shadow's edge, red the furthest; the room's light smoothed).

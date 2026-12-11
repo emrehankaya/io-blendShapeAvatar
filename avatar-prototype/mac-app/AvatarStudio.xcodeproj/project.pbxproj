@@ -47,6 +47,7 @@
 		621F484038018074C6D616FE /* 03_Chirp3-HD-Sulafat.wav in Resources */ = {isa = PBXBuildFile; fileRef = BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */; };
 		623083D56C985DC02E13AE66 /* ofis.scene in Resources */ = {isa = PBXBuildFile; fileRef = C5A7304A583CB0DECAE92C25 /* ofis.scene */; };
 		640E8515D7B520BD060C5DD4 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EACEAE921BAA6CF841ECBD7 /* SpeechModel.swift */; };
+		65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 6E53F54292138B78AB2F9CE1 /* thickness.u8 */; };
 		65DA570AC4F910D695A2C7DC /* 06_Neural2-H.wav in Resources */ = {isa = PBXBuildFile; fileRef = EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */; };
 		672B0890CEC5DB7952C7A56F /* AvatarScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */; };
 		6A24E81EE4E85E743779B600 /* avatar_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 163F16B905BD6325198352E4 /* avatar_core.cpp */; };
@@ -61,6 +62,7 @@
 		7F7718A346828EE5409FC0E3 /* AvatarLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */; };
 		85E8A86A98560ABA8A9C6EF4 /* lashes.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA247F99BC8275C9EE17D4D0 /* lashes.txt */; };
 		8666EB6881EB7E446458499E /* control.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A7D6085C1A87C1A7A5321ED9 /* control.cpp */; };
+		8A061A3E590C4921A1C3830B /* studyo.scene in Resources */ = {isa = PBXBuildFile; fileRef = 5D5BEC82D1E6071029A1AD1B /* studyo.scene */; };
 		8F5B88F04BD61759BBAC70C5 /* texture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */; };
 		92FD1257886256D272FF553D /* dis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CEE07EAB204001BD2C2573A7 /* dis_ibl.ktx */; };
 		93597BB62785891398CABA20 /* ev_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */; };
@@ -124,6 +126,7 @@
 		4F27795C5508679673EFA8B8 /* 09_Wavenet-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "09_Wavenet-G.wav"; sourceTree = "<group>"; };
 		53E182C86C057C283D2F4B17 /* speech_model.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = speech_model.txt; sourceTree = "<group>"; };
 		56AE566110B37CFF794BC2D2 /* avatar_core_hair.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_hair.h; sourceTree = "<group>"; };
+		5D5BEC82D1E6071029A1AD1B /* studyo.scene */ = {isa = PBXFileReference; path = studyo.scene; sourceTree = "<group>"; };
 		604206E994E2437C19227FFE /* capture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = capture.cpp; sourceTree = "<group>"; };
 		613E54275C1F05B2B94B50B8 /* speech_model.pack */ = {isa = PBXFileReference; path = speech_model.pack; sourceTree = "<group>"; };
 		6188CB11D08E7E1FA057F1D3 /* avatar_core_quality.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_quality.h; sourceTree = "<group>"; };
@@ -133,6 +136,7 @@
 		692794D2EF5A3FEFB1E76792 /* blendshape_names.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = blendshape_names.json; sourceTree = "<group>"; };
 		6D7AFCE544C5F6E6A47D8FA8 /* 05_Neural2-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "05_Neural2-G.wav"; sourceTree = "<group>"; };
 		6DF9F7EE4116A5C963CEFC64 /* avatar_core_speech.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_speech.h; sourceTree = "<group>"; };
+		6E53F54292138B78AB2F9CE1 /* thickness.u8 */ = {isa = PBXFileReference; path = thickness.u8; sourceTree = "<group>"; };
 		6EBF037D6E5F909DF5BAB8EE /* mel2blendshape.mlpackage */ = {isa = PBXFileReference; path = mel2blendshape.mlpackage; sourceTree = "<group>"; };
 		6F09AC258753E1BF5B9C274F /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		6F67935783AE8778782105DA /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -297,6 +301,7 @@
 				8BA48B0F71F82A64B337D3E7 /* mesh.txt */,
 				054F1819F4D59A78670B5E94 /* parts.txt */,
 				C534029A952271C5358923D6 /* rig.txt */,
+				6E53F54292138B78AB2F9CE1 /* thickness.u8 */,
 				FF634161E185F9719CE054BE /* uvs.f32 */,
 			);
 			name = render_ict;
@@ -349,6 +354,7 @@
 				4D611933520825612E7D1F53 /* ofis_ibl.ktx */,
 				CC6CEF48FF0B60A6A35790C7 /* ofis_sky.ktx */,
 				C5A7304A583CB0DECAE92C25 /* ofis.scene */,
+				5D5BEC82D1E6071029A1AD1B /* studyo.scene */,
 			);
 			name = scenes;
 			path = ../assets/core/scenes;
@@ -551,6 +557,8 @@
 				233CD306705B73CA721AA7F1 /* skin.filamat in Resources */,
 				04241FEC8E3BEDE65005A415 /* speech_model.pack in Resources */,
 				20AF2765E3B68EFF1268EA9F /* speech_model.txt in Resources */,
+				8A061A3E590C4921A1C3830B /* studyo.scene in Resources */,
+				65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */,
 				CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

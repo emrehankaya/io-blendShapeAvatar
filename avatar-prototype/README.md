@@ -3867,7 +3867,7 @@ tar -xzf assets/filament/filament-mac.tgz -C assets/filament
     --scene ev --compare-to scenekit --out-name audio_filament
 ```
 
-**Sahne ön ayarları** (`avatarproto/filament_scene.py` içinde `PRESETS`): `ev`, `ofis`, `dis`. Her biri tek bir
+**Sahne ön ayarları** (`avatarproto/filament_scene.py` içinde `PRESETS`): `ev`, `ofis`, `dis`, `studyo`. Her biri tek bir
 kayıttır: yüzü aydınlatan ve aynı zamanda bulanık arka planı oluşturan HDRI, tek yumuşak gölgeli ana ışık,
 pozlama ve ton eşleme. Ön ayar değiştirmek yalnızca bu değerleri değiştirir; malzeme çeşidi gerekmez.
 
@@ -3913,6 +3913,22 @@ duruyordu, ışığın gölgeye döndüğü yer gri bir çizgiydi, kulaklar arka
 - **Telefonlar:** `skin.filamat` iOS (`-p mobile -a metal`) ve Android (`-a opengl -a vulkan`) için derlendi.
   `thickness.u8` `ios-capture/Resources` ve Android `assets` altına kopyalandı; iOS ve Mac proje dosyaları
   `xcodegen` ile yeniden üretildi.
+
+**Stüdyo sahnesi ve gölgeler (11 Aralık 2026).** Dördüncü sahne `studyo` ("Stüdyo"), gölgeleri görmek için. Oda
+ışığı kısık (IBL 7000), tek ve sert bir ana ışık sol üst ön köşeden geliyor (yön `0.55 -0.75 -0.37`, 75000 lux).
+Gölge kenarı daha keskin (`shadow_softness` 0,6). Ofis'in HDRI'sını kullanıyor; `export_core.py scenes` aynı
+HDRI'lı sahnelerde ışık görüntülerini tekrar yazmıyor, bu yüzden uygulamalara yalnız `studyo.scene` ekleniyor. Üç
+uygulamanın sahne listesinde de var. Bu sahne iki eski kusuru ortaya çıkardı; ikisi de düzeltildi:
+
+- **Gölgede tırtıklı açık lekeler** (yanak, alın, boyun). Filament gölge haritasını yalnız ışığa dönük yüzeyde
+  okuyor; ışığa sırtını dönen yerde görünürlük 1 kalıyor. Eski `subsurface` modeli ve ilk SSS sürümü, gölge sınırının
+  ötesine gölgesiz ışık ekliyordu; bu sınırın iki yanı çelişiyordu. Şimdi gölge haritası yalnız Lambert payını
+  karartıyor; sınırın ötesine taşan saçılma payı gölgeden bağımsız ve sürekli.
+- **Gölge kenarında basamaklar** (çenenin boyna düşürdüğü gölge). Harita, kameranın 5 m derinliğe kadar gördüğü
+  her yere yayılıyordu (`stable`): noktalar ~2,5 mm aralıklıydı. Artık avatarın olabileceği kutuya oturuyor (dinlenme
+  şeklinin kutusu, her yandan 20 cm pay; `reach`, çizilen parçaların sınır kutusu). Noktalar milimetrenin altında.
+  Kutu ışığa göre sabit, LiSPSM kapalı; kamera dönerken gölge kenarı kıpırdamıyor. Diğer üç sahnede görüntü
+  neredeyse aynı (ortalama fark 0,3/255).
 
 **Hız (Mac, ekran dışı, diske okuma dahil):** 640×640'ta 301 kare/sn, 1080×1080'de 93 kare/sn. Bunlar
 masaüstü GPU rakamlarıdır; telefon performansı hakkında bir şey söylemez.

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// Builds render jobs for the shared Filament renderer and shows the avatar, off screen or live.
 enum AvatarScene {
-    static let scenes: [(key: String, label: String)] = [("ev", "Ev"), ("ofis", "Ofis"), ("dis", "Dış mekân")]
+    static let scenes: [(key: String, label: String)] = [("ev", "Ev"), ("ofis", "Ofis"), ("dis", "Dış mekân"), ("studyo", "Stüdyo")]
 
     /// Blendshape names in the order the avatar's morph targets are stored.
     static let blendshapeNames: [String] = {

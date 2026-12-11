@@ -344,6 +344,10 @@ struct Renderer::Impl {
     std::vector<Material*> materialList;
     // Everything the GPU objects point into must outlive them.
     std::vector<uint8_t> positions, normals, uvs, indices, deltas, colors, iblData, skyData;
+    // Where the avatar can be: its rest shape's box, widened by 20 cm on every side for the head's turning and
+    // nodding, the shapes and the hair. Given to the pieces that cast and take shadows, so that the light's shadow
+    // map is fitted to it (see the light below); {centre, half extent}.
+    Box reach{{0, 0, 0}, {1, 1, 1}};
     std::vector<quatf> quats;
     std::vector<std::vector<uint8_t>> pixels;
     std::map<std::string, std::vector<uint8_t>> packages;
@@ -670,7 +674,7 @@ struct Renderer::Impl {
             instances.push_back(mi);
 
             piece->entity = utils::EntityManager::get().create();
-            RenderableManager::Builder(1).boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(true).receiveShadows(true)
+            RenderableManager::Builder(1).boundingBox(reach).culling(false).castShadows(true).receiveShadows(true)
                     .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, m).material(0, mi)
                     .build(*engine, piece->entity);
             scene->addEntity(piece->entity);
@@ -937,7 +941,12 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.scene->setSkybox(sky);
         for (auto const& l : job.lights) {
             utils::Entity e = em.create();
-            LightManager::ShadowOptions so; so.mapSize = 2048; so.stable = true; so.shadowFar = job.shadowFar;
+            // The shadow map is fitted to where the avatar can be (`reach`), which the light sees the same from any
+            // camera: its texels lie about a third of a millimetre apart on the face. Fitted as before to all the
+            // camera saw up to shadowFar ("stable"), they lay some 2.5 mm apart, and a shadow's edge (the jaw's on the
+            // neck, the nose's on the cheek) came out in steps. No LiSPSM, which changes with the camera's direction
+            // and would make the edges crawl as the camera turns.
+            LightManager::ShadowOptions so; so.mapSize = 2048; so.stable = false; so.lispsm = false; so.shadowFar = job.shadowFar;
             LightManager::Builder(LightManager::Type::DIRECTIONAL)
                     .color(Color::toLinear<ACCURATE>(sRGBColor(l.color[0], l.color[1], l.color[2])))
                     .intensity(l.intensity).direction(normalize(float3{l.dir[0], l.dir[1], l.dir[2]})).castShadows(l.shadows).shadowOptions(so)
@@ -948,6 +957,15 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         // ---- mesh -----------------------------------------------------------------------------
         const std::string& dir = job.dir;
         s.positions = readFile(dir + "/positions.f32");
+        {
+            const float* p = reinterpret_cast<const float*>(s.positions.data());
+            float3 lo{1e9f}, hi{-1e9f};
+            for (size_t i = 0; i + 2 < s.positions.size() / 4; i += 3) {
+                lo = min(lo, float3{p[i], p[i + 1], p[i + 2]});
+                hi = max(hi, float3{p[i], p[i + 1], p[i + 2]});
+            }
+            if (lo.x <= hi.x) s.reach = Box{(lo + hi) * 0.5f, (hi - lo) * 0.5f + 0.2f};
+        }
         s.normals = readFile(dir + "/normals.f32");
         const std::string& shared = job.staticDir.empty() ? dir : job.staticDir;
         s.uvs = readFile(shared + "/uvs.f32");
@@ -1079,7 +1097,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
 
         s.avatarEntity = em.create();
         RenderableManager::Builder rb(job.parts.size());
-        rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(true).receiveShadows(true);
+        rb.boundingBox(s.reach).culling(false).castShadows(true).receiveShadows(true);
         for (size_t i = 0; i < job.parts.size(); i++) {
             rb.geometry(i, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, job.parts[i].offset, job.parts[i].count)
               .material(i, instances[i]);

@@ -58,7 +58,7 @@ class SpeakingScreen(
     private val cameraTest: String? = null,         // with mirrorPictures: the camera runs as well, unlooked at (LiveFace.runCamera)
     private val quality: String = "",               // job lines for a lighter drawing ("msaa 1\nshadowtype pcf")
 ) : LinearLayout(context) {
-    private val scenes = listOf("ev" to "Ev", "ofis" to "Ofis", "dis" to "Dış mekân")
+    private val scenes = listOf("ev" to "Ev", "ofis" to "Ofis", "dis" to "Dış mekân", "studyo" to "Stüdyo")
     private var scene = "ev"
     private var clip: String? = autoplay ?: clips.keys.firstOrNull()
     private var prepared: String? = null

@@ -182,8 +182,15 @@ def export_scenes() -> None:
     from avatarproto import filament_scene as fs
     out = ROOT / "assets" / "core" / "scenes"
     out.mkdir(parents=True, exist_ok=True)
+    first = {}                       # a scene lit by the same HDRI as one before it uses that one's images (app size)
     for key, p in fs.PRESETS.items():
-        ibl, _ = fs.environment(p["hdri"], p.get("rotation", 0), p.get("blur", 0.08))
+        env = (p["hdri"], p.get("rotation", 0), p.get("blur", 0.08))
+        files = first.setdefault(env, key)
+        lines = [f"ibl {{res}}/{files}_ibl.ktx {p['ibl']} 0", f"skybox {{res}}/{files}_sky.ktx {p['sky']}"]
+        if files != key:
+            write_scene(out, key, p, lines)
+            continue
+        ibl, _ = fs.environment(*env)
         shutil.copy(ibl, out / f"{key}_ibl.ktx")
         small = ibl.parent.parent / "backdrop512"          # a phone-sized backdrop: 6 MB instead of 25
         if not (small / "backdrop512_skybox.ktx").exists():
@@ -192,16 +199,21 @@ def export_scenes() -> None:
             if done.returncode != 0:
                 raise RuntimeError("cmgen failed: " + (done.stdout + done.stderr)[-400:])
         shutil.copy(small / "backdrop512_skybox.ktx", out / f"{key}_sky.ktx")
-        lines = [f"ibl {{res}}/{key}_ibl.ktx {p['ibl']} 0", f"skybox {{res}}/{key}_sky.ktx {p['sky']}",
-                 "exposure {} {} {}".format(*p["exposure"]),
-                 f"look {p['tone']} {p.get('contrast', 1.0)} {p.get('saturation', 1.0)} {p.get('bloom', 0.0)} {p.get('vignette', 0.0)} {p.get('shadow_softness', 1.5)}",
-                 "skin {} {} {} {} {} {} {}".format(fs.SKIN["roughness"], fs.SKIN["thickness"], *fs.SKIN["subsurface_color"],
-                                                     fs.SKIN["subsurface_power"], fs.SKIN["ao"]),
-                 f"lens {fs.CAMERA['focal_mm']} {fs.CAMERA['distance']} {fs.CAMERA['pitch_deg']}"]
-        for light in p["lights"]:
-            lines.append("light {} {} {} {} {} {} {} {}".format(*light["dir"], *light["color"], light["lux"], int(light["shadows"])))
-        (out / f"{key}.scene").write_text("\n".join(lines) + "\n")
+        write_scene(out, key, p, lines)
     print("wrote", out)
+
+
+def write_scene(out: Path, key: str, p: dict, lines: list[str]) -> None:
+    """<out>/<key>.scene: the light images' lines, then the preset's exposure, look, skin, lens and lights."""
+    from avatarproto import filament_scene as fs
+    lines = lines + ["exposure {} {} {}".format(*p["exposure"]),
+                     f"look {p['tone']} {p.get('contrast', 1.0)} {p.get('saturation', 1.0)} {p.get('bloom', 0.0)} {p.get('vignette', 0.0)} {p.get('shadow_softness', 1.5)}",
+                     "skin {} {} {} {} {} {} {}".format(fs.SKIN["roughness"], fs.SKIN["thickness"], *fs.SKIN["subsurface_color"],
+                                                         fs.SKIN["subsurface_power"], fs.SKIN["ao"]),
+                     f"lens {fs.CAMERA['focal_mm']} {fs.CAMERA['distance']} {fs.CAMERA['pitch_deg']}"]
+    for light in p["lights"]:
+        lines.append("light {} {} {} {} {} {} {} {}".format(*light["dir"], *light["color"], light["lux"], int(light["shadows"])))
+    (out / f"{key}.scene").write_text("\n".join(lines) + "\n")
 
 
 def export_compact(capture: Path, out: Path, side: int = 384) -> None:

@@ -3,7 +3,7 @@ import Foundation
 /// Builds render jobs for the shared Filament renderer (filament_renderer/avatar_renderer.h), as the iPhone app's
 /// AvatarScene does, from the app's own resources: the Mac's materials, the scenes and the shared drawing data.
 enum AvatarScene {
-    static let scenes: [(key: String, label: String)] = [("ofis", "Ofis"), ("ev", "Ev"), ("dis", "Dış mekân")]
+    static let scenes: [(key: String, label: String)] = [("ofis", "Ofis"), ("ev", "Ev"), ("dis", "Dış mekân"), ("studyo", "Stüdyo")]
 
     /// Blendshape names in the order the avatar's morph targets are stored (the speech code and the controller use it).
     static let blendshapeNames: [String] = {
