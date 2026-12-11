@@ -41,6 +41,10 @@
     _renderer->setYaw(degrees);
 }
 
+- (void)setHeadYaw:(float)yaw pitch:(float)pitch roll:(float)roll {
+    _renderer->setHeadPose(yaw, pitch, roll);
+}
+
 - (void)lipGap:(float *)gapMM dose:(float *)dose {
     _renderer->lipSeal(*gapMM, *dose);
 }

@@ -1,0 +1,55 @@
+// Scanned hair: the person's hair as a model built from a video round the head (tools/hair_from_capture.py; the
+// avatar's `scan` lines). It differs from the hair made from photos (hair.mat) in two things.
+//
+// It is lit by the scene, and part of it is shown as it was filmed (ownLight). A scan's texture is not the hair's
+// colour but the hair as it was photographed: dark hair is seen by the light that glints along its strands, and that
+// glint is in the texture. Lit as a colour alone, such hair went black wherever the scene's light is weak (the back
+// of the head); shown as filmed alone (unlit, an earlier version) it did not take the scene's light at all and sat on
+// the lit face like a cut-out, warm where the room it was filmed in was warm. Lit with a share of its own light, it
+// has the scene's light and shadow and keeps its strands. The short hair painted on the skin is drawn the same way
+// (skin.mat, HAIR_OWN_LIGHT), so that the two are one hair.
+// neutralToe: 1 when the picture is finished with the "pbrNeutral" curve. That curve takes the smallest of a dark
+// colour's three channels x down to 6.25 x^2 (below 0.08) and the others by as much, which leaves dark hair's strands
+// black; the own share is raised by what the curve will take, so that it comes out as it was photographed.
+//
+// Its edge is not cut but laid over what is behind it by the texture's alpha: where hair is thin (a fringe on the
+// forehead, the nape) the skin shows through it. The renderer draws a piece twice for that. First its solid part
+// alone (solid 1: alpha of 0.95 and more), with depth written, so that the hair's far side does not show through its
+// near side. Then all of it (solid 0) with no depth written: the thin edges are laid over whatever is behind them,
+// the solid hair of another lock included. (Drawn once with depth written, a thin edge in front of another lock hid
+// that lock whenever its triangles happened to come first, and the scalp showed through as a pale line.)
+// Rows are stored top first and the texture coordinates count down the picture.
+material {
+    name : hairscan,
+    shadingModel : lit,
+    blending : transparent,
+    postLightingBlending : add,
+    depthWrite : true,
+    doubleSided : true,
+    transparentShadow : true,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : float, name : neutralToe },
+        { type : float, name : solid },
+        { type : float, name : ownLight }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 colour = texture(materialParams_albedo, getUV0());
+        if (colour.a < (materialParams.solid > 0.5 ? 0.95 : 0.03)) discard;
+        float own = materialParams.ownLight;
+        vec3 shown = colour.rgb * own;
+        if (materialParams.neutralToe > 0.5) {
+            float least = min(min(shown.r, shown.g), shown.b);
+            shown += (least < 0.04 ? 0.4 * sqrt(least) : least + 0.04) - least;
+        }
+        material.baseColor = vec4(colour.rgb * (1.0 - own) * colour.a, colour.a);
+        material.postLightingColor = vec4(shown * colour.a, 0.0);
+        material.roughness = 0.7;                   // matte: with a glossier surface the room's light lay on the hair as a grey sheen
+        material.reflectance = 0.2;
+    }
+}

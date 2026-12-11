@@ -1,0 +1,84 @@
+# The Mac app (README, "Mac uygulaması"): the same shared C++ as the phones (core/, the Filament renderer, the face
+# controller, the speech code), so that a change can be seen on the Mac first. Make the project with `xcodegen` here.
+name: AvatarStudio
+options:
+  bundleIdPrefix: com.emrehan
+  deploymentTarget:
+    macOS: "14.0"
+packages:                          # the FFT the copied mel-spectrogram code uses (as in ios-capture)
+  PlainPocketFFT:
+    url: https://github.com/dhrebeniuk/plain-pocketfft.git
+    exactVersion: 0.0.9
+  PocketFFT:
+    url: https://github.com/dhrebeniuk/pocketfft
+    exactVersion: 0.0.1
+targets:
+  AvatarStudio:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      # Shared with the iPhone app, unchanged: the renderer's Objective-C face, the face controller, the speech code.
+      - path: ../ios-capture/Sources/FilamentBridge.mm
+      - path: ../ios-capture/Sources/FilamentBridge.h
+      - path: ../ios-capture/Sources/FaceController.swift
+      - path: ../ios-capture/Sources/SpeechDriver.swift
+      - path: ../ios-capture/Sources/Audio
+      - path: ../core/src          # the shared core (fit, texture, speech, controller), as on iOS and Android
+      - path: ../core/include
+      - path: ../filament_renderer
+        includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
+      # What the renderer and the speech code read at run time (Bundle.main): drawing data, scenes, the Mac's materials.
+      - path: ../assets/core/render_ict
+        buildPhase: resources
+      - path: ../assets/core/scenes
+        buildPhase: resources
+      - path: ../filament_renderer/materials
+        includes: ["*.filamat"]
+        buildPhase: resources
+      - path: ../assets/core/speech_model.pack
+        buildPhase: resources
+      - path: ../ios-capture/Resources/speech_model.txt
+        buildPhase: resources
+      - path: ../ios-capture/Resources/blendshape_names.json
+        buildPhase: resources
+      - path: ../ios-capture/Resources/mel2blendshape.mlpackage
+      - path: ../ios-capture/Resources
+        includes: ["*.wav", "*.closures.json"]
+        buildPhase: resources
+    dependencies:
+      - package: PlainPocketFFT
+        product: PlainPocketFFT
+      - package: PocketFFT
+        product: PocketFFT
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreVideo.framework
+      - sdk: IOKit.framework
+      - sdk: AVFoundation.framework
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Avatar Stüdyo
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSCameraUsageDescription: Avatarı canlı olarak yüzünüzle oynatmak için kamera kullanılır; görüntü bu Mac'ten çıkmaz.
+        # Where the project's tools are (the video pipeline and the live face helper run from there).
+        AvatarPrototypeRoot: $(SRCROOT)/..
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: ../ios-capture/Sources/Bridge.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../ios-capture/Sources", "$(SRCROOT)/../core/include", "$(SRCROOT)/../core/src",
+                              "$(SRCROOT)/../filament_renderer", "$(SRCROOT)/../assets/filament/filament/include"]
+        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/../assets/filament/filament/lib/arm64"]
+        OTHER_LDFLAGS: ["-lfilament", "-lbackend", "-lbluegl", "-lbluevk", "-lfilabridge", "-lfilaflat", "-lutils", "-lgeometry",
+                        "-lsmol-v", "-libl", "-lktxreader", "-limage", "-lbasis_transcoder", "-lzstd", "-lperfetto", "-labseil", "-lmikktspace"]
+        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        GCC_OPTIMIZATION_LEVEL: 2
+        ARCHS: arm64
+        PRODUCT_BUNDLE_IDENTIFIER: com.emrehan.AvatarStudio
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"

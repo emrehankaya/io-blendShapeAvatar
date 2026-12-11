@@ -3091,7 +3091,9 @@ Sonuç: kişinin fotoğraflarından saç üreten ve kodu, ağırlıkları, eğit
 açık hazır bir model yok; saça özel modellerin hiçbiri telefonda çalışmıyor. Lisansı bugün temiz olan
 tek yol hazır saç kütüphanesi (MakeHuman'in CC0 saçları; satın alınan saç kartı paketleri).
 
-**4. Deneme: hazır saç kütüphanesi (`tools/library_hair.py`, yalnız Mac).** Kullanıcının izniyle
+**4. Deneme: hazır saç kütüphanesi (`tools/library_hair.py`, yalnız Mac).** Bu deneme kullanıcının
+isteğiyle kenara alındı: aracı ve araştırma raporu bu dalda değil, `prototype-hair` dalında duruyor
+(10 Aralık 2026); bu dalda saç yine fotoğraflardan yapılıyor. Aşağısı denemenin kaydıdır. Kullanıcının izniyle
 MakeHuman'in iki CC0 paketi indirildi (`makehuman_system_assets_cc0.zip` 281 MB, `hair01_cc0.zip`
 228 MB; `assets/makehuman/` altında, depoya girmiyor; 35 saç modeli, her dosya CC0 olduğunu kendi
 başlığında yazıyor). Bir MakeHuman saçı uzayda duran bir ağ değil: dosyası (`.mhclo`) her saç köşesini
@@ -3129,8 +3131,694 @@ verildi). Saç kafayla birlikte katı duruyor (avatar köşelerine bağlanmadı)
 
 ```bash
 .venv/bin/python tools/hair_avatar.py out/captures_iphone/<çekim>                     # önce avatar: out/hair_phone/<çekim>/
+# yalnız prototype-hair dalında:
 .venv/bin/python -I tools/library_hair.py out/captures_iphone/<çekim> --avatar out/hair_phone/<çekim> [--hair short01 short02 ...]
 ```
+
+### Saç: videodan Object Capture ile (Mac denemesi, 10 Aralık 2026)
+
+Kullanıcının önerisi: saç için kişinin başının etrafında arka kamerayla bir video çekilsin, karelerinden
+Apple'ın Object Capture'ı (RealityKit, `PhotogrammetrySession`) saçın 3B modelini çıkarsın. Mac'te denendi,
+bir kişide (K3; video iPhone 16 arka kamera, 1080×1920, 60 kare/sn, 23 sn, başın etrafında bir tur ve
+üstten bakış). Aynı kişinin üç fotoğraflı çekimi üç gün öncesinden; saç o gün biraz farklı olabilir.
+
+Adımlar:
+
+1. `tools/video_frames.py`: video eşit parçalara bölünür, her parçanın en net karesi alınır (117–127 kare).
+   İstenirse her kare için kişi maskesi de yazar (telefonların bölütleyicisi; kenar 4 piksel içeri çekilir).
+2. `tools/object_capture.swift`: karelerden OBJ model ve dokusu, her karenin kamerasının yeri.
+   M5 Pro'da 75–137 sn; tam ayrıntıda 100 bin üçgen, 4096² doku.
+3. `tools/hair_from_capture.py`: model avatarın kafasına oturtulur, saçı ayrılır, çizicinin saç
+   biçiminde (`scan` satırı) yazılır ve telefonların çizicisiyle çizilir.
+   - **Oturtma.** Modelin ölçeği ve yönü yok. Yüzün göründüğü bir karenin kamerasından modelin resmi
+     çizilir, MediaPipe'ın noktaları modelin yüzeyine geri okunur ve oturtulan kafadaki aynı noktalarla
+     üst üste konur; sonra önden çizilen resimlerle yinelenir, en son iki yüz yüzeyi birbirine kaydırılır
+     (ölçekli ICP). K3'te 336 noktayla ortanca 2,6 mm; yüzeyler arası ortanca 1,4 mm, %90'ı 4,7 mm.
+   - **Renk.** Model ile avatar aynı yüzü ayrı kamera ve ışıkta gösteriyor; yüzün ortanca renginin oranı
+     saç dokusuna yalnız parlaklık olarak uygulanır (K3'te 1,22). Kanal başına kazanç (0,85 / 1,31 / 1,45)
+     saçın gri parıltılarını yeşile boyadığı için bırakıldı (`--gain colour` ile hâlâ seçilebilir).
+   - **Saçı ayırma.** Oturtulan modelin her yönden 74 resmi bölütleyiciye verilir; her köşe, kendisini
+     gören resimlerin ortalamasını alır. (Videonun kareleri bunun için kullanılmıyor: başın oynadığı
+     karelerde kare ile model üst üste gelmiyor.) Saç ile gerisi arasındaki kesik dokunun alfasından geçer.
+   - **Saç çizgisi.** Bölütleyicinin kenarı gerçeğin birkaç milimetre yanından geçen düz bir çizgi:
+     bukleleri kesiyor, aralarındaki teni saçta bırakıyor. Kenarın çevresindeki bir kuşakta (içeri 12 mm,
+     dışarı 6 mm) kararı dokunun kendi rengi veriyor: bu saçın renginde olan doku pikseli kalır, bu tenin
+     renginde olan gider. İki renk modelin kendisinden öğrenilir (kenardan 2 cm içerideki saç; oturtulan
+     yüzün teni). Yarı saç yarı ten pikseller en yakın saç rengini alır, yoksa her bukle ten rengiyle
+     çevrelenir.
+   - **Kafatası.** Oturtulan kafanın tepesi ve arkası tahmin; ölçülen saçın içinden dışarı çıkabiliyor
+     (K3'te tepede iki delik). Oralarda saç kafatasının 2 mm üstüne kaldırılır (871 köşe, ortanca 3,3 mm,
+     en çok 10,6 mm).
+   - **Çizim.** Taranmış saçın kendi malzemesi var (`materials/hairscan.mat`, avatarın `scan` satırı;
+     fotoğraftan yapılan saçın `hair` satırı ve `hair.mat` değişmedi). İki farkı var, ikisi de aşağıda
+     "Çizimde bulunanlar" başlığında anlatılıyor: doku sahnenin ışığıyla değil çekildiği gibi gösterilir,
+     ve kenar kesilmez, arkasındakinin üstüne alfayla serilir.
+
+**Object Capture'a ne verildiği sonucu belirledi** (aynı video):
+
+| Girdi | Sonuç |
+|---|---|
+| Bütün kareler, maskeyi Object Capture bulur, orta ayrıntı | Saç tam; tepe önde arka plandan beyaz bir yama |
+| Bütün kareler, tam ayrıntı | Aynı yama, tepede çentik |
+| İlk 2,4 sn atılmış, tam ayrıntı | Tepeye duvar parçaları yapışmış, önde saçta büyük boşluk, yüz iki parça |
+| Kendi kişi maskemiz, tam ayrıntı | **Temiz**: arka plan yok, saç tam (117 karenin hepsi yerleşti, 115 sn) |
+| Yalnız kafa maskesi (saç, yüz, boyun), tam ayrıntı | 117 karenin 47'si yerleşmedi; model eksik |
+
+| Kendi kişi maskemiz, 234 kare, tam ayrıntı | 117 kareliyle aynı görünüm; 417 sn (3,6 kat) |
+| Kendi kişi maskemiz, 234 kare, ham (`raw`) ayrıntı | 107 bin üçgen: tam ayrıntıdan fazlası yok; 286 sn |
+
+Videoda kişi ilk iki saniyede başını oynatıyor (kare ile modelin üst üste bindirilmesinde görülüyor).
+Object Capture sahnenin durduğunu varsayıyor; saçın ince telleri arasından görünen arka planı da saça
+katıyor. İkisine karşı işe yarayan, kişi maskesini kendimizin vermesi oldu.
+
+Kare sayısını iki katına çıkarmak ya da en yüksek ayrıntıyı istemek bu videoda bir şey kazandırmadı:
+biçimin ve dokunun ayrıntısını videonun çözünürlüğü (1080×1920; başta piksel başına yaklaşık 0,3 mm)
+sınırlıyor. Daha fazlası daha iyi bir çekimden gelir (aşağıda "En iyi çekim").
+
+**Çizimde bulunanlar** (ikinci tur, aynı gün; "en iyisini yapalım" isteği üzerine):
+
+- **Saçın arkadan ve yandan simsiyah görünmesi ışıktan değil ton eğrisindendi.** Sahneler resmi
+  `pbrNeutral` eğrisiyle bitiriyor; bu eğri koyu bir rengin en küçük kanalını x'ten 6,25·x²'ye indiriyor
+  (0,08'in altında). Koyu saçın telleri tam bu aralıkta: dokuda arka tarafın telleri var (ortanca 23/255),
+  çizimde 4/255'e düşüyordu. Taranmış saçın malzemesi rengi eğrinin alacağı kadar yükseltiyor; sonuç
+  dokunun çekildiği hali. (Fotoğraftan yapılan koyu saç da aynı eğriden geçiyor; ona dokunulmadı.)
+- **Doku ışıklandırılmıyor, olduğu gibi gösteriliyor.** Taranmış doku saçın rengi değil, saçın çekildiği
+  andaki görüntüsü: koyu saç tellerinde parlayan ışıkla görünür ve o parıltı dokunun içinde. Renk diye
+  ışıklandırılınca sahnenin ışığının zayıf olduğu her yerde kararıyor. Bedeli: saç sahnenin ışığına
+  tepki vermiyor (üç sahnede de aynı parlaklıkta; `out/hair_video/K3/today/scenes.jpg`).
+- **Kenar alfayla seriliyor, iki geçişte.** Tek geçişte (derinlik yazarak) ince bir kenar, üçgenleri önce
+  geldiğinde arkasındaki bukleyi gizliyor, kafa derisi soluk bir çizgi olarak görünüyordu. Şimdi önce
+  saçın dolu kısmı (alfa ≥ 0,95) derinlik yazarak, sonra tamamı derinlik yazmadan çiziliyor.
+- **Denendi, bırakıldı: dış çizgiye dağınık tel katmanları.** Ağ, normalleri boyunca 4–12 mm dışarı üç
+  kez daha çizildi; her katman yalnız dış çizgide ve dokunun parlak tellerinde görünüyordu. Sonuç tel
+  değil, başın çevresinde halkalar halinde kopuk çizgicikler oldu; koddan çıkarıldı.
+
+**Karşılaştırma** (sayfa `out/hair_video/K3/today/hair_person.jpg`; satırlar: videonun kareleri, üç
+fotoğraftan bugünkü saç, aynı videoyla bugünkü yöntem, Object Capture). "Bugünkü yöntem, aynı videoyla":
+kafa derisinin üstündeki kabuk (`avatarproto/hair.py`), başın etrafından 10 kareyle, kameraları Object
+Capture'ın verdiği yerlerden.
+
+Sayıyla: her saç videonun karelerinin kendi kamerasından çizilir; kapladığı pikseller, bölütleyicinin o
+karede saç dediği piksellerle karşılaştırılır (kesişim / birleşim; 1 = aynı), baş durduktan sonraki 35 karede.
+
+| Saç | Ortanca | En kötü onda bir |
+|---|---|---|
+| Üç fotoğraftan (bugün telefonların yaptığı) | 0,71 | 0,65 |
+| Aynı videoyla, bugünkü yöntem (kabuk) | 0,87 | 0,82 |
+| Aynı videoyla, Object Capture | 0,81 | 0,78 |
+
+Gözle (değerlendirme Claude'un):
+
+- **Object Capture** kişinin saçına en çok benzeyen: bukleler, şakaklar, kulak çevresi, ense ve tepe
+  gerçek biçimiyle; arka ve üst uydurma değil. İkinci turdan sonra teller her yandan seçiliyor (önce
+  arkası ve yanı simsiyahtı) ve saç çizgisi yumuşak. Kalan eksikleri: dış çizgi temiz bir çizgi (dışa
+  taşan ince teller yok; sayının kabuğunkinden düşük olması bundan), saç gerçeğinden biraz daha toplu,
+  çok yakından bakınca doku yumuşak, parıltılar sahneyle değişmiyor. Ayrıca perçemin altında avatarın
+  kendi alın dokusunda soluk bir yama görünüyor: üç fotoğrafta orayı saç örttüğü için ten dokusu orada
+  doldurulmuş; saçın değil yüz dokusunun eksiği.
+- **Bugünkü yöntem aynı videoyla**: dış çizgiyi en iyi tutan o (kalınlığı karelerdeki dış çizgiden
+  alıyor), arkası artık fotoğraftan. Ama biçim düz bir kask; alında dokuda delikler var, bukle yok.
+- **Üç fotoğraftan**: arkası düz siyah başlık, ense kesik; üçünün en zayıfı.
+
+Ağırlık: Object Capture saçı 31,6 bin köşe, 55,7 bin üçgen, 4096² doku (ham 64 MB); kabuk 2,6–2,8 bin
+köşe, 2048×1024 doku. Telefon için ağın ve dokunun küçültülmesi gerekir; denenmedi.
+
+**Telefonlar.** Apple'ın belgelerine göre iOS'ta Object Capture LiDAR'lı aygıt ister (iPhone 12 Pro ve
+sonraki Pro'lar, A14 ve üstü) ve aygıtta yalnız düşük ayrıntıda (`reduced`) kurar; yükseği için kareler
+Mac'e aktarılır ([WWDC23](https://developer.apple.com/videos/play/wwdc2023/10191/),
+[Scanning objects using Object Capture](https://developer.apple.com/documentation/realitykit/scanning-objects-using-object-capture)).
+Test telefonu iPhone 13'te LiDAR yok; Android'de Object Capture yok. Yani bu yol bugün ya bir Mac'te
+(sunucu) ya da yalnız Pro iPhone'larda çalışır; telefonda `isSupported` denenmedi.
+
+**En iyi çekim** (yöntemin gereği; bu videoda eksik olanlardan çıkarıldı, henüz denenmedi):
+
+- Videoyu başka biri çeker; kişi oturur, bir noktaya bakar ve çekim boyunca başını, yüzünü oynatmaz.
+- Arka kamera, 4K, 30 ya da 60 kare/sn; pozlama ve odak kilitli (kare kare değişen pozlama dokuda leke
+  olur). Bu videonun çözünürlüğü 1080×1920'ydi; 4K piksel başına ayrıntıyı ikiye katlar.
+- Yavaş hareket: bulanık kare işe yaramaz. Başın çevresinde üç tur: göz hizasında, yukarıdan 30–40°
+  aşağı bakarak, ve tepeden. Her tur 15–20 sn. Baş karenin büyük kısmını doldurur, saçın tamamı karede.
+- Işık yumuşak ve her yönden (pencere önü ya da aydınlık bir oda); tek yönden sert ışık saçın bir yanını
+  parlak, öbür yanını kara bırakır ve bu dokuya işlenir.
+- Arka plan sade ve saçtan farklı renkte; hareket eden bir şey olmasın.
+
+Bilinen eksikler: tek kişi, tek video. Saç avatarın köşelerine bağlı değil (ifadelerle oynamaz).
+Çekirdeğe ve telefonlara taşınmadı; `hairscan` malzemesi telefonlar için derlenmedi. Kafanın oynadığı
+kareler kendiliğinden bulunmuyor (`--still-after` elle verildi). Uzun saç denenmedi. Dış çizgideki ince
+teller ve tellerin sahneyle değişen parıltısı üçgen ağı ve tek dokuyla verilemiyor; bunları veren bilinen
+yöntem saçı binlerce yarı saydam noktayla (3D Gaussian splatting) tutmak, denenmedi.
+
+```bash
+.venv/bin/python tools/hair_avatar.py <üç fotoğraflı çekim> --out out/hair_video/<ad>/today     # avatar ve bugünkü saç
+.venv/bin/python tools/video_frames.py <video> out/hair_video/<ad>/frames --count 120 --masks person
+swiftc -O tools/object_capture.swift -o out/bin/object_capture
+out/bin/object_capture out/hair_video/<ad>/frames out/hair_video/<ad>/oc --detail full --masks out/hair_video/<ad>/frames/masks
+.venv/bin/python tools/hair_from_capture.py out/hair_video/<ad>/oc --frames out/hair_video/<ad>/frames \
+    --avatar out/hair_video/<ad>/today --texture 4096 --name person --shell --still-after 2.4
+```
+
+### Avatar: tek videodan (Mac denemesi, 10 Aralık 2026)
+
+Kullanıcının önerisi: kişi üç fotoğraf yerine tek bir video versin; karelerinden kişinin 3B modeli çıkarılsın
+ve avatarın kaynağı o olsun (kişinin hemen her açıdan görüntüsü). Mac'te denendi, bir kişide (U1; kişi
+telefonu kendi tutup başının çevresinde gezdirmiş: ön, iki yan, alttan, tepeden; arkadan kare yok;
+1080×1920, 60 kare/sn, 28 sn).
+
+Avatarı yine telefonların ortak kodu yapıyor (oturtma, ten dokusu, gözler); değişen ona verilen şey:
+
+1. `tools/video_frames.py --masks head` ve `tools/object_capture.swift`: 140 kare, **yalnız baş** maskeleri
+   (saç, yüz, boyun), Object Capture modeli (hepsi yerleşti; 70 sn; 21,4 bin köşe, 42,9 bin üçgen, 2048² doku).
+2. `tools/avatar_from_video.py`:
+   - Model, yüz noktalarıyla şablonun kafasına oturtulur (ölçeği ve yönü oradan; 336 noktayla ortanca 2,9 mm).
+   - Önden ve iki yandan (0°, ±35°) **bizim seçtiğimiz bir kamerayla çizilir**: dokusu olduğu gibi bir resim
+     ve aynı kameradan her pikselin uzaklığı. Bunlar telefonun üç fotoğrafının ve derinlik haritalarının
+     yerine geçer. Kamera bizim olduğu için merceği bilinir, resim ile derinlik tam üst üste gelir; ve
+     modeldeki yüz tek bir yüzdür (videonun üç ayrı karesinde kişi her birinde başka bakıyor olabilir).
+   - Resimler, MediaPipe noktaları, maskeler ve derinlikler bir telefonun yazacağı paketle ortak koda verilir
+     (`core/build/capture_cli`; oturtma 0,1 sn).
+   - **Kafanın yüz dışındaki biçimi de modelden alınır.** Ortak kod teni ölçülen derinliğe yalnız yüz
+     noktalarının çevresinde (30 mm, en çok 6 mm) çeker; telefonun derinlik haritası fazlasına yetmez. Model
+     ise bütün kafa: çene altı, çene, yanakların yanı ve boyun da modelin yüzeyine getirilir (köşe kendi
+     normali boyunca modelin tenini arar; kayma bütün köşeler için birlikte ve pürüzsüz çözülür). Modelin
+     saç olduğu yerde kafa tahmin edilen biçimini korur; kulaklar, göz çevresi, ağız çevresi ve burun
+     delikleri yerinde tutulur.
+   - **Ten dokusu yeni biçimin üstünde, modelin altı bakışından yeniden yapılır** (`core/build/avatar_cli`):
+     ön, ±35°, ±70° (yanaklar kulağa kadar) ve alttan (çene altı; önden hiçbir resim orayı görmez). Model
+     bitmiş kafanın üstüne oturtulduğu için her resmin kamerası tam bilinir. Alttan bakış olduğundan
+     telefonların "çene çizgisinin 5 mm altından aşağısı alınmaz" kuralı 30 mm'ye çıkarıldı: sakal çenenin
+     altında sürüyor. Üçten çok resim olduğu için ortak kodun iki bantlı harmanı açık
+     (`texture_detail_sigma` 8). `avatar_cli`'ye çekim paketindeki doku ayarlarını okuması eklendi.
+3. `tools/hair_from_capture.py`: saç aynı modelden (yukarıdaki bölüm).
+
+**Maskeye kimin girdiği sonucu belirledi.** İlk denemede maskede bütün kişi vardı. Object Capture maskenin
+gösterdiğini tek bir katı cisim sayıyor; kişi başını geriye atıp çevirdiğinde baş gövdeye göre oynuyor ve
+modelde gerçek çenenin altında öne taşan ikinci bir çene (sakallı bir raf) oluştu. Avatar hem biçimini hem
+dokusunu oradan aldı: çene altında gri bir bant, soluk bir yama ve sarkan bir kütle (kullanıcı "çene maskı hiç
+olmamış" dedi). Yalnız baş maskesiyle modellenen şey baştır; çene, çene altındaki sakal ve boyun doğru
+çıktı. (Saç denemesindeki K3 videosunda baş maskesi 47 kareyi yerleştirememişti; orada kamera uzaktaydı ve
+baş karenin küçük bir kısmıydı. Bu videoda 140 karenin hepsi yerleşti.)
+
+**Yan ve alt bakışlarda doku önce kaymış göründü** (çift dudak, kulağın önünde çizgili leke). Kameralar
+doğruydu; neden göz kapağı noktalarıydı. Ortak kod her resimde göz açıklığını, gözün 16 kapak noktasının
+çevrelediği alanın içinde boyuyor. MediaPipe'ın bakmadığı resimlerde noktaları kafanın kendi noktalarından
+izdüşürüyoruz ve bu 16 noktanın yalnız 6–8'inin kafada yeri var (`binding.valid`); ötekiler rastgele yere
+düşüp alanı resmin yarısına yayıyordu. Yeri olmayan noktalar kendi gözünün sağlam noktalarının ortasına
+alınınca düzeldi.
+
+**Saç ile kafanın birleşmesi** (kullanıcı: "saç tam kafaya oturmuyor, kafa ile saç ayrı duruyor"). İki neden
+vardı, ikisi de yanları kısa kesilmiş saçta belirgin (`out/hair_video/U1/avatar_head/temple_compare.jpg`,
+üstte önce, altta sonra):
+
+- *Tıraşlı bölge opak bir yamaydı.* Bölütleyici oraya saç diyor, ama doku orada çoğunlukla ten; saçın malzemesi
+  dokuyu ışıklandırmadan gösterdiği için fotoğraftaki açık ten, avatarın kendi teninin üstünde ayrı bir parça
+  gibi duruyordu, kenarında koyu bir çizgiyle. Artık kenardan 30 mm içeriye kadar kararı renk veriyor (önce
+  12 mm'ydi) ve saçın içinde iki renk arasındaki doku pikseli "altından ten görünen kısa saç" sayılıyor: tenin
+  renginden saçın rengine giden yolun neresindeyse o kadar saç. O kadar saydam ve saçın kendi rengiyle
+  çizilince avatarın teninin üstünde fotoğraftaki gölge olarak duruyor; kısa kesilmiş yanlar kişideki gibi
+  silinerek bitiyor. "Yol"un nasıl ölçüldüğü üç denemede oturdu (kullanıcı ikincisinde "seyrek yerleri
+  tamamen silmişsin" dedi; `sides_after.jpg` videonun kareleriyle yan yana):
+  1. Yalnız açıklıkla, yüzün ortasının tenine göre: şakağın gölgedeki çıplak teni de saç sayıldı, bölütleyicinin
+     kenarıyla biten gri bir film oldu.
+  2. Buna karşı yolun ilk üçte biri atılınca kısa saçın kendisi gitti.
+  3. Şimdiki: açıklık ve iki renk kanalı birlikte, **hemen yanındaki çıplak tenin rengine göre** (en yakın altı
+     çıplak ten köşesinin ortanca rengi). Soluk kafa derisinin üstündeki kısa saç yanağa göre pek koyu değil ama
+     daha gri; gölge ise teni koyultur, grileştirmez. Saçın kenarından içeri ilk 12 mm'de kademeli devreye giriyor.
+- *Kafa saçın altında tahmindi.* Biçim adımı yalnız çıplak tene bakıyordu. Artık saçın altında da modele uyuyor:
+  saçın seyrek olduğu yerde (rengiyle anlaşılıyor; modelin 8.933 saç köşesinin 1.163'ü) yüzey kafanın
+  kendisidir ve kafa oraya gider; gür olduğu yerde kafa saç yüzeyinin en az 2 mm altında tutulur. Ölçülen saç,
+  tahmin edilen kafatasına göre değil, kafatası ölçülen saça göre yer değiştiriyor.
+
+**Gözler** (kullanıcı: "hâlâ doğal değil"; `out/hair_video/U1/avatar_head/eyes_compare.jpg`: videonun
+kareleri, önce, sonra). Avatarın gözleri şablonunki kadar açıktı: iris bütünüyle görünüyor, altında ak kalıyor,
+bakış şaşkın duruyordu. Neden: ifade şekilleri şablonun, her kişide aynı; oturtma yalnız kimliği çözüyor ve
+kapağın dinlenme yüksekliği kimlik tabanında yok. Kişinin kapak açıklığı (iki kapağın arası / gözün eni,
+MediaPipe noktalarıyla) videonun yüze karşıdan bakan karelerinde ölçülür (daha açık olan dörtte biri: bazı
+karelerde kişi aşağı bakıyor ya da kırpıyor); avatar artan göz kırpma dozlarıyla çizilip aynı yolla ölçülür
+ve ikisini eşitleyen doz bulunur. U1'de kişi 0,242, avatar 0,305; doz 0,36. Doz avatarın satırlarına `rest
+eyeBlinkLeft 0.365` diye yazılır; çizici gelen ağırlığı `doz + (1 − doz) × ağırlık` olarak uygular, yani göz
+kırpma 1'de göz yine tam kapanır (ortak çizicide yeni bir satır; verilmezse hiçbir şey değişmez). Üst kapak
+artık irisin üstünü örtüyor, gözdeki iri pencere yansımaları da kapağın altında kaldı.
+
+**Yüz ve saç dışında kalan ten** (kullanıcı: "kalan yerleri cilt tonuyla renklendiriyoruz, gerçekçi olmuyor").
+Ortak kod boynu ve başın arkasını (`M_BackHead` parçası, kendi dokusu yok) tek düz tonla, kulakları da
+resimlerin erişemediği yerde yine o tonla bırakıyor. Bir deneme yazıldı (`--skin-beyond`): avatarın her doku
+pikseli, modelin yüzeyinde kendisine en yakın yerin rengini alır (6 mm içindeyse, aynı yöne bakıyorsa ve
+bölütleyiciye göre tense). Sonuç yetmedi ve **varsayılan olarak kapalı**: boynun ve başın arkasının yalnız
+%6'sı renklendi (avatarın boynu şablonun ince boynu, modelin boynuna oturmuyor; baş maskeli model de boynun
+ancak üstünü içeriyor) ve renklenen yerler boyunda turuncu ve soluk yamalar olarak çıktı. Kulaklar hiç
+alınmadı: avatarın kulakları şablonun, kişinin değil; modelden renklendirilince yama yama oldular. Bunun
+gerçekçi olması için önce boynun ve kulakların biçimi modele oturtulmalı, video da boynu ve kulakların
+arkasını göstermeli; yapılmadı.
+
+**Kulak ve çevresi** (kullanıcı, kulağın yakın görüntüsüyle: "bu kısım kafaya doğru oturmamış";
+`out/hair_video/U1/avatar_head/ear_compare.jpg`, üstte önce, altta sonra; modelin kulağı `ear_model.jpg`).
+İki şey var: avatarın kulağı şablonun kulağı (yeri, boyu, kıvrımları kişinin değil), ve kulakla boyun yanağın
+yanında başka bir kafanın parçası gibi duruyor.
+
+- *Ton artık yerel* (`tone_by_place`, her zaman açık). Ortak kod resimlerin erişmediği teni yüzün ortanca rengiyle
+  dolduruyor. Bu videoda yüzün bir yanı sıcak lambada, öbür yanı pencere ışığında; iki yanak ayrı renkte, ortanca
+  renk de soluk yanağın yanında turuncu kalıyor. Artık kafanın her köşesinin bir tonu var: resimlerin eriştiği
+  düz tenin (sakal, kaş, gölge hariç) rengi, oradan ağ üzerinde eşit yayılıyor ve birkaç santimetre sonra tek tona
+  dönüyor (14.062 köşenin 4.427'si böyle tenin üstünde; ötekilerde ton tek tondan ortanca 14, en çok 63 / 255
+  ayrılıyor). Ortak kodun resimleri tona kattığı kuşakta tonun payı da aynı şekilde değişiyor; düz tonla çizilen
+  `M_BackHead` parçası bunun için kendi resmini alıyor. İlk hali (her doku pikseli için en yakın ten örneklerinin
+  ortalaması) köşeli lekeler verdi; ağ üzerinde yayma bunu giderdi.
+- *Kulağın biçimi artık kişinin* (`fit_ears`, her zaman açık; `--template-ears` şablonun kulağını bırakır;
+  `ear_compare.jpg`: üstte model, ortada önce, altta sonra). İki adım: kulak önce tek parça olarak (dönme, boy,
+  kayma) modelin kulağına taşınır; sonra köşe köşe modelin yüzeyine bırakılır, komşu köşelerin kaymaları birbirine
+  benzer tutularak (önce sıkı, sonra gevşeyerek). Kaymalar kulakla birlikte çevresindeki üç halka ten için
+  birlikte çözülür ve en dış halkada sıfırdır; kulak kafaya basamaksız bağlanır. U1'de iki kulak: modele
+  uzaklık 2,7 / 2,3 mm → tek parça 1,3 mm (boy × 0,70 ve 0,73: şablonun kulağı kişininkinden çok büyük) →
+  bırakılınca 0,8 / 0,7 mm (ortanca); en çok kayan köşe 8 mm.
+  İlk deneme (yalnız tek parça taşıma, kafaya bağlandığı yerde bir santimetrede harmanlanarak) kulağı
+  bağlantıda buruşturmuştu.
+- *Kulağın rengi doğrudan modelden* (`ear_colour`). Resimlerden yansıtınca (doku erişimi kulaklara uzatılıp iki
+  bakış eklenince) kulak lekeli çıktı: kulak baştan sona kıvrım ve kenar, birkaç yandan resim üstünde anlaşamıyor.
+  Kulak modelin üstüne bir milimetrenin altında oturduğu için her doku pikseli modelin en yakın ten noktasının
+  rengini alıyor (4 mm içinde), modelin ortanca ten rengiyle avatarın tonuna getirilerek; çevredeki üç halkada
+  dokunun kendi rengine geçiyor.
+- *Bir hata bulundu ve düzeltildi:* bu araçtaki üç renklendirme adımı (`tone_by_place`, `ear_colour`,
+  `--skin-beyond`) avatarın doku haritasını dikey ters okuyordu (avatarın doku koordinatları resmi yukarıdan
+  aşağı sayıyor, buradaki uv çizimi aşağıdan yukarı). Kulağın rengi boyna yazılınca ortaya çıktı. Yerel tonun
+  önceki halindeki kenar çizgileri de bundandı; `--skin-beyond` denemesinin boyundaki yamaları da büyük olasılıkla
+  (düzeltmeden sonra yeniden denenmedi).
+
+Ardından (kullanıcı: "saçın arkası haricinde kalanları da yap"):
+
+- *Kulağın çevresindeki saç.* Avatarda saç kulağın 2 cm kadar üstünde bitiyordu; son kısım (kulağın üstündeki açık
+  tıraş, favori) "yolun" ancak küçük bir kısmı kadar koyu ve o payla çizilince avatarın teninde görünmüyordu.
+  Seyrek ucun payı biraz yükseltildi (pay = (yol / 0,9)^0,7) ve saçın kenarından 8 mm'de devreye giriyor (12 idi).
+  Saç artık kulağa kadar açılarak iniyor; videonun saçıyla örtüşme 0,71'den 0,76'ya çıktı.
+- *Kulağın üst kökündeki iz.* Kulağın rengi çevresindeki üç halkaya da taşınıyordu; kulağın üstünde model saç
+  olduğu için tene iz bırakıyordu. Artık yalnız bir halka, yarı payla.
+- *Göz kapakları mor çıktı, düzeltildi.* Doku haritası doğru okununca yerel ton göz ve burun deliği açıklıklarına
+  da uygulandı (ortak kod oraları da tonla boyuyor); göz çevresinin gölge rengini alan kapaklar morardı. Yerel
+  ton artık yalnız yüzün çevresindeki dolguya uygulanıyor (dokunun kenarına değen dolgu).
+- *Boyun dokusu (`--skin-beyond`) düzeltmeden sonra yeniden denendi:* yine köşeli yamalar; kapalı kaldı. Avatarın
+  boynu modelin boynuna oturmadan olmuyor.
+
+- *Çene altında çift sakal şeridi* (kullanıcı, videodan bir kareyle: "bu aralık normal mi"). Alttan bakış
+  eklenince çene altından doku alma sınırı 5 mm'den 30 mm'ye çıkarılmıştı. Avatarın boynu modelin boynuna
+  oturmadığı için çene altındaki sakal boynun üstüne ikinci bir şerit olarak düştü, üstünde çıplak bir boşlukla.
+  Telefonların 5 mm kuralına dönüldü; sakal çene çizgisinde bitiyor. Yukarıdaki "30 mm" anlatımı artık geçerli
+  değil.
+
+Kalan: saçın arkası boş (videoda arkadan kare yok). Favori ile sakal arasında kulağın önünde hâlâ ince bir
+boşluk var. Boyun ve omuzlar düz tonda; çene altında sakal yok. Ağız açılınca dişler grimsi yeşil ve tek blok
+gibi görünüyor (bakılmadı).
+
+**Saç ile kafanın ayrılmaması** (kullanıcı: "en önemli işlerden biri saçın kafaya tam oturması ve asla birbirinden
+ayrılmamaları"). Ayrılma üç yerden geliyordu: saç ile kafa iki ayrı yüzey; saç kafayla birlikte hareket etmiyor
+(saç dosyasındaki bağ alanı boştu); kısa saç ayrı ağda yarı saydam çizildiği için altından düz ten rengi kafa
+derisi görünüyordu. Üçü de `tools/hair_from_capture.py`'de, varsayılan olarak açık (`--no-scalp` eskisini verir):
+
+1. *Kısa saç kafa derisine işleniyor* (`paint_scalp`). Kafa derisinin her doku pikseli (`M_Face`, `M_BackHead`),
+   kendi normali boyunca 3 cm içinde hemen üstündeki saç yüzeyinin rengini ve "ne kadar saç" değerini alır; bu
+   değerle derinin renginin üstüne serilir. Gür saçın altında deri saç rengindedir; kısa saçı deri taşır, tıraşlı
+   bir kafadaki gibi. Resimler derinin kendi resimlerinin yanına yazılır (`<parça>_scalp.rgba`), avatarın satırları
+   onlara çevrilir; derinin kendi resimleri değişmez. Parçaların kenarlarının ötesi en yakın iç pikselin rengiyle
+   doldurulur (yoksa yüz parçası ile başın arkası parçasının birleştiği yerde açık bir çizgi çıkıyordu). U1'de
+   448 bin doku pikseli saç oldu.
+2. *Saç ağı yalnız hacimli yerde.* Saç yüzeyinin kafadan yüksekliği 1,5 mm'nin altındaysa saçı deri taşır, 4 mm'nin
+   üstündeyse ağ, arada biri ötekine geçer. Ağ saçının %92'sini tutuyor.
+3. *Saç kafaya bağlı.* Her saç noktası en yakın deri noktasına bağlanır; çizici onu o noktanın bütün blendshape
+   hareketleriyle oynatır (kaş, alın).
+4. *Ölçülüyor* (`check_hold`, sonuç `lay.json`'da `hold`). Deriye 5 mm'den yakın saç noktaları (kenar ve kısa saç,
+   U1'de 2.935 nokta; durgunken deriden ortanca 2,3 mm) için, 55 blendshape'in her biri tam ağırlıkta: deri
+   çizicinin oynattığı gibi, saç bağıyla; saçın deriden uzaklığının değişimi. U1'de en çok 0,81 mm (mouthSmileLeft);
+   bağsız olsaydı 1,6 mm (browInnerUp).
+
+Sonuç (`sides_after.jpg`, `ear_after.jpg`): kulağın üstünde ve önünde saç ile kulak arasında çıplak ten kalmadı;
+yanlardaki kısa kesim videonun karelerindeki gibi tene karışarak bitiyor. "Videonun saçıyla örtüşme" sayısı
+0,76'dan 0,61'e düştü, ama o sayı yalnız saç ağının piksellerini sayıyor; deriye işlenen saç ona girmiyor, bu
+yüzden artık bu yöntemle karşılaştırılamaz.
+
+Ardından (kullanıcı, kulağın arkasından bir kareyle: "hâlâ buradaki sorun çözülmemiş"): kulağın hemen üstü ve
+arkası şablonun düz ten renginde kalıyordu. Üç neden ve düzeltmesi (`paint_scalp`, `ear_colour`):
+
+- Kulağın üstündeki saç o kadar kısa ki bölütleyici saç demiyor; yalnız "saç" denen yer boyandığı için orası
+  boyanmıyordu. Artık yüzün resimlerinin yapmadığı her deri pikseli (`M_Face_reached.u8`, `tools/avatar_from_video.py`
+  yazar) model 3 mm içindeyse (6 mm'de sönerek) saç olsun olmasın modelin kendi rengini alıyor. Renk modelin
+  ham dokusundan (saç dokusunda saçın yanındaki ten pikselleri saç rengine çevrilmiş), resimlerin de modelin de
+  gösterdiği tene göre kanal başına bir kazançla (U1'de 1,00 / 1,01 / 1,06).
+- Başın arkasında modelin üçgenleri büyük; nokta bulutunun arasına düşen doku pikselleri "orada bir şey yok"
+  sayılıp benek benek kalıyordu. Yandaki aralık artık üçgenin boyuna göre.
+- Kulağın kafaya bakan arka yüzü (başın arka parçasında) ve kulak kökünün arkası videoda hiç görünmüyor. Kulağın
+  arka yüzü artık kulağın önünün en yakın yerinin rengini alıyor; boyanın ulaşmadığı öteki aralıklar en yakın
+  boyalı yerin rengini (uzayda, iki parça arasında; 15 mm'den 30 mm'ye sönerek). Saç kulağın kökü dahil kulağa kadar
+  boyanabiliyor; yalnız kulağın kendisi saçsız.
+
+Sonuç: `frame_ears.jpg` (videodan iki kulak), `behind_ear.jpg`. Kalan: kulağın arkasında, başın kenarında saç
+ağının arka kenarı ince koyu bir şerit gibi görünüyor (modelin bittiği yer).
+
+Kalan: saç ağının bittiği yerde ağ (ışıklandırılmadan, fotoğraftaki gibi çiziliyor) ile deriye işlenen saç
+(sahnenin ışığıyla aydınlatılıyor) arasında hafif bir parlaklık farkı var. Kulağın arkasında, ensede modelin
+verisi olmadığı için deriye kırmızımsı bir şerit işlendi. Saçın arkası boş.
+
+**İkinci video (U2, aynı kişi, 11 Aralık 2026).** 78 sn, kamera çoğunlukla sabit, kişi başını kendi çeviriyor;
+oda daha karanlık (kareler U1'in yarısı kadar net). Aynı komutlar, hiçbir ayar değişmeden: 146 kare, hepsi
+yerleşti (58 sn); model başın arkasının iki yanını da görüyor, ensenin tam ortasında dikey bir şerit eksik.
+Oturtulan yüz modelden ortanca 0,5 mm; kulaklar 3,3 / 2,0 mm'den 0,7 mm'ye; saç kenarı ifadelerde en çok 0,54 mm.
+İlk çıktıdaki iki kusur düzeltildi (`paint_scalp`):
+- *Boynun önünde gri V lekesi:* modelin ten rengi boyuna da işleniyordu (yaka gölgesindeki boyun). Artık yalnız
+  kulak memelerinin en alt noktasının 5 mm üstünden yukarısına, 10 mm altında sönerek.
+- *Saçın arka-yanında kırmızımsı kahve lekeler:* kafaya yakın duran gür saç deriye işleniyordu; deri malzemesi
+  boyananı ten gibi aydınlatıyor (alt yüzey saçılması, kırmızılaşma). Gür saç (alfa 0,75'ten büyük) artık her
+  durumda saç ağında; deri yalnız seyrek saçı taşıyor. Kafadan 6 mm'den uzak duran saçın arası da derinin dolgusuyla
+  değil saçla dolduruluyor.
+
+**Saçın ışığı** (kullanıcı: "saçta ışıktan kaynaklı turunculuklar"). Videonun karelerinden biriyle aynı açıdan,
+CIELAB (OpenCV ölçeği: a, b 128 çevresinde) ile ölçülerek (`sides_light.jpg`, `light_compare.jpg`: üç sahnede öncesi
+ve sonrası alt alta):
+
+| | Video | Önce | Sonra |
+|---|---|---|---|
+| Saç kütlesi L / b | 53 / 129 | 65 / 134 (açık, mavimsi gri) | 59 / 134 |
+| Şakaktaki geçiş L / b | 83 / 136 | 59 / 153 (koyu, turuncu) | 59 / 151 |
+| Yanak L / b (karşılaştırma) | 155 / 145 | 129 / 152 | 129 / 152 |
+
+Turunculuğun dört kaynağı bulundu ve düzeltildi:
+- *Saç ağı ışıklandırılmıyordu* (çekildiği gibi gösteriliyordu); sahnenin ışığına tepki vermediği için yüzün
+  üstünde ayrı duruyor, odanın ışığını taşıyordu. `hairscan.mat` artık sahneyle aydınlatılıyor (mat: pürüzlülük
+  0,7, yansıma 0,2; parlak yüzey odanın ışığını saçın üstüne gri bir parlama olarak koyuyordu) ve rengin %60'ı
+  çekildiği gibi ekleniyor (`ownLight`, çizicide `own`).
+- *Deriye işlenen saç ten gibi aydınlatılıyordu:* deri malzemesi altına kırmızı saçılma ekliyor. Deri dokusunun
+  alfası artık "ne kadar deri" (yüzden yapılan avatarlarda her yerde 255, değişiklik yok); saç olan yerde saçılma
+  yok, daha mat, aynı %60 çekildiği gibi (`skin.mat`, `HAIR_OWN_LIGHT`). Saçın çevresindeki kafa derisi de
+  (15 mm içinde ya da bölütleyicinin biraz da olsa saç dediği yerde) böyle sayılıyor.
+- *Kulak kökünün çevresi kulak rengindeydi:* kulağın iki halkası "kulak" sayılıp başın arka parçasında kulağın
+  pembe-turuncu rengiyle dolduruluyordu; saç geçişinin olması gereken bant tam o. Artık yalnız kulağın kendisi.
+- *Modelin dokusu yere göre farklı ışıkta:* Object Capture dokuyu farklı ışıkta çekilmiş karelerden harmanlıyor
+  (bu videoda bir yan sıcak lambaya dönük; bir şakak b 155, öteki 145). Modelin renkleri artık yüz dokusuyla
+  örtüştüğü yerlerdeki orana göre yer yer düzeltiliyor (2 cm'lik ağırlıkla; yakında örtüşme yoksa tek kazanç),
+  saç ağının dokusu dahil.
+
+Kalan: şakaktaki geçiş videodakinden hâlâ koyu ve sıcak (yanak da öyle: sahnelerin ışığı genel olarak videodaki
+ofisten sıcak). Bu değişiklikler yalnız Mac'te; `skin.mat` ve `hairscan.mat` telefonlar için derlenmedi.
+
+**Saç ayrı bir 3B dosya olarak** (`tools/export_hair.py <avatar klasörünün üstü> <Object Capture klasörü>`):
+`hair.usdz` (Mac'te ve iPhone'da Quick Look ile açılır, döndürülür) ve `hair.glb` (Blender, tarayıcı görüntüleyiciler).
+Metre, Y yukarı, yüz +Z'ye bakıyor. İki parça, avatarda çizildiği gibi: saç ağı (dokusu ve kesiği alfada) ve
+deriye işlenen kısa saç (derinin saç altındaki üçgenleri, işlenmiş resim ve alfa olarak "ne kadar saç",
+`<parça>_scalp_hair.u8`; deri gelmesin diye). Doku çekildiği ışığı taşıdığı için glTF'te ışıksız
+(`KHR_materials_unlit`), USDZ'de mat ve kendi ışığıyla. U2'de saç ağı 11.712 köşe, 20.874 üçgen; kısa saç
+2.613 üçgen; dosyalar 6 MB. Dosya geri okunup çizilerek denetlendi (`hair_export_views.jpg`); Quick Look ile
+açılması bu Mac'te otomatik denenemedi (önizleme aracı takıldı).
+`out/hair_video/U2/avatar_head/` (`sides_after.jpg`, `check.jpg`, `avatar_talk.mp4`, `hair.usdz`, `hair.glb`).
+
+**Video** (kullanıcının isteği: her geliştirmenin sonunda avatarın mimikli bir konuşmayla oynadığı, kameranın
+sağa sola döndüğü bir video). `tools/avatar_video.py`: yüzü yalnız uygulamanın kendi ses → blendshape yolu
+oynatır. Her WAV için `core/build/speech_cli` ortak konuşma kodunu (ağ ve ardından denetleyici) çalıştırır;
+ağırlıklar avatarın kendi şekil sırasıyla gelir (`assets/core/render_ict/blendshapes.txt`): ağız, ve
+denetleyicinin eklediği göz kırpma, kaş, gülümseme ve bakışlar. WAV verilmezse uygulamanın on örnek klibinden
+yüzün en çok oynadığı üçü kullanılır. Kamera başın çevresinde 9 saniyede bir ±55° döner ve başın tamamı,
+saçıyla ve boynun bir kısmıyla, her açıda kadrajda kalacak kadar geride durur (U1'de 1,35 m; sahnelerin kendi
+kamerası telefonun yakın yüz görünümü, 1,05 m, saçın üstünü kesiyordu; `--distance` ile elle verilir). Telefonların
+çizicisiyle kare kare çizilir, ffmpeg ile sesle birleştirilir (720×720, 30 kare/sn, 25 sn; M5 Pro'da yaklaşık
+2 dakika). `out/hair_video/U1/avatar_head/avatar_talk.mp4`.
+
+İlk sürümü yanlıştı (kullanıcı: "blendshape hiç olmamış, bizim modeli kullanmıyor musun?"). Hazır ağırlık
+paketlerinin 55 sütunu testlerin 18 isimlik listesiyle eşlenmişti: yalnız ilk 18 sütun, yanlış isimlerle
+kullanılıyordu; `jawOpen` ve öteki ağız şekilleri hiç gelmiyordu ve yüzü neredeyse tamamen araca elle yazılmış
+bir mimik dizisi oynatıyordu. Şimdi sütunlar avatarın sırasıyla okunuyor, paket her seferinde `speech_cli` ile
+yeniden üretiliyor ve sütun sayısı tutmazsa araç duruyor. Elle yazılmış mimikler yalnız `--more-expressions`
+ile eklenir (modelin kullanmadığı şekilleri de oynarken görmek için); varsayılan olarak kapalı.
+
+Sonuç (sayfa `out/hair_video/U1/avatar_head/hair_scan.jpg`: videonun kareleri; avatar, ortak kodun
+resimlerden yaptığı saçla; avatar, modelin saçıyla. Çene yakından: `out/hair_video/U1/avatar_head/neck.jpg`.
+Aynı videonun üç karesiyle bugünkü yöntem: `out/hair_video/U1/avatar_frames/hair_scan.jpg`. Kişi maskeli ilk
+deneme: `out/hair_video/U1/avatar_video/`):
+
+| | Aynı videonun üç karesi (bugünkü yöntem, derinliksiz) | Videonun modeli |
+|---|---|---|
+| Oturtulan yüz, modelin yüzeyinden (ortanca / %90) | 1,5 mm / 3,9 mm | 0,5 mm / 4,0 mm |
+
+- Biçim adımında 2.487 köşe 1 mm'den, 547 köşe 5 mm'den fazla kaydı (en çok 13,7 mm). Gözle (değerlendirme
+  Claude'un): üç kareli avatar aynı kişinin daha zayıf, genel bir hali; modelden gelen belirgin biçimde
+  daha çok o kişi (kaş çıkıntısı, burun, dudaklar, sakalın biçimi, çene).
+- Biçim adımının ilk halinde burun kanadında yırtık çıktı (burun deliklerinin içi de modele çekiliyordu);
+  burun delikleri yerinde tutulunca düzeldi.
+- Saç önden, yandan ve tepeden modelin saçı (19,4 bin üçgen). **Arkası delik**: kişi videoyu kendisi
+  çektiği için başının arkası hiçbir karede yok.
+
+Bilinen eksikler: tek kişi, tek video. Avatar videodaki kişiden hâlâ daha ince duruyor: çene hizasında yarı
+genişlik modelde 41 mm, avatarda 30–36 mm (biçim adımı çenenin en altına tam ulaşmıyor), boyun da ince. Ten
+rengi karelerdekinden açık. Kapak açıklığı tek bir sayıyla ve iki göze birden uygulanıyor; kapağın biçimi
+(kıvrımı, iki göz arasındaki fark) hâlâ şablonun. Videoda kişi çoğu karede aşağı baktığı için ölçülen açıklık
+karşıya bakarkenkinden biraz düşük olabilir. Alındaki saç çizgisi yer yer düz kesik. Boyunda sakalın bittiği yerde doku birkaç milimetrelik
+soluk bir kenarla düz tene geçiyor. Kafatasının saçın altındaki biçimi hâlâ tahmin. Baş kıpırdamadan,
+başkasının çektiği ve arkayı da gören bir videoyla ("En iyi çekim") denenmedi. Yalnız Mac'te; Object
+Capture'ın telefon kısıtları yukarıdaki gibi.
+
+Çizicide: çenenin boyuna düşen gölgesinin kenarı basamaklı (gölge haritası kameradan 5 m'ye kadar olan
+derinliğe yayılıyor). Avatarın satırlarına isteğe bağlı `shadowfar <metre>` eklendi (verilmezse 5, eskisi
+gibi); 1,6–1,8 ile basamaklar yaklaşık üçte birine iniyor ama kenar yine sert. Sahnelere yazılmadı.
+
+```bash
+.venv/bin/python tools/video_frames.py <video> out/hair_video/<ad>/frames --count 150 --masks head
+out/bin/object_capture out/hair_video/<ad>/frames out/hair_video/<ad>/oc --detail full --masks out/hair_video/<ad>/frames/masks
+.venv/bin/python tools/avatar_from_video.py out/hair_video/<ad>/oc --frames out/hair_video/<ad>/frames --out out/hair_video/<ad>/avatar
+.venv/bin/python tools/hair_from_capture.py out/hair_video/<ad>/oc --frames out/hair_video/<ad>/frames \
+    --avatar out/hair_video/<ad>/avatar --texture 2048 --name scan
+.venv/bin/python tools/avatar_video.py out/hair_video/<ad>/avatar out/hair_video/<ad>/avatar/avatar_talk.mp4 \
+    --scan out/hair_video/<ad>/oc --scene ofis
+```
+
+## Mac uygulaması (Avatar Stüdyo, `mac-app/`)
+
+Mac, iPhone ve Android aynı C++ çekirdeği ve aynı Filament çizicisiyle çalışıyor; Mac uygulaması, bir
+değişikliğin ilk sonucunu telefonlara taşımadan görmek için. Telefonların ortak dosyaları olduğu gibi
+kullanılıyor: `core/src` (oturtma, doku, konuşma, yüz denetleyicisi), `filament_renderer/avatar_renderer.cpp`,
+iPhone uygulamasının `FilamentBridge.mm`, `FaceController.swift`, `SpeechDriver.swift` ve `Audio/` (Core ML
+yolunun mel kodu). Mac'e özel olan: ekranlar, Metal görünümü (`NSView` + `CAMetalLayer`, ekran yenilemesine
+bağlı), kamera ve iki Python aracı.
+
+Üç iş:
+- **Videodan avatar.** Video seçilir ya da pencereye bırakılır; uygulama `tools/mac_make_avatar.py make`'i
+  çalıştırır ve adımlarını gösterir: kareler (`video_frames.py --masks head`), Object Capture
+  (`out/bin/object_capture`, yoksa derlenir), yüz ve kafa (`avatar_from_video.py`), saç
+  (`hair_from_capture.py --no-sheet`), son dokunuşlar (avatarın işi modelin saçını çizer, kitaplık için küçük
+  resim, saç ayrıca `hair.usdz` / `hair.glb`). Kitaplık `out/mac_app/avatars/<klasör>/`'de (kişi resimleri
+  depoya girmez; yol boşluksuz olmalı, çizicinin iş dosyası yolları sözcük sözcük okuyor). Var olan bir avatar
+  `mac_make_avatar.py adopt <avatar_from_video çıktısı> <Object Capture klasörü> <kitaplık klasörü>` ile eklenir.
+- **Örnek seslerle konuşma.** Uygulamanın on örnek sesi (ve istenen bir WAV) `mel2blendshape.mlpackage` ile
+  (Core ML; uygulama paketine derlenir) ya da ortak C++ yolu (`core/src/speech.cpp`, telefonların bugün
+  kullandığı) ile blendshape'e çevrilir ve sesle birlikte oynatılır (`SpeechPlayback`, sesin saati).
+- **Mac kamerasıyla canlı.** Mac'te ARKit yüz takibi yok; Android'deki gibi MediaPipe yüz modeli
+  (`ios-capture/Resources/face_landmarker.task`) ve 52 blendshape değeri, `tools/live_face_helper.py` ile:
+  uygulama kameranın resmini (640×360, aynalanmış) yardımcıya verir, yardımcı değerleri ve baş dönüşünü
+  (Android'deki gibi göz köşelerinden) döndürür; bir resim yoldayken kameranın ötekileri atlanır. Değerler
+  ortak denetleyiciye aynalamadan gider (resim zaten aynalanmış), kaş kazançları ve dudak kapatma Android'le
+  aynı; ilk bir buçuk saniye (ve "Dinlenme yüzü" düğmesi) dinlenme yüzü sayılır.
+
+Ekranda ayrıca: sahne (ofis, ev, dış), uzaklık, elle döndürme, salınım, baş ve boyun (aşağıda); o an çizilen en güçlü blendshape'ler;
+dışa aktarma (saçı Quick Look'ta açma, `tools/avatar_video.py` ile konuşma videosu).
+
+```bash
+cd mac-app && xcodegen generate
+xcodebuild -project AvatarStudio.xcodeproj -scheme AvatarStudio -configuration Debug -derivedDataPath build build
+open build/Build/Products/Debug/AvatarStudio.app
+```
+
+Denenenler (11 Aralık 2026): uygulama derleniyor ve açılıyor; U2 avatarı ortak çiziciyle canlı çiziliyor;
+Core ML ile örnek ses (242 kare, mel 97 ms, model 609 ms) sesle birlikte oynuyor, blendshape paneli canlı;
+canlı yardımcı videodan bir kareyle 52 değer döndürüyor (gidiş-dönüş 4,6 ms). Kamerayla canlı kip bu
+oturumda açılmadı (kullanıcı deneyecek). Uygulama projeye bağlı: Python ortamı (`.venv`) ve araçlar
+`Info.plist`'teki proje yolundan çalıştırılıyor (`AVATAR_PROTOTYPE_ROOT` ile değiştirilebilir); yalnız Apple
+Silicon (Filament'in Mac kitaplıkları arm64). `ios-capture/Sources/SpeechDriver.swift`'te yalnız iOS'a ait ses
+oturumu satırları `#if os(iOS)` içine alındı (iPhone'da değişiklik yok).
+
+### Baş ve boyun: başı boyun üstünde çevirmek (11 Aralık 2026)
+
+Önceden avatarın boynu hiç oynamıyordu: telefonlarda ve Mac'te "baş dönüşü" kameranın başın etrafında
+dönmesiydi (`setYaw`), baş, boyun ve omuzlar birlikte. Şimdi ortak çizicide `setHeadPose(yaw, pitch, roll)`
+var (`filament_renderer/avatar_renderer.h`); omuzlar yerinde kalır, baş boynun üstünde döner:
+- **İki eklem.** Baş omurganın tepesinde (kulak memeleri hizasında, kafanın yarısı geride) ve boyun
+  omuzların üstünde (boynun dibinde). Dönüş ikisine paylaşılır: sağa-sola dönüşün %55'i, başı öne-arkaya
+  eğmenin %40'ı ve yana yatırmanın %35'i baş ekleminde, kalanı boyunda. Böylece boyun tek bir yerden
+  kırılmaz, boyunca bükülür ve burulur.
+- **Her noktanın payı.** Başın payı, ensedeki kafatası tabanından çene altına inen bir çizginin üstünde 1,
+  çizginin 1,5 cm çevresinde 1'den 0'a iner. Boynun payı da o çizgiden omuzların üstüne doğru 1'den 0'a
+  iner, boynun yanlarında (omuzlarda) sıfırdır. Bir nokta önce kendi payı kadar baş ekleminde, sonra kendi
+  payı kadar boyun ekleminde döner. Baş eklemi boyunla birlikte gider, omurgada olduğu gibi.
+- **Neler başla gider.** Gözler, dişler, kirpikler ve saç da aynı paylarla döner; yüzeyin yönleri de
+  döner, böylece ışık ve gölge doğru düşer. İşlem işlemcide, blendshape'lerin hemen ardından yapılır.
+  Paylar 64 basamaktır, eklemlerin dönüşleri poz başına bir kez hesaplanır.
+- **Yerler gözlerden ölçülür.** Gözlerin ortası esas alınır ve göz arası uzaklığa göre ölçeklenir (şablonda
+  6,2 cm). Ortak topolojideki her avatarda çalışır; avatar dosyalarında değişiklik gerekmez.
+
+**Kullanım:**
+- **İş dosyası.** `turn <yaw> <pitch> <roll>` satırı, ardından gelen `frame` satırlarının duruşunu verir.
+  `tools/render_device_avatar.py` buna göre kareyi `(kamera açısı, ağırlıklar, (yaw, pitch, roll))` olarak
+  alır.
+- **Video.** `tools/avatar_video.py --head`, konuşurken başı yavaş ve düzensiz dalgalarla oynatır: sağa-sola
+  40°, öne-arkaya 18°, yana 12°.
+- **Köprü.** `FilamentBridge` `setHeadYaw:pitch:roll:` ile iPhone ve Mac'te kullanılabilir. Telefon
+  uygulamaları henüz çağırmıyor.
+
+**Mac uygulamasında:**
+- **"Baş ve boyun" kartı.** Sağa-sola (±80°), aşağı-yukarı (±45°) ve yana yatırma (±40°) kaydırıcıları.
+- **Konuşurken baş hareketi.** "Konuşurken başını oynatsın" açıkken baş, videodaki dalgalarla kendiliğinden
+  oynar: konuşurken tam, susarken üçte bir; geçişler yumuşak. "Hareket" kaydırıcısı miktarı %20–150 arasında
+  ayarlar. Kaydırıcıların değeri bunun üstüne eklenir; kameradaki kişinin yüzü öne geçince bu hareket söner.
+- **Dışa aktarma.** "Videoda baş da oynasın" açıkken konuşma videosu `--head --swing 35` ile üretilir.
+- **Canlı kipte.** "Kamerada başımı izlesin" açıkken kişinin baş duruşu avatarın başını çevirir; kapalıyken
+  eskisi gibi kamera döner.
+  - **Duruşun ölçülmesi.** Duruş yüz noktalarından ölçülür (`tools/live_face_helper.py`, `head`): göz
+    köşesinden göz köşesine bir eksen, çeneden alna bir eksen. Dinlenme yüzüyle birlikte dinlenme duruşu da
+    ölçülür ve ondan farkı uygulanır; kamera tam karşıda olmasa da sorun olmaz.
+  - **Yumuşatma.** Duruş kareden kareye yarı yarıya yumuşatılır.
+  - **Doğrulama.** İkinci videonun karelerinde sağa-sola açı eski göz köşesi ölçümüyle aynı çıktı (ör. −67,6°
+    ve −67,7°). Yukarı bakan karelerde öne-arkaya açı eksi, aşağı bakanlarda artı.
+
+**Sınırlar:**
+- **Çene altı ve ense.** Baş dönünce o alanlar daha çok görünüyor. Orada doku resimlerin ulaşmadığı ten
+  rengiyle doldurulmuş, biraz turuncu duruyor; bu, saçın ışığından gelmiyor, dokunun kendisi.
+- **Büyük açılar.** Çok büyük açılarda (80°'nin üstü) boynun önü gergin görünüyor.
+
+### Baygın gözler (11 Aralık 2026)
+
+Kullanıcı Mac uygulamasının canlı kipinde gözlerin "her an kapanacakmış gibi" baygın durduğunu söyledi. İki
+neden bulundu.
+
+**1. Dinlenmedeki kapak payı yanlış ölçülmüştü.**
+- **Ne oluyordu.** `rest_lids`, kişinin göz açıklığını düz karşıdan çekilmiş karelerden ölçüp avatara
+  dinlenmede bir miktar `eyeBlink` veriyor. Ancak elde tutulan telefonla çekilen videoda kişi çoğu karede
+  ekrana, yani merceğin altına bakıyor; üst kapak da gözle birlikte iner. Bu yüzden ölçüm 0,279 çıktı ve
+  avatara %15 kapak kapatma verildi.
+- **Ne değişti.** Artık yalnız merceğe bakan, göz kırpmayan kareler sayılıyor: MediaPipe'ta iki gözün
+  `eyeLookDown` ve `eyeLookUp` değerleri 0,15'in, `eyeBlink` değeri 0,2'nin altında olmalı. Bunlardan açık
+  uçtaki değer alınıyor (90. yüzdelik), çünkü bir kare kapağı hiçbir zaman olduğundan yukarıda göstermez.
+- **Gerekçe.** Kişinin merceğe bakan kareleriyle yan yana konunca, ortanca değerle (0,281) bile avatarın
+  kapağı kişininkinden aşağıda kaldı. İkinci videoda 19 düz karenin 8'i merceğe bakıyor; değerleri 0,248 ile
+  0,304 arasında.
+- **Sonuç.** Kapak payı %15'ten %5'e indi.
+
+**2. Canlı kipte aşağı bakış göz kapağına iki kez sayılıyordu.**
+- **MediaPipe tarafı.** MediaPipe'ın `eyeBlink` değeri göz aşağı bakınca yükseliyor. Videonun karelerinde
+  `eyeLookDown` 0,75 iken `eyeBlink` 0,5, `eyeLookDown` 0,1 iken `eyeBlink` 0,1.
+- **Avatar tarafı.** Avatarın kendi `eyeLookDown` şekli de üst kapağı indiriyor; 0,7'de göz neredeyse kapalı.
+  Kişi yalnız kameranın altındaki ekrana baktığında ikisi birlikte avatarın gözünü kapatıyordu.
+- **Ne değişti.** Mac uygulamasında (`LiveCamera.swift`) kapağa yalnız aşağı bakışın açıklamadığı kadarı
+  gidiyor: `eyeBlink − 0,5 × eyeLookDown`, her göz için ayrı. Dinlenme yüzü de bu değerlerden ölçülüyor.
+  Ayrıca aşağı bakışın kazancı 0,5; bu oranda göz aşağı baktığı belli olur ama açık kalır.
+- **Telefonlar.** Bu iki ayar şimdilik Mac'te; Android de MediaPipe kullandığı için aynısını alabilir.
+
+### Kaşlar iki yanda eşit (11 Aralık 2026)
+
+Kullanıcı sağ kaşın sol kaş kadar kalkmadığını söyledi. Avatarın kaş şekilleri iki yanda eşit (en çok 8,6 mm);
+fark, şekillere giden değerlerdeymiş.
+
+- **Konuşma.** Ses modeli sol dış kaşı sağdakinin iki katı kaldırıyor: paketteki 10 klipte `browOuterUpLeft` en
+  çok 0,31–0,38, `browOuterUpRight` 0,17–0,19. `config/speech_model.txt` artık iki yanın ortalamasını iki kaşa da
+  veriyor (`map` satırları, 0,6 + 0,6); `browDown` için de aynısı geçerli. Şimdi iki kaş da en çok 0,29–0,34'e
+  çıkıyor. Ayar dosyası iPhone'a ve Android'e de kopyalandı. `tools/avatar_video.py` artık bu dosyayı
+  `speech_cli`'ya veriyor; daha önce vermiyordu.
+- **Canlı kip (Mac).** MediaPipe'ın kaş değerleri de iki yanda eşit yükselmiyor. Telefonlar her kaşın yüksekliğini
+  yüz noktalarından ölçüyor (`avc_brow_heights`); Mac bunu yapmıyordu. Artık `live_face_helper.py` 478 noktayı da
+  gönderiyor. `LiveCamera` kaş yüksekliklerini ortak kodla ölçüyor, dinlenme yüzündekini (ortanca) çıkarıyor ve
+  `setLiveBrows` ile kontrolcüye veriyor; telefonlarda olduğu gibi, hangi kaş kalktıysa onu gösteriyor.
+
+### Boyundaki kırışıklar ve çene altındaki diş (11 Aralık 2026)
+
+Kullanıcı boyunda kırılmalar gördü: ortadan inen bir çizgi, yanlarda kıvrımlar, gırtlakta bir tümsek ve çenenin
+altında koyu, sivri bir leke. Vertex sayısı bunların nedeni değil; nedeni üç ayrı şey.
+
+- **Boyunun şekli.** Şablonun kendi boynu pürüzsüz. Ortak kodun kişiye uydurduğu şekil, şablon ortalaması ile
+  100 kimlik şeklinin karışımı. Yüzde bu karışım kişinin kendisi, ama boyunu hiçbir resim ölçmüyor. Kimlik
+  şekilleri tarandıkları kişilerin boyun ayrıntılarını (gırtlak, kaslar, kıvrımlar) taşıyor ve büyük ağırlıklarla
+  karışınca bunlar boyna geliyor. Taramaya oturtma (`reshape`) boynu yalnız 0,5 mm oynattığından suçlu o değildi.
+  Artık `smooth_neck` var: çenenin 5 mm altından aşağıya (30 mm'den sonra tam) kafanın şablondan farkı ağ üstünde
+  yumuşatılıyor. Boyun bu kişinin genişliğini ve eğimini koruyor, tümsekler gidiyor (841 vertex, ortanca 3,5 mm, en çok 9,5 mm oynama). Doku
+  da bundan sonra, yumuşamış şekil üstünde yapılıyor.
+- **Çene altındaki diş.** Bu bir doku sorunu. Ortak kod resimleri çene çizgisinin 5 mm altında kesiyor. Sakalın
+  koyu ucu orada dolgu rengine sert ve tırtıklı bir kenarla bitiyordu. `tone_by_place` artık çenenin altında resmin
+  kendisini de yerin tonuna doğru soldurur, aynı mesafede (dokunun %7'si). Çenenin altı artık taramadan
+  boyanıyor; aşağıdaki "Boğazın altı videodan" bölümüne bakın.
+- **Eksenler.** Kodun bu kısmında yukarı yön +Z (şablonun eksenleri: X sağ, Y arka, Z yukarı). İlk denemede Y
+  kullanıldığı için boyun yumuşatması yalnız 100 noktaya değmişti.
+- **Çene gölgesi.** Düz renkli çizimdeki keskin kenar, çenenin boyna düşen gölgesi. Bu doğru bir gölge; kenarının
+  sertliği sahnenin ışığına bağlı.
+
+### Boğazın altı videodan (11 Aralık 2026)
+
+Kullanıcı: videoda çenenin altını da çekmişti ama avatarda orası boştu; yukarı bakınca boğaz düz ten rengi
+görünüyordu. Kişinin sakalı çenenin altını boğaza kadar kaplıyor. Taramanın boynu çenenin yaklaşık 45 mm altına
+iniyor; altında kazak var. Avatarda bu bölge boş kalıyordu, çünkü avatarın boğazı taramanın 7–10 mm dışındaydı
+(aşağıda 35 mm'ye kadar). Taramaya oturtma (`reshape`) yalnız ten sayılan yerlere ve 20 mm'ye kadar bakıyor;
+sakalı ten saymıyor. Ortak kodun resim sınırı da (çene çizgisinin 5 mm altı) tam bu yüzden konmuştu. Artık iki
+adım var:
+
+- **`fit_under_chin`.** Çenenin 10 mm üstünden aşağıda her nokta taramanın en yakın yerine çekiliyor (sakal ya da
+  ten, 40 mm içinde, aynı yöne bakan, taramanın kesik kenarından 10 mm uzak). Kaymalar üç boyutta, birlikte ve
+  pürüzsüz çözülüyor; esnemeye ve bükülmeye karşı dirençli. Yüz ve taramanın erişmediği yerler (kesik kenarın
+  karşısı, 25 mm'den uzak yerler) yerinde tutuluyor; bu tutma ağ üstünde yumuşakça yayılıyor. U2'de 765 nokta
+  taramaya ortanca 0,9 mm'ye geliyor; en çok kayma 9,8 mm. Denenip bırakılanlar:
+  - her noktayı kendi normali boyunca itmek: boğazın içbükey yerinde noktalar sıkıştı, deri katlanıp yırtıldı;
+  - tutmasız üç boyutlu alan: omuzları 8 cm yukarı çekti;
+  - taramanın en alçak noktasına göre tutmak: o nokta ensede, önde sakal sert bir çizgiyle bitti.
+- **`neck_colour`.** Yüz parçasının çene altındaki her doku pikseli, taramanın dokusunu en yakın yüzey noktasının
+  kendi doku koordinatında okuyor (4 mm içinde tam, 8 mm'de sıfır). Seyrek örnek noktalarından okumak bulanık
+  sonuç vermişti. Rengin işlenmesi:
+  - Payın kenarı doku üstünde 6 mm kadar yumuşatılıyor.
+  - Taramanın bölgesel renk tonu (boynun bir yanındaki lamba sarısı) çıkarılıyor; parlaklık ayrıntısı kalıyor.
+  - Aşağı bakan yüzeyler odanın gölgesi kadar (×1,14) aydınlatılıyor.
+  - Sakal, çene çizgisindeki örtüşme şeridinde resimlerin parlaklığına getiriliyor (U2'de ×1,6). Bu kazanç
+    yalnız koyu tonlara uygulanıyor; açık tenli boyun yanları bundan ağarmıştı.
+  - Taramanın kesik kenarına 10–35 mm kala ve yüz parçasının doku kenarına 10 mm kala renk yerin tonuna dönüyor.
+
+Kalan: boynun yanları ve arkası ayrı bir parça (`M_BackHead`, 512 piksellik ton resmi); oraya taramadan renk
+gelmiyor.
+
+### Çene altı: çene çizgisi boyunca, yalnız sakal (11 Aralık 2026)
+
+Kullanıcı aynı videodan Mac uygulamasında avatarı yeniden üretti; çene altında maske iyi oturmamıştı. Görülen üç şey:
+- yanda çene çizgisindeki sakalla alttaki sakal arasında bulanık bir ten şeridi;
+- alttaki sakalın sert bir çizgiyle bitmesi;
+- boynun yanında kenarı belirgin, açık renkli bir leke.
+
+Nedenleri ve düzeltmeler (`tools/avatar_from_video.py`):
+- **Bölge.** Bölge çene ucunun yüksekliğinde yatay bir düzlemle sınırlanıyordu. Yanlarda çene çizgisi, köşelerine
+  doğru 4 cm'ye kadar yükseliyor. Arada kalan yer resimlerin kenardan görülüp bulanmış haliyle kalıyordu.
+  - Artık sınır, yüz noktalarındaki çene çizgisi (`JAW_LINE`, ortak kodun `texture.cpp`'sindekinin aynısı)
+    boyunca: `jaw_height` her yatay konumda çene çizgisinin yüksekliğini verir.
+  - `fit_under_chin` çizginin 10 mm üstünden, `neck_colour` 2 mm üstünden başlar.
+- **Okuma yeri.** Her doku pikseli taramada kendisine en yakın yere bakıyordu. Avatarla tarama arasında
+  mesafe olan yerlerde bu, bir şeridin piksellerini taramanın tek bir çizgisine topluyor ve sakal sürünmüş
+  görünüyordu.
+  - Artık her köşe noktası kendi normali boyunca, iki yönde 20 mm içinde, aynı yöne bakan bir tarama
+    yüzeyiyle kesiştiriliyor (Möller–Trumbore, yakındaki üçgenlerle hepsi birden).
+  - Piksellerin taramadaki yeri, köşelerinkinin arasından ikinci bir doku çizimiyle bulunuyor.
+  - U2'de yüzün 9409 noktasından 7959'u taramada bulundu.
+- **Yalnız sakal.** Taramanın çıplak teni olduğu gibi konunca boynun tonundan ayrılıyor, açık renkli ve
+  kenarlı bir leke kalıyordu.
+  - Artık taramadan yalnız, yaklaşık 2 mm çevresiyle birlikte ten tonundan koyu olan yerler alınıyor; sakalın
+    seyrek kenarı kendiliğinden yumuşak bitiyor.
+  - Çıplak tende avatarın kendi tonu kalıyor.
+  - Parlaklık eşitlemesi artık çene çizgisi boyunca ve yalnız sakal üstünde ölçülüyor.
+
+Dikkat edilecek bir şey: çizici, doku çiziminde normalleri bir uzunluğuna getiriyor. Bu yüzden "bulundu mu"
+işareti iki kanalda taşınıp oranından okunuyor; sıfır vektörle denendiğinde NaN çıktı ve boyun siyaha döndü.
+
+### Kulak arkasındaki açık halka (11 Aralık 2026)
+
+İkinci videonun avatarında sol kulağın üstünde ve arkasında, saçın bittiği yerde açık turuncu bir halka
+vardı; sağ kulakta yoktu ve sahne değişse de kalıyordu.
+
+**Neden:** halka yüz dokusunda değil, kafanın arka dokusundaydı (`M_BackHead`). Saç boyama adımı saçın
+çevresindeki şeridi de ışık bakımından "saç" sayıyordu: dokunun alfa kanalındaki saç payı, `near_hair`.
+Saç kendi ışığıyla çizilir (gölge onu karartmaz, `skin.mat`'te `HAIR_OWN_LIGHT`). Bu yüzden o şeritteki ten
+renkli doku, gölgede kalan tarafta parlıyordu.
+
+**Düzeltme** (`hair_from_capture.py`):
+- **Saç payı artık rengine bakıyor.** Saçın çevresindeki şerit, ışıkta ancak rengi saça benzediği ölçüde saç
+  sayılıyor. Benzerlik kırmızılıkla ölçülüyor: `(R−B)/R`. Ten bu avatarda 0,48, saç 0,25; yarı yoldan
+  itibaren tam saç sayılıyor.
+- **Şakaklardaki geçiş korunuyor.** Şakaklardaki kısa saç geçişi gri olduğu için saç sayılmaya devam ediyor.
+- **Kulak çevresinin rengi** (`avatar_from_video.py`, `ear_colour`). Kulağın çevresindeki halka artık
+  modelin o noktadaki rengini alıyor; saç olsa da. Önceden yalnız modelin teninden seçiliyordu.
+
+**Sonuç:** halka iki kulakta da kalktı, ön ve şakaklar değişmedi. Kitaplıktaki U2 bununla yeniden yapıldı
+(`out/hair_video/U2/avatar_ring/`).
 
 ## Sahne ve ışık (Filament)
 

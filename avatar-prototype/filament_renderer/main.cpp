@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     for (size_t f = 0; f < job.frames.size(); f++) {
         renderer.setWeights(job.frames[f].weights.data(), job.frames[f].weights.size());
         renderer.setYaw(job.frames[f].yaw);
+        renderer.setHeadPose(job.frames[f].head[0], job.frames[f].head[1], job.frames[f].head[2]);
         if (!renderer.drawAndRead(pixels)) { std::cerr << "frame " << f << ": read-back timed out\n"; return 1; }
         std::fwrite(pixels.data(), 1, pixels.size(), out);
     }

@@ -1,0 +1,261 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+/// The person's face followed live by the Mac's camera. The phones use ARKit (iPhone) and MediaPipe (Android); a Mac
+/// has no ARKit face tracking, so the Mac follows the Android app: MediaPipe's face landmarker and its 52 blendshape
+/// values, run by tools/live_face_helper.py (the project's Python, the same model file). The picture is mirrored before
+/// it is measured, as on Android, so the values go to the controller as they are (mirror off) and the avatar moves
+/// like a reflection. One picture is with the helper at a time; the camera's others are dropped.
+final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    /// As the phones (LiveFace.avatarGains, LiveFace.kt): the avatar's brows move about half of what the person's do.
+    /// The look down is the Mac's own (see the line); the phones do not have it yet.
+    static let avatarGains: [String: Float] = ["browInnerUp": 1.95, "browOuterUp_L": 1.46, "browOuterUp_R": 1.46,
+                                               "browDown_L": 1.46, "browDown_R": 1.46,
+                                               // The avatar's eyeLookDown lowers its upper lid far (at 0.7 the eye is
+                                               // all but shut) and MediaPipe gives 0.7 for a look at a screen below
+                                               // the camera: half of it looks down as far and leaves the eye open.
+                                               "eyeLookDown_L": 0.5, "eyeLookDown_R": 0.5]
+    static let avatarLipSeal: [String: Float] = ["mouthFunnel": 0.11, "noseSneer_L": 0.08, "noseSneer_R": 0.08,
+                                                 "mouthRollUpper": 0.17, "jawForward": 0.04]
+    static let avatarLipSealMost: Float = 0.04
+
+    /// MediaPipe's eyeBlink rises as the eye looks down (the upper lid follows the eye): in the frames of a video
+    /// filmed with the phone in hand, eyeLookDown 0.75 came with eyeBlink 0.5, 0.1 with 0.1; about half of the look
+    /// down. The avatar's eyeLookDown shape lowers its upper lid itself, and the two together shut the avatar's eyes
+    /// while the person only looked at the screen below the camera: sleepy, heavy lids. So the lid is given only the
+    /// blink beyond what the look down explains, eye by eye.
+    static let blinkPerLookDown: Float = 0.5
+    static func lidsApartFromGaze(names: [String], values: [Float]) -> [Float] {
+        var out = values
+        for side in ["Left", "Right"] {
+            guard let blink = names.firstIndex(of: "eyeBlink" + side), let down = names.firstIndex(of: "eyeLookDown" + side) else { continue }
+            out[blink] = max(values[blink] - blinkPerLookDown * values[down], 0)
+        }
+        return out
+    }
+
+    enum State: Equatable { case off, starting, running, failed(String) }
+    @Published private(set) var state = State.off
+    @Published private(set) var tracking = false
+    @Published private(set) var measuringRest = false
+    @Published private(set) var rate = 0.0              // measurements a second
+
+    // The latest measurement, read on the main thread by the view that draws.
+    private(set) var names: [String] = []
+    private(set) var values: [Float] = []
+    private(set) var yaw: Float = 0
+    /// The head's pose in the picture (yaw, pitch, roll in degrees, the renderer's terms; tools/live_face_helper.py),
+    /// and the same at rest: the avatar turns its head by the difference (the camera need not be straight in front).
+    private(set) var head: [Float] = [0, 0, 0]
+    private(set) var restHead: [Float] = [0, 0, 0]
+    private var restHeads: [[Float]] = []
+    /// Each brow's height above its own eye in the picture (avc_brow_heights: the person's left outer, left inner,
+    /// right outer, right inner half), smoothed a little, and the same on the resting face. MediaPipe's own brow values
+    /// do not rise alike on both sides: one person raising both brows got the avatar's right brow up far less than
+    /// its left. The picture's heights say which brow is up and how far, as on the phones.
+    private(set) var brows: [Float]?
+    private(set) var restBrows: [Float]?
+    private var restBrowSamples: [[Float]] = []
+    /// How far each half of each brow is above where it rests; nil while the picture says nothing.
+    var browRise: [Float]? {
+        guard let brows, let restBrows else { return nil }
+        return zip(brows, restBrows).map { $0 - $1 }
+    }
+    private(set) var stamp = 0
+    private(set) var rest: [Float] = []
+    private(set) var restStamp = 0
+
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "live.camera")
+    private var helper: Process?
+    private var toHelper: FileHandle?
+    private var fromHelper = Data()
+    private var busy = false                            // a picture is with the helper (touched on `queue`)
+    private var restSamples: [[Float]] = []
+    private var counted = 0
+    private var countedSince = CACurrentMediaTime()
+    private static let width = 640, height = 360
+
+    func start() {
+        guard state == .off || { if case .failed = state { return true } else { return false } }() else { return }
+        state = .starting
+        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard granted else { self.state = .failed("Kamera izni verilmedi (Sistem Ayarları › Gizlilik › Kamera)."); return }
+                do { try self.startHelper(); try self.startCamera(); self.measureRest() } catch {
+                    self.stop()
+                    self.state = .failed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        session.stopRunning()
+        session.beginConfiguration()
+        session.inputs.forEach { session.removeInput($0) }
+        session.outputs.forEach { session.removeOutput($0) }
+        session.commitConfiguration()
+        helper?.terminate()
+        helper = nil
+        toHelper = nil
+        queue.async { self.busy = false }
+        tracking = false
+        state = .off
+    }
+
+    /// The next second and a half is taken as the person's face at rest: the avatar counts every value from there.
+    func measureRest() {
+        restSamples = []
+        restHeads = []
+        restBrowSamples = []
+        measuringRest = true
+    }
+
+    private func startHelper() throws {
+        if let problem = Paths.problem { throw AvatarScene.Failure(problem) }
+        let process = Process()
+        process.executableURL = Paths.python
+        process.arguments = ["-u", Paths.tool("live_face_helper.py").path]
+        process.currentDirectoryURL = Paths.root
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard let self, !data.isEmpty else { return }
+            self.fromHelper.append(data)
+            while let newline = self.fromHelper.firstIndex(of: 0x0A) {
+                let line = self.fromHelper[self.fromHelper.startIndex..<newline]
+                self.fromHelper.removeSubrange(self.fromHelper.startIndex...newline)
+                self.heard(Data(line))
+            }
+        }
+        process.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.state != .off else { return }
+                self.state = .failed("Yüz takip yardımcısı durdu (tools/live_face_helper.py).")
+            }
+        }
+        try process.run()
+        helper = process
+        toHelper = input.fileHandleForWriting
+    }
+
+    private func startCamera() throws {
+        guard let device = AVCaptureDevice.default(for: .video) else { throw AvatarScene.Failure("Bu Mac'te kamera bulunamadı.") }
+        let input = try AVCaptureDeviceInput(device: device)
+        let output = AVCaptureVideoDataOutput()
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                                kCVPixelBufferWidthKey as String: LiveCamera.width, kCVPixelBufferHeightKey as String: LiveCamera.height]
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: queue)
+        session.beginConfiguration()
+        session.sessionPreset = .high
+        guard session.canAddInput(input), session.canAddOutput(output) else { throw AvatarScene.Failure("Kamera açılamadı.") }
+        session.addInput(input)
+        session.addOutput(output)
+        session.commitConfiguration()
+        queue.async { self.session.startRunning() }
+        state = .running
+    }
+
+    /// Every picture of the camera: mirrored, as RGB, to the helper, unless it is still busy with the one before.
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard !busy, let toHelper, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels), rowBytes = CVPixelBufferGetBytesPerRow(pixels)
+        guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return }
+        var message = Data(count: 8 + w * h * 3)
+        message.withUnsafeMutableBytes { raw in
+            let out = raw.bindMemory(to: UInt8.self).baseAddress!
+            var size = (UInt32(w).littleEndian, UInt32(h).littleEndian)
+            withUnsafeBytes(of: &size) { out.update(from: $0.bindMemory(to: UInt8.self).baseAddress!, count: 8) }
+            for y in 0..<h {
+                let row = base + y * rowBytes
+                var o = out + 8 + y * w * 3
+                for x in stride(from: w - 1, through: 0, by: -1) {       // mirrored: the picture is a reflection
+                    let p = row + x * 4
+                    o[0] = p[2]; o[1] = p[1]; o[2] = p[0]
+                    o += 3
+                }
+            }
+        }
+        busy = true
+        do { try toHelper.write(contentsOf: message) } catch { busy = false }
+    }
+
+    private struct Answer: Decodable { let ok: Bool?; let ready: Bool?; let names: [String]?; let values: [Float]?; let yaw: Float?; let head: [Float]?; let points: [Float]? }
+
+    private func heard(_ line: Data) {
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: line) else { return }
+        if answer.ready == true { return }
+        queue.async { self.busy = false }
+        DispatchQueue.main.async { self.take(answer) }
+    }
+
+    private func take(_ answer: Answer) {
+        counted += 1
+        let now = CACurrentMediaTime()
+        if now - countedSince > 1 { rate = Double(counted) / (now - countedSince); counted = 0; countedSince = now }
+        guard answer.ok == true, let names = answer.names, let values = answer.values, names.count == values.count else {
+            if tracking { tracking = false }
+            brows = nil
+            return
+        }
+        var measured: [Float] = [0, 0, 0, 0]
+        if let points = answer.points, points.count == 478 * 3, avc_brow_heights(points, &measured) == 0 {
+            brows = brows.map { old in zip(old, measured).map { $0 + 0.6 * ($1 - $0) } } ?? measured
+        } else {
+            brows = nil
+        }
+        self.names = names
+        self.values = LiveCamera.lidsApartFromGaze(names: names, values: values)
+        yaw = answer.yaw ?? 0
+        if let h = answer.head, h.count == 3 { head = h }
+        stamp &+= 1
+        if !tracking { tracking = true }
+        if measuringRest {
+            restSamples.append(self.values)
+            restHeads.append(head)
+            if let brows { restBrowSamples.append(brows) }
+            if restSamples.count >= 40 {                 // about a second and a half: the middle of each value
+                rest = (0..<values.count).map { k in restSamples.map { $0[k] }.sorted()[restSamples.count / 2] }
+                restHead = (0..<3).map { k in restHeads.map { $0[k] }.sorted()[restHeads.count / 2] }
+                restBrows = restBrowSamples.count >= 10 ? (0..<4).map { k in restBrowSamples.map { $0[k] }.sorted()[restBrowSamples.count / 2] } : nil
+                restStamp &+= 1
+                measuringRest = false
+            }
+        }
+    }
+}
+
+/// The camera's picture, mirrored, small.
+struct CameraPreview: NSViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
+        preview.connection?.automaticallyAdjustsVideoMirroring = false
+        preview.connection?.isVideoMirrored = true
+        preview.frame = view.bounds
+        preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer = CALayer()
+        view.layer?.addSublayer(preview)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if let preview = view.layer?.sublayers?.first as? AVCaptureVideoPreviewLayer, preview.connection?.isVideoMirrored == false {
+            preview.connection?.automaticallyAdjustsVideoMirroring = false
+            preview.connection?.isVideoMirrored = true
+        }
+    }
+}

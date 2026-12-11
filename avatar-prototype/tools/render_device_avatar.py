@@ -41,7 +41,12 @@ def job_text(avatar: Path, scene: str, size: int, frames=FRAMES) -> str:
         lines.append(line)
     scene_text = (ROOT / "assets" / "core" / "scenes" / f"{scene}.scene").read_text().replace("{res}", str(ROOT / "assets" / "core" / "scenes"))
     head = [f"materials {ROOT / 'filament_renderer' / 'materials'}", f"size {size} {size}", "msaa 4"]
-    tail = ["frame {} {}".format(yaw, " ".join(f"{w.get(n, 0.0):.5f}" for n in names)) for yaw, w in frames]
+    # A frame is (camera yaw, weights) or (camera yaw, weights, (head yaw, pitch, roll)): the head turned on the neck.
+    tail = []
+    for frame in frames:
+        yaw, w = frame[0], frame[1]
+        pose = frame[2] if len(frame) > 2 else (0.0, 0.0, 0.0)
+        tail += ["turn {:.3f} {:.3f} {:.3f}".format(*pose), "frame {} {}".format(yaw, " ".join(f"{w.get(n, 0.0):.5f}" for n in names))]
     return "\n".join(head + scene_text.splitlines() + lines + tail) + "\n"
 
 

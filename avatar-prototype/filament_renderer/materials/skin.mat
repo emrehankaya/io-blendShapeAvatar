@@ -1,8 +1,13 @@
 // Skin: photo-derived albedo, soft subsurface look, baked ambient occlusion in vertex colour.
+// The texture's alpha is how much of a texel is skin (255 everywhere for a face made from photos). Where it is less,
+// short hair is painted on the skin (tools/hair_from_capture.py, paint_scalp): no light scatters under hair as it
+// does under skin (lit as skin, dark hair came out orange brown), it is rougher, and part of it is shown as it was
+// filmed, as the hair's own mesh is (hairscan.mat, HAIR_OWN_LIGHT), so that the two are one hair.
 material {
     name : skin,
     shadingModel : subsurface,
     requires : [ uv0, color ],
+    postLightingBlending : add,
     parameters : [
         { type : sampler2d, name : albedo },
         { type : float, name : roughness },
@@ -17,12 +22,16 @@ fragment {
         prepareMaterial(material);
         vec2 uv = getUV0();
         uv.y = 1.0 - uv.y;                           // image rows are stored top first
-        material.baseColor.rgb = texture(materialParams_albedo, uv).rgb;
-        material.roughness = materialParams.roughness;
-        material.reflectance = 0.42;                 // F0 = 0.028, the usual value for skin
+        vec4 picture = texture(materialParams_albedo, uv);
+        float skin = picture.a;
+        const float HAIR_OWN_LIGHT = 0.6;
+        material.baseColor.rgb = picture.rgb * (1.0 - HAIR_OWN_LIGHT * (1.0 - skin));
+        material.postLightingColor = vec4(picture.rgb * HAIR_OWN_LIGHT * (1.0 - skin), 0.0);
+        material.roughness = mix(0.7, materialParams.roughness, skin);
+        material.reflectance = mix(0.3, 0.42, skin);  // F0 = 0.028, the usual value for skin
         material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
         material.thickness = materialParams.thickness;
-        material.subsurfaceColor = materialParams.subsurfaceColor;
+        material.subsurfaceColor = materialParams.subsurfaceColor * skin;
         material.subsurfacePower = materialParams.subsurfacePower;
     }
 }

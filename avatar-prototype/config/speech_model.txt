@@ -13,3 +13,16 @@ smooth_ms 36            # low-pass time constant; 0 = off
 #   Outputs that are not listed drive the avatar shape with the same name, if the avatar has one.
 #   An output may be listed more than once to drive several shapes; "-" as the shape drops it.
 map _neutral -
+
+# The brows, both sides together. The network raises the left outer brow about twice as far as the right one
+# (browOuterUpLeft up to 0.37, browOuterUpRight 0.19 over the bundled clips), which in a talking avatar reads as one
+# brow stuck; brows in speech go up together. Each side gets the two sides' mean, a little more (0.6 + 0.6) so that
+# the pair moves about as far as the higher one did on average.
+map browOuterUpLeft browOuterUpLeft 0.6
+map browOuterUpLeft browOuterUpRight 0.6
+map browOuterUpRight browOuterUpLeft 0.6
+map browOuterUpRight browOuterUpRight 0.6
+map browDownLeft browDownLeft 0.6
+map browDownLeft browDownRight 0.6
+map browDownRight browDownLeft 0.6
+map browDownRight browDownRight 0.6

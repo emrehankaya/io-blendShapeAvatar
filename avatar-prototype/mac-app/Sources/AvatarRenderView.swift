@@ -1,0 +1,194 @@
+import AppKit
+import QuartzCore
+import SwiftUI
+
+/// What the face does at each moment, for the view to draw: the inputs of the shared controller.
+final class FaceInputs {
+    var speech: SpeechPlayback?
+    var live: LiveCamera?
+    var sway = true                   // the camera turns slowly round the head while nothing else moves it
+    var manualYaw: Float = 0          // degrees, added to the camera's turn
+    /// The head turned on the neck by hand (yaw, pitch, roll in degrees; AvatarFilament setHeadYaw), added to the
+    /// person's own head pose while the camera follows their face.
+    var manualHead: [Float] = [0, 0, 0]
+    var followHead = true             // the person's head turns the avatar's head (not the camera)
+    /// The head moves by itself as it talks: the same slow, unequal waves as tools/avatar_video.py --head (up to 40
+    /// degrees to the sides, 18 of nodding, 12 of tilt), times `headMotionAmount`; a third of that while it is silent.
+    var headMotion = true
+    var headMotionAmount: Float = 1
+    /// The weights drawn last, for the panel that shows them.
+    private(set) var lastWeights: [Float] = []
+    fileprivate func note(_ w: [Float]) { lastWeights = w }
+}
+
+/// The avatar, drawn live by the shared Filament renderer into a Metal layer, one frame per screen refresh. The same
+/// steps as the iPhone app's AvatarMetalView: the shared controller gives the face for the moment (the speech take at
+/// the sound's time, the person's own face while the camera follows it, blinks on top), the renderer draws it.
+final class AvatarNSView: NSView {
+    private var renderer: AvatarFilament?
+    private var link: CADisplayLink?
+    private var started = CACurrentMediaTime()
+    private var avatarFolder: URL?
+    private var scene = "ofis"
+    private var framing = 1.25
+    private let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
+    var inputs = FaceInputs()
+    private var speechShown: SpeechPlayback?
+    private var liveStamp = -1
+    private var headShown: [Float] = [0, 0, 0]       // the person's head pose, smoothed
+    private var motionShown: Float = 0               // how much of the head's own motion is on (eases in and out)
+    private var restStamp = -1
+    var onProblem: ((String?) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func makeBackingLayer() -> CALayer {
+        let metal = CAMetalLayer()
+        metal.isOpaque = true
+        metal.pixelFormat = .bgra8Unorm
+        return metal
+    }
+
+    func show(avatarFolder: URL, scene: String, framing: Double) {
+        guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || renderer == nil else { return }
+        self.avatarFolder = avatarFolder
+        self.scene = scene
+        self.framing = framing
+        rebuild()
+    }
+
+    private func pixelSize() -> (Int, Int) {
+        let scale = window?.backingScaleFactor ?? 2
+        return (max(Int(bounds.width * scale), 16), max(Int(bounds.height * scale), 16))
+    }
+
+    private func rebuild() {
+        guard let avatarFolder, window != nil, bounds.width > 1, bounds.height > 1, let metal = layer as? CAMetalLayer else { return }
+        link?.invalidate()
+        link = nil
+        renderer = nil                                  // one engine at a time
+        let (w, h) = pixelSize()
+        metal.contentsScale = window?.backingScaleFactor ?? 2
+        metal.drawableSize = CGSize(width: w, height: h)
+        let fresh = AvatarFilament(layer: metal, width: Int32(w), height: Int32(h))
+        var problem: String?
+        do {
+            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing))
+        } catch {
+            problem = error.localizedDescription
+        }
+        onProblem?(problem)
+        guard problem == nil else { return }
+        renderer = fresh
+        started = CACurrentMediaTime()
+        restStamp = -1
+        let link = displayLink(target: self, selector: #selector(step))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            link?.invalidate()
+            link = nil
+            renderer = nil
+        } else if renderer == nil {
+            rebuild()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let metal = layer as? CAMetalLayer else { return }
+        let (w, h) = pixelSize()
+        if renderer == nil {
+            rebuild()
+        } else if Int(metal.drawableSize.width) != w || Int(metal.drawableSize.height) != h {
+            metal.drawableSize = CGSize(width: w, height: h)
+            renderer?.resize(toWidth: Int32(w), height: Int32(h))
+        }
+    }
+
+    @objc private func step() {
+        guard let renderer else { return }
+        let t = CACurrentMediaTime() - started
+        if inputs.speech !== speechShown {
+            speechShown = inputs.speech
+            controller.setSpeech(speechShown?.take)
+        }
+        let live = inputs.live
+        if let live, live.restStamp != restStamp {           // the person's resting face was measured (anew)
+            restStamp = live.restStamp
+            controller.setLiveGains(LiveCamera.avatarGains, mirror: false)
+            controller.setLiveSeal(LiveCamera.avatarLipSeal, most: LiveCamera.avatarLipSealMost, mirror: false)
+            controller.setLiveRest(names: live.names, values: live.rest, mirror: false)
+        }
+        if let live, live.tracking, live.stamp != liveStamp {
+            liveStamp = live.stamp
+            controller.setLiveBrows(live.browRise, mirror: false)      // which brow is up, from the picture's points
+            controller.setLive(names: live.names, values: live.values, mirror: false)
+        }
+        let w = controller.weights(now: t, heard: speechShown?.currentSeconds)
+        inputs.note(w)
+        renderer.setWeights(w, count: Int32(w.count))
+        // The slow sway gives way to the person's own head turn while the camera follows their face: the avatar turns its
+        // head on its neck as the person does (or, with followHead off, the camera goes round it as on the phones).
+        let followed = live?.tracking == true ? controller.liveActivity : 0
+        let sway: Float = inputs.sway ? Float(12 * sin(t * 0.4)) : 0
+        var person: [Float] = [0, 0, 0]
+        if let live, live.tracking {
+            let limits: [Float] = [80, 50, 40]
+            for k in 0..<3 {
+                let wanted = min(max(live.head[k] - live.restHead[k], -limits[k]), limits[k])
+                headShown[k] += 0.5 * (wanted - headShown[k])        // the landmarks shake a little from picture to picture
+                person[k] = headShown[k] * followed
+            }
+        }
+        // The head's own motion: full while it speaks, a third while it is silent, none while the person's face leads.
+        let speaking = speechShown?.isPlaying == true
+        let wantedMotion: Float = inputs.headMotion ? inputs.headMotionAmount * (speaking ? 1 : 0.35) : 0
+        motionShown += 0.03 * (wantedMotion - motionShown)
+        let s = t, m = motionShown * (1 - followed)
+        let own: [Float] = [
+            Float(40 * sin(2 * .pi * s / 7.3 + 0.6) * (0.6 + 0.4 * sin(2 * .pi * s / 17.0))) * m,
+            Float(18 * sin(2 * .pi * s / 5.1 + 1.9)) * m,
+            Float(12 * sin(2 * .pi * s / 6.7 + 0.3)) * m,
+        ]
+        let hand = inputs.manualHead
+        if inputs.followHead {
+            renderer.setYaw(sway * (1 - followed) + inputs.manualYaw)
+            renderer.setHeadYaw(person[0] + own[0] + hand[0], pitch: person[1] + own[1] + hand[1], roll: person[2] + own[2] + hand[2])
+        } else {
+            let turn = min(max(-(live?.yaw ?? 0), -40), 40)
+            renderer.setYaw(sway * (1 - followed) + turn * followed + inputs.manualYaw)
+            renderer.setHeadYaw(own[0] + hand[0], pitch: own[1] + hand[1], roll: own[2] + hand[2])
+        }
+        _ = renderer.draw()
+    }
+}
+
+struct AvatarCanvas: NSViewRepresentable {
+    let avatarFolder: URL
+    let scene: String
+    var framing = 1.25
+    let inputs: FaceInputs
+    var onProblem: (String?) -> Void = { _ in }
+
+    func makeNSView(context: Context) -> AvatarNSView {
+        let view = AvatarNSView()
+        view.inputs = inputs
+        return view
+    }
+
+    func updateNSView(_ view: AvatarNSView, context: Context) {
+        view.inputs = inputs
+        view.onProblem = onProblem
+        view.show(avatarFolder: avatarFolder, scene: scene, framing: framing)
+    }
+}

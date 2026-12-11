@@ -185,8 +185,10 @@ final class SpeechPlayback {
     /// loop: start over when the clip ends (the frame index follows the audio, so it starts over too).
     init(take: SpeechDriver.Take, wav: URL, loop: Bool = false, volume: Float = 1) throws {
         self.take = take
+        #if os(iOS)                                 // (the Mac app shares this file; a Mac has no audio session to set)
         try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try AVAudioSession.sharedInstance().setActive(true)
+        #endif
         player = try AVAudioPlayer(contentsOf: wav)
         player.numberOfLoops = loop ? -1 : 0
         player.volume = volume

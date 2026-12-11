@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace avatar {
@@ -30,13 +31,18 @@ struct Light {
 // A piece of the person's hair (core/src/hair.cpp, avc_add_hair): a mesh file (positions, normals, texture
 // coordinates, the avatar's vertex each of its vertices moves with, triangles) and its RGBA8 texture, both in the
 // avatar's folder.
+// scanned: a piece from the avatar's `scan` line, not `hair`: a model of the hair built from a video round the head.
+// Same files; drawn with hairscan.mat (its texture shown as photographed, its edge laid over what is behind it).
 struct Hair {
     std::string mesh, texture;
     int vertexCount = 0, indexCount = 0, texW = 0, texH = 0;
+    bool scanned = false;
 };
 
 struct Frame {
     float yaw = 0;                           // camera angle around the head, degrees
+    float head[3] = {0, 0, 0};               // the head turned on the neck (Renderer::setHeadPose): from the job's last
+                                             // `turn <yaw> <pitch> <roll>` line before this frame
     std::vector<float> weights;              // blendshape weights, in the avatar's order
 };
 
@@ -59,6 +65,13 @@ struct Job {
     std::vector<Hair> hair;
     bool showHair = true;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
+    // "rest <shape> <dose>": a shape the avatar holds at rest. The shapes are the template's, the same for every
+    // person, and so is how far open they leave the eyes; a person whose lids rest lower than the template's is given
+    // some of eyeBlinkLeft and eyeBlinkRight for good. A weight w that comes in for such a shape is drawn as
+    // dose + (1 - dose) * w, so that 1 is still the shape in full (the eye shut, not the lid through the cheek).
+    std::vector<std::pair<std::string, float>> rest;
+    float shadowFar = 5.0f;            // how far from the camera the light's shadow map reaches, metres ("shadowfar"):
+                                       // the map's 2048 texels are spread over that depth, so the nearer, the finer
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;
     float aperture = 16, shutter = 1.0f / 125, iso = 100, bloom = 0, vignette = 0, shadowSoftness = 1;
@@ -110,6 +123,15 @@ public:
     void resize(int width, int height);
     void setWeights(const float* weights, size_t count);
     void setYaw(float degrees);
+    // The head turned on the neck, as a person turns it, the shoulders staying where they are; degrees.
+    //   yaw: the face turned towards the avatar's left (its +x side; seen from the front, to the picture's right);
+    //   pitch: the face lowered (looking down; negative: up);
+    //   roll: the head tilted towards the avatar's right shoulder.
+    // The turn is shared out over the neck: part of it at the top of the neck (the head on the spine, about level
+    // with the ear lobes), the rest spread down the neck to its base, so that the neck bends and twists along its
+    // length instead of at one fold. The hair, the eyes, the teeth and the lashes go with the head. Works on any
+    // avatar of the shared topology; the joints are placed from the eyes (see Impl::prepareTurn).
+    void setHeadPose(float yaw, float pitch, float roll);
 
     // The lips at rest. A fitted head can leave the template's lips slightly apart although the photographs
     // show a shut mouth; the renderer then adds a constant dose of the rig's own mouthClose shape to every

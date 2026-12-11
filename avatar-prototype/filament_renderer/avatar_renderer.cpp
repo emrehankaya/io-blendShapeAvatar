@@ -61,6 +61,7 @@ static std::vector<uint8_t> readFile(const std::string& path) {
 bool Job::parse(const std::string& text, std::string& error) {
     std::istringstream job(text);
     std::string line;
+    float turn[3] = {0, 0, 0};          // the head's pose for the frames that follow (`turn` lines)
     while (std::getline(job, line)) {
         std::istringstream in(line);
         std::string key;
@@ -68,6 +69,8 @@ bool Job::parse(const std::string& text, std::string& error) {
         if (key == "dir") in >> dir;
         else if (key == "static") in >> staticDir;
         else if (key == "shadowtype") in >> shadowType;
+        else if (key == "shadowfar") in >> shadowFar;
+        else if (key == "rest") { std::string shape; float dose = 0; if (in >> shape >> dose) rest.emplace_back(shape, dose); }
         else if (key == "target") in >> target[0] >> target[1] >> target[2];
         else if (key == "lens") in >> focal >> distance >> pitch;
         else if (key == "materials") in >> materials;
@@ -92,8 +95,9 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
-        else if (key == "hair") {
+        else if (key == "hair" || key == "scan") {
             Hair h;
+            h.scanned = key == "scan";
             if (in >> h.mesh >> h.vertexCount >> h.indexCount >> h.texture >> h.texW >> h.texH) hair.push_back(h);
         }
         else if (key == "part") {
@@ -101,9 +105,11 @@ bool Job::parse(const std::string& text, std::string& error) {
             in >> p.name >> p.material >> p.offset >> p.count >> p.color[0] >> p.color[1] >> p.color[2] >> p.roughness >> p.texture >> p.texW >> p.texH;
             parts.push_back(p);
         }
+        else if (key == "turn") in >> turn[0] >> turn[1] >> turn[2];
         else if (key == "frame") {
             Frame f; float w;
             in >> f.yaw;
+            for (int i = 0; i < 3; i++) f.head[i] = turn[i];
             while (in >> w) f.weights.push_back(w);
             frames.push_back(f);
         }
@@ -156,11 +162,14 @@ struct Renderer::Impl {
     // of the avatar and moves as that one does (the scalp moves a little with the brows); the curtain stands still.
     struct HairPiece {
         utils::Entity entity;
+        utils::Entity soft;                  // a scanned piece's second drawing: its thin edges (hairscan.mat)
+        bool hasSoft = false;
         VertexBuffer* vertices = nullptr;
         std::vector<uint8_t> data, pixels;
         std::vector<float> rest;
         std::vector<quatf> quats;
         std::vector<Moves> moves;
+        std::vector<uint8_t> share;          // its shares of the head's turn (see prepareTurn)
         bool moving = false;
     };
     std::vector<std::unique_ptr<HairPiece>> hairPieces;
@@ -179,8 +188,11 @@ struct Renderer::Impl {
         return out;
     }
 
-    // rest (x, y, z per vertex) moved by the shapes' weights, into the vertex buffer's positions.
-    void move(VertexBuffer* vertices, const float* rest, size_t n, const std::vector<Moves>& moves, const std::vector<float>& weights) {
+    // rest (x, y, z per vertex) moved by the shapes' weights, into the vertex buffer's positions; then, where the
+    // mesh has shares of the head's turn (see prepareTurn), turned with the head, and its tangent frames (frames,
+    // the rest ones, into buffer frameBuffer) with it.
+    void move(VertexBuffer* vertices, const float* rest, size_t n, const std::vector<Moves>& moves, const std::vector<float>& weights,
+              const std::vector<uint8_t>* share = nullptr, const quatf* frames = nullptr, int frameBuffer = -1) {
         auto* moved = new std::vector<float>(rest, rest + n * 3);
         float* p = moved->data();
         for (size_t k = 0; k < moves.size() && k < weights.size(); k++) {
@@ -193,8 +205,139 @@ struct Renderer::Impl {
                 at[0] += w * by[3 * j]; at[1] += w * by[3 * j + 1]; at[2] += w * by[3 * j + 2];
             }
         }
+        const bool turning = turned && share && share->size() == 2 * n;
+        if (turning) {
+            const uint8_t* sh = share->data();
+            for (size_t i = 0; i < n; i++) {
+                const uint8_t a = sh[2 * i], b = sh[2 * i + 1];
+                if (!a && !b) continue;
+                float3 v{p[3 * i], p[3 * i + 1], p[3 * i + 2]};
+                if (b) v = headPivot + headSteps[b] * (v - headPivot);
+                if (a) v = neckPivot + neckSteps[a] * (v - neckPivot);
+                p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
+            }
+        }
         vertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(moved->data(), moved->size() * sizeof(float),
             [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, moved));
+        if (frames && frameBuffer >= 0 && share && share->size() == 2 * n && (turning || turnShown)) {
+            auto* q = new std::vector<quatf>(frames, frames + n);
+            if (turning) {
+                const uint8_t* sh = share->data();
+                for (size_t i = 0; i < n; i++) {
+                    const uint8_t a = sh[2 * i], b = sh[2 * i + 1];
+                    if (!a && !b) continue;
+                    // The sign of w carries the frame's handedness (Filament's tangent quaternions): kept as it was.
+                    quatf t = neckTurns[a] * headTurns[b] * (*q)[i];
+                    (*q)[i] = (t.w < 0) == ((*q)[i].w < 0) ? t : -t;
+                }
+            }
+            vertices->setBufferAt(*engine, (uint8_t) frameBuffer, VertexBuffer::BufferDescriptor(q->data(), q->size() * sizeof(quatf),
+                [](void*, size_t, void* user) { delete (std::vector<quatf>*) user; }, q));
+        }
+    }
+
+    // ---- the head on the neck (Renderer::setHeadPose) ----------------------------------------------------------------
+    // Two joints: the head on the top of the spine (about level with the ear lobes, half way back in the head) and the
+    // neck on the shoulders (at the neck's base). Every vertex has a share of each joint's turn, 0..1 in TURN_STEPS - 1
+    // steps: the head's share is 1 above a line from the base of the skull at the back to below the chin in front and
+    // goes over to 0 within 1.5 cm of it; the neck's share is 1 from there up and goes over to 0 down the neck to the
+    // top of the shoulders, and to its sides (the shoulders themselves stay). A vertex is turned by its share of the
+    // head's turn about the head's joint, then by its share of the neck's about the neck's: the head's joint goes with
+    // the neck, as on a spine. Places are measured from the eyes and scaled by how far apart they are (6.2 cm on the
+    // template), in metres with the head looking along +z and y up.
+    static constexpr int TURN_STEPS = 64;
+    bool canTurn = false, turned = false, turnShown = false;
+    float pose[3] = {0, 0, 0};
+    float3 eyesAt{0, 0, 0}, headPivot{0, 0, 0}, neckPivot{0, 0, 0};
+    float eyeScale = 1;
+    std::vector<uint8_t> avatarShare, lashShare;
+    mat3f headSteps[TURN_STEPS], neckSteps[TURN_STEPS];
+    quatf headTurns[TURN_STEPS], neckTurns[TURN_STEPS];
+
+    static float smooth(float from, float to, float x) {
+        float t = std::fmin(std::fmax((x - from) / (to - from), 0.0f), 1.0f);
+        return t * t * (3 - 2 * t);
+    }
+    // The shares of a point at rest (x, y, z) in the neck's turn and in the head's.
+    void sharesOf(const float* at, uint8_t& neck, uint8_t& head) const {
+        const float x = (at[0] - eyesAt.x) / eyeScale, y = (at[1] - eyesAt.y) / eyeScale, z = (at[2] - eyesAt.z) / eyeScale;
+        // The line between head and neck: 9 cm below the eyes at the back of the neck (16 cm behind them), 12.5 cm
+        // below them under the chin (3 cm in front of them).
+        const float line = -0.09f - 0.035f * std::fmin(std::fmax((z + 0.16f) / 0.19f, 0.0f), 1.0f);
+        float h = smooth(line - 0.015f, line + 0.015f, y);
+        float n = smooth(-0.185f, line + 0.005f, y);
+        n *= 1.0f - (1.0f - h) * smooth(0.065f, 0.095f, std::fabs(x));      // the shoulders beside the neck stay
+        neck = (uint8_t) std::lround(n * (TURN_STEPS - 1));
+        head = (uint8_t) std::lround(h * (TURN_STEPS - 1));
+    }
+    std::vector<uint8_t> sharesOf(const float* rest, size_t n) const {
+        std::vector<uint8_t> out(2 * n, 0);
+        if (canTurn) for (size_t i = 0; i < n; i++) sharesOf(rest + 3 * i, out[2 * i], out[2 * i + 1]);
+        return out;
+    }
+    void prepareTurn() {
+        const float* rest = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        double sum[2][3] = {{0}}; size_t count[2] = {0, 0};
+        for (const Part& p : job.parts) {
+            if (p.material != "eye") continue;
+            const int side = p.name.find("Left") != std::string::npos ? 0 : p.name.find("Right") != std::string::npos ? 1 : -1;
+            if (side < 0) continue;
+            for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) {
+                for (int d = 0; d < 3; d++) sum[side][d] += rest[3 * index[i] + d];
+                count[side]++;
+            }
+        }
+        canTurn = count[0] > 0 && count[1] > 0;
+        if (!canTurn) return;
+        float3 left{(float) (sum[0][0] / count[0]), (float) (sum[0][1] / count[0]), (float) (sum[0][2] / count[0])};
+        float3 right{(float) (sum[1][0] / count[1]), (float) (sum[1][1] / count[1]), (float) (sum[1][2] / count[1])};
+        eyesAt = 0.5f * (left + right);
+        eyeScale = std::fmin(std::fmax(length(left - right) / 0.0623f, 0.7f), 1.4f);
+        headPivot = eyesAt + eyeScale * float3{0, -0.075f, -0.085f};
+        neckPivot = eyesAt + eyeScale * float3{0, -0.165f, -0.105f};
+        avatarShare = sharesOf(rest, (size_t) job.vertexCount);
+        if (hasLashes) lashShare = sharesOf(lashPositions.data(), lashPositions.size() / 3);
+        for (auto& piece : hairPieces) piece->share = sharesOf(piece->rest.data(), piece->rest.size() / 3);
+        posed();
+    }
+    // The joints' turns for the pose, in steps of their share. Of the turn to either side the head's joint takes a
+    // little over half (most of it is between the first two vertebrae), of the nod 40 % (the rest is the neck bending),
+    // of the tilt a third.
+    void posed() {
+        turned = canTurn && (pose[0] != 0 || pose[1] != 0 || pose[2] != 0);
+        if (!turned) return;
+        const float rad = (float) M_PI / 180.0f;
+        auto joint = [&](float share[3]) {
+            return quatf::fromAxisAngle(float3{0, 1, 0}, share[0] * pose[0] * rad)
+                 * quatf::fromAxisAngle(float3{1, 0, 0}, share[1] * pose[1] * rad)
+                 * quatf::fromAxisAngle(float3{0, 0, 1}, share[2] * pose[2] * rad);
+        };
+        float headShare[3] = {0.55f, 0.4f, 0.35f}, neckShare[3] = {0.45f, 0.6f, 0.65f};
+        const quatf head = joint(headShare), neck = joint(neckShare);
+        auto steps = [](const quatf& full, mat3f* m, quatf* q) {
+            // A share t of the turn: the same axis, t of the angle.
+            const float angle = 2.0f * std::acos(std::fmin(std::fmax(full.w, -1.0f), 1.0f));
+            float3 axis = full.xyz;
+            const float len = length(axis);
+            axis = len > 1e-7f ? axis / len : float3{0, 1, 0};
+            for (int k = 0; k < TURN_STEPS; k++) {
+                q[k] = quatf::fromAxisAngle(axis, angle * (float) k / (TURN_STEPS - 1));
+                m[k] = mat3f(q[k]);
+            }
+        };
+        steps(head, headSteps, headTurns);
+        steps(neck, neckSteps, neckTurns);
+    }
+    // Every moving mesh, for the weights w (already with the rest doses): the avatar, the lashes, the hair.
+    void upload(const std::vector<float>& w) {
+        move(avatarVertices, (const float*) positions.data(), (size_t) job.vertexCount, avatarMoves, w, &avatarShare, quats.data(), 1);
+        if (hasLashes) move(lashVertices, lashPositions.data(), lashPositions.size() / 3, lashMoves, w, &lashShare);
+        for (auto& piece : hairPieces)
+            if (piece->moving || turned || turnShown)
+                move(piece->vertices, piece->rest.data(), piece->rest.size() / 3, piece->moves, w, &piece->share, piece->quats.data(), 1);
+        turnShown = turned;
+        moved = true;
     }
     std::vector<MaterialInstance*> mouthInstances, instances;
     std::vector<bool> mouthIsTeeth;         // per mouth instance: teeth (lit as soon as the lips part) or gums and tongue
@@ -454,8 +597,18 @@ struct Renderer::Impl {
         Material* material = Material::Builder().package(packages["hair"].data(), packages["hair"].size()).build(*engine);
         if (!material) throw std::runtime_error("material 'hair' was not built for this platform");
         materialList.push_back(material);
+        // Scanned pieces have a material of their own (hairscan.filamat); without it they are left out.
+        Material* scanMaterial = nullptr;
+        { std::ifstream f(materialDir + "/hairscan.filamat", std::ios::binary);
+          if (f && std::any_of(job.hair.begin(), job.hair.end(), [](const Hair& h) { return h.scanned; })) {
+              packages["hairscan"] = readFile(materialDir + "/hairscan.filamat");
+              scanMaterial = Material::Builder().package(packages["hairscan"].data(), packages["hairscan"].size()).build(*engine);
+              if (!scanMaterial) throw std::runtime_error("material 'hairscan' was not built for this platform");
+              materialList.push_back(scanMaterial);
+          } }
         const size_t drawn = (size_t) job.vertexCount;
         for (const Hair& h : job.hair) {
+            if (h.scanned && !scanMaterial) continue;
             auto piece = std::make_unique<HairPiece>();
             const size_t n = (size_t) h.vertexCount, m = (size_t) h.indexCount;
             auto inFolder = [&](const std::string& name) { return name[0] == '/' ? name : job.dir + "/" + name; };
@@ -508,9 +661,12 @@ struct Renderer::Impl {
             texture->generateMipmaps(*engine);
             TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::CLAMP_TO_EDGE);
             sampler.setAnisotropy(8);
-            MaterialInstance* mi = material->createInstance("hair");
+            MaterialInstance* mi = (h.scanned ? scanMaterial : material)->createInstance("hair");
             mi->setParameter("albedo", texture, sampler);
-            mi->setParameter("roughness", 0.62f);
+            const float toe = job.toneName == "pbrNeutral" ? 1.0f : 0.0f;
+            const float own = 0.6f;            // the share of a scanned hair's texture shown as filmed (hairscan.mat; skin.mat's HAIR_OWN_LIGHT)
+            if (h.scanned) { mi->setParameter("neutralToe", toe); mi->setParameter("solid", 1.0f); mi->setParameter("ownLight", own); }
+            else mi->setParameter("roughness", 0.62f);
             instances.push_back(mi);
 
             piece->entity = utils::EntityManager::get().create();
@@ -518,6 +674,23 @@ struct Renderer::Impl {
                     .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, m).material(0, mi)
                     .build(*engine, piece->entity);
             scene->addEntity(piece->entity);
+            if (h.scanned) {
+                // All of the piece once more, after its solid part (a later priority is drawn later), with no depth written.
+                MaterialInstance* soft = scanMaterial->createInstance("hair edges");
+                soft->setParameter("albedo", texture, sampler);
+                soft->setParameter("neutralToe", toe);
+                soft->setParameter("solid", 0.0f);
+                soft->setParameter("ownLight", own);
+                soft->setDepthWrite(false);
+                instances.push_back(soft);
+                piece->soft = utils::EntityManager::get().create();
+                piece->hasSoft = true;
+                RenderableManager::Builder(1).boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(false).receiveShadows(false)
+                        .priority(5)
+                        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, m).material(0, soft)
+                        .build(*engine, piece->soft);
+                scene->addEntity(piece->soft);
+            }
             hairPieces.push_back(std::move(piece));
         }
     }
@@ -544,6 +717,7 @@ struct Renderer::Impl {
     }
 
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
+    std::vector<std::pair<size_t, float>> restDoses;     // the job's `rest` lines, by the shapes' numbers
     float lipGapMM = 0, lipDose = 0;
     std::vector<float> lipPerShape;         // mm each blendshape opens the inner lips per unit (empty when not measured)
 
@@ -556,6 +730,10 @@ struct Renderer::Impl {
         lipGapMM = lipDose = 0;
         lipPerShape.clear();
         std::vector<std::string> names = blendshapeNames(shared);
+        restDoses.clear();
+        for (const auto& held : job.rest)
+            for (size_t k = 0; k < names.size() && k < shapeCount; k++)
+                if (names[k] == held.first) restDoses.emplace_back(k, std::min(std::max(held.second, 0.0f), 0.9f));
         for (size_t k = 0; k < names.size() && k < shapeCount; k++)
             if (names[k] == "mouthClose") closeIndex = (int) k;
         if (closeIndex < 0 || job.jawIndex < 0 || (size_t) job.jawIndex >= shapeCount) return;
@@ -690,6 +868,7 @@ Renderer::~Renderer() {
         for (auto& piece : s.hairPieces) {
             s.scene->remove(piece->entity);
             s.engine->destroy(piece->entity);
+            if (piece->hasSoft) { s.scene->remove(piece->soft); s.engine->destroy(piece->soft); }
         }
         for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
         for (auto* mi : s.instances) s.engine->destroy(mi);
@@ -758,7 +937,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.scene->setSkybox(sky);
         for (auto const& l : job.lights) {
             utils::Entity e = em.create();
-            LightManager::ShadowOptions so; so.mapSize = 2048; so.stable = true; so.shadowFar = 5.0f;
+            LightManager::ShadowOptions so; so.mapSize = 2048; so.stable = true; so.shadowFar = job.shadowFar;
             LightManager::Builder(LightManager::Type::DIRECTIONAL)
                     .color(Color::toLinear<ACCURATE>(sRGBColor(l.color[0], l.color[1], l.color[2])))
                     .intensity(l.intensity).direction(normalize(float3{l.dir[0], l.dir[1], l.dir[2]})).castShadows(l.shadows).shadowOptions(so)
@@ -904,6 +1083,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.scene->addEntity(s.avatarEntity);
         if (job.lashes) s.lashes(shared, job.materials);
         s.hair(job.materials);
+        s.prepareTurn();
         s.moved = false;
         s.loaded = true;
         s.placeCamera();
@@ -922,13 +1102,8 @@ void Renderer::setWeights(const float* weights, size_t count) {
     std::vector<float> w(s.shapeCount, 0.0f);
     for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
     if (s.closeIndex >= 0) w[(size_t) s.closeIndex] += s.lipDose;      // the lips at rest are shut (see lipSeal)
-    if (w != s.lastWeights || !s.moved) {
-        s.move(s.avatarVertices, (const float*) s.positions.data(), (size_t) s.job.vertexCount, s.avatarMoves, w);
-        if (s.hasLashes) s.move(s.lashVertices, s.lashPositions.data(), s.lashPositions.size() / 3, s.lashMoves, w);
-        for (auto& piece : s.hairPieces)
-            if (piece->moving) s.move(piece->vertices, piece->rest.data(), piece->rest.size() / 3, piece->moves, w);
-        s.moved = true;
-    }
+    for (const auto& held : s.restDoses) w[held.first] = held.second + (1.0f - held.second) * w[held.first];
+    if (w != s.lastWeights || !s.moved) s.upload(w);
     s.lastWeights = w;
     // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
     // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a
@@ -960,6 +1135,14 @@ void Renderer::setWeights(const float* weights, size_t count) {
 void Renderer::setYaw(float degrees) {
     impl->yaw = degrees;
     if (impl->loaded) impl->placeCamera();
+}
+
+void Renderer::setHeadPose(float yaw, float pitch, float roll) {
+    Impl& s = *impl;
+    if (s.pose[0] == yaw && s.pose[1] == pitch && s.pose[2] == roll) return;
+    s.pose[0] = yaw; s.pose[1] = pitch; s.pose[2] = roll;
+    s.posed();
+    if (s.loaded && s.moved) s.upload(s.lastWeights);
 }
 
 void Renderer::lipSeal(float& gapMM, float& dose) const {

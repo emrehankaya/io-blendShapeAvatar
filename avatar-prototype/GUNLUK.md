@@ -1,0 +1,72 @@
+# Çalışma günlüğü
+
+Her gün yapılan geliştirmeler, kısaca. Ayrıntılar, ölçümler ve denenip bırakılanlar README'deki tarihli
+bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 2026) bu günlükten güncellenir.
+
+## 7 Aralık 2026
+
+- Canlı aynada kaşlar: izleyicinin söylediği kadar ve iki kaş ayrı ayrı kalkıyor; dinlenmedeki yerleri çekimden.
+- Avatara kirpikler ve göz kapaklarının gölgesi eklendi; ön dişler aydınlatıldı; dinlenen dudaklar kapatıldı.
+- Rehberli çekimde yan pozlar daha kolay yakalanıyor.
+- Android, iPhone ile eşitlendi: canlı katman, parça parça gelen sesle sürüş, video çıktısı, filtreler.
+- Galaxy A56'da kamerayla denemeler. Bulunan dört sorun düzeltildi: blendshape'ler işlemcide uygulanıyor,
+  kareler kuyrukta birikmiyor, kapak kazancı ne olursa olsun kapak kapalıda duruyor.
+- Ten dokusuna yalnız baştaki saç girmiyor (sakal kalıyor); yüzün dış çizgisi yumuşatıldı.
+- Sekiz kişinin (K1–K8) iPhone çekimleriyle avatarlar denetlendi.
+- Altı ve beş fotoğraflı çekim denendi; beşte fotoğraflar iki bantta karıştırılıyor ki sakal keskin kalsın.
+
+## 8 Aralık 2026
+
+- Üç fotoğrafa karşı beş fotoğraf yan yana karşılaştırıldı; karar beş.
+- Filament ile Unity karşılaştırıldı, iPhone 13'te ve Galaxy A56'da; aynı avatar, sayılar README'de.
+- Uygulamanın telefona maliyeti dışarıdan ölçüldü (iPhone'da Instruments, Android'de adb).
+  - A56 aynı iş için iki kat işlemci ve bellek harcıyor ve ısınıyor.
+  - 60 kare/sn sınırı ısınmayı azaltıyor ama bitirmiyor; Android uygulaması ekrandan 60 kare/sn istiyor.
+- İki uygulamada ana ekrandan, var olan çekimin fotoğraflarıyla avatarı yeniden yapma eklendi.
+- Videonun önizlemesi telefon sessizdeyken de sesli oynuyor.
+
+## 9 Aralık 2026
+
+- Platforma özel yazım denendi; ortak C++ kodunda kalındı, denemeden kazanılanlar alındı.
+- Her pozda üç fotoğraf çekilip en iyi puanlı olan tutuluyor.
+- Android'de de beş görünüm denendi.
+  - İki telefonda gerçek seri çekimler yapıldı; beşe karşı üç karşılaştırıldı.
+  - A56'da beş fotoğraflı dokunun bir yanının mavileşmesinin ve çene altındaki çizginin nedeni yazıldı.
+  - İki telefonda da üç görünüme dönüldü.
+  - Yan görünümler hedef bir açıya yönlendiriliyor; açı çekim ekranında gösteriliyor.
+- Fotoğrafların yalnız parlaklığı eşitleniyor (rengi değil); doku çeneyle aynı hizada değil, çene çizgisinin
+  altında bitiyor.
+- Göz ve ağız açıklığı yüzün orta çizgisine göre ölçülüyor; Android aynasında dudak yuvarlaması yüz
+  noktalarından ölçülüyor.
+- Kişinin kendi saçı, başın üstünde bir kabuk ve sarkan yerde bir perde olarak denendi (yalnız Mac).
+
+## 10 Aralık 2026
+
+- Saç ortak çekirdekte yapılıyor ve iki telefonda ortak çiziciyle çiziliyor; ten dokusu kulaklara kadar
+  taşındı.
+- Kullanıcı saç kabuğunu çok kötü buldu (gerçekçi değil, fotoğraftakine benzemiyor).
+  - Katmanlı teller denendi, geri alındı.
+  - Saç için başın etrafında çekilen videodan Object Capture ile 3B model denendi (Mac).
+- Tek videodan avatar denendi (Mac): avatarı yine ortak kod yapıyor, kaynağı videodan çıkan 3B model.
+- Mac uygulaması "Avatar Stüdyo": telefonların ortak kodunun hızlı önizlemesi.
+
+## 11 Aralık 2026
+
+- Baş boynun üstünde dönüyor (`setHeadPose`); omuzlar yerinde, dönüş baş ve boyun eklemlerine paylaşılıyor.
+- Kulak arkasındaki açık renkli halka giderildi.
+- Baygın gözler düzeltildi.
+- Kaşlar iki yanda eşit kalkıyor.
+  - Konuşmada: kaş eşlemeleri simetrik; önce sağ kaş solun yarısı kadardı.
+  - Mac canlı kipte: kaş yükseklikleri yüz noktalarından ölçülüyor.
+- Boyundaki kırışıklar yumuşatıldı (`smooth_neck`); çene altında dokunun bitişindeki diş soldurularak giderildi.
+- Boğazın altı videodan geliyor.
+  - Çene altı ve boğaz taramaya oturtuluyor (`fit_under_chin`, ortanca 0,9 mm).
+  - Sakal taramanın dokusundan boyanıyor (`neck_colour`).
+  - Sakalın parlaklığı yüzdekine eşitleniyor; lamba tonu çıkarılıyor.
+- Kullanıcının uygulamada aynı videodan yaptığı avatarda çene altının yanlarında bulanık bir şerit ve boyunda
+  açık renkli lekeler görüldü. Düzeltildi:
+  - bölge çene ucunun yüksekliğiyle değil, çene çizgisi boyunca sınırlanıyor;
+  - doku taramadan yüzey normali boyunca okunuyor;
+  - taramadan yalnız sakal alınıyor; çıplak ten avatarın tonunda kalıyor.
+- Mac kütüphanesindeki iki avatar (U2 ve IMG_1183) yeni kodla yeniden yapıldı.
+- Gün gün çalışma günlüğü (bu dosya) başlatıldı.
