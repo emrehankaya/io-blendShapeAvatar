@@ -3666,6 +3666,25 @@ Kullanıcı arayüzde süreçlerin ne kadar bellek tükettiğini görmek istedi;
     durunca bir kez yükleniyor.
   - Uygulamada: kart 60 kare/sn gösteriyor, kare başına 0,7 ms işlemci; panel pencerenin içinde. Kullanıcı
     denedi: "daha iyi oldu".
+- **Bellek: yüklemeden sonra işlemcide kopya tutulmuyor** (aynı gün; ortak çizici, Mac + iPhone + Android).
+  Kullanıcı 520–620 MB'ı fazla buldu. `footprint` ile dağılım (U2, Ofis, Retina pencere): GPU belleği ~306 MB,
+  ekrana giden yüzeyler 37 MB, işlemci tarafı (malloc) ~140 MB.
+  - **Ne vardı.** Çizici dosyalardan okuduklarını avatar yüklü kaldıkça tutuyordu, oysa GPU'ya verildikten
+    sonra kullanılmıyorlar. Bunlar: dokular (yüz ve saç 2048²), saçın ve kirpiklerin dosyaları, oda ışığı
+    dosyaları ve her şeklin her noktayı ne kadar oynattığı (16,5 MB).
+  - **Ne değişti.** Yükleme bitince `flushAndWait` ile Filament'in bunları kopyaladığından emin olunuyor, sonra
+    bırakılıyor (`Impl::letGo`).
+  - **Ne kalıyor.** Dinlenme şekli ve yüzey yönleri (blendshape'ler her karede bunları oynatıyor), şekillerin
+    seyrek hareketleri, saçın dinlenme şekli.
+  - **`anchors()`.** Telefonların süzgeçleri her karede kullanıyor. Her şeklin kendi noktasının yönü ve
+    şekillerin o noktayı oynatması yüklemede ayrıca saklanıyor (55 × 55 × 3 sayı).
+  - **Denetim.** Eski ve yeni çizici U2'nin 39 karesini bayt bayt aynı çizdi; `anchors()` çıktısı da aynı.
+    Testler 20/20; Mac, iPhone (imzasız) ve Android derlendi.
+  - **Mac'te ölçüm** (aynı avatar, sahne ve pencere; yeniden açılıştan 25 sn sonra, üç okuma): 533 → 484–490 MB.
+    Malloc Large 64 → 22 MB; GPU belleği değişmedi (306 MB).
+  - Telefonlarda ölçülmedi; aynı kopyalar orada da bırakılıyor.
+  - **Kalan büyük pay GPU'da.** Retina pencerede 4 kat kenar yumuşatmalı çizim yüzeyleri ve dokular. Mac'e
+    özel bir çözünürlük ya da yumuşatma ayarı yapılmadı.
 
 ### Baş ve boyun: başı boyun üstünde çevirmek (11 Aralık 2026)
 

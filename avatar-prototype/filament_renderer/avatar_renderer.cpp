@@ -43,6 +43,7 @@
 #include <memory>
 #include <sstream>
 #include <tuple>
+#include <type_traits>
 #include <stdexcept>
 
 using namespace filament;
@@ -420,7 +421,9 @@ struct Renderer::Impl {
     std::vector<MaterialInstance*> mouthInstances, instances;
     std::vector<bool> mouthIsTeeth;         // per mouth instance: teeth (lit as soon as the lips part) or gums and tongue
     std::vector<Material*> materialList;
-    // Everything the GPU objects point into must outlive them.
+    // What the GPU objects are made from. Filament copies a buffer when it runs the command that hands it over, so
+    // the copies here are needed only until load has waited for that (see letGo); positions stay, the rest shape
+    // the blendshapes move.
     std::vector<uint8_t> positions, normals, uvs, indices, deltas, colors, iblData, skyData;
     // Where the avatar can be: its rest shape's box, widened by 20 cm on every side for the head's turning and
     // nodding, the shapes and the hair. Given to the pieces that cast and take shadows, so that the light's shadow
@@ -437,6 +440,8 @@ struct Renderer::Impl {
     int framesAhead = 0;                    // most frames on their way at once (0: no limit); see setFramesAhead
     std::deque<Fence*> onTheirWay;          // one per frame asked for and not yet waited for
     std::vector<int> anchorVertex;          // per blendshape: the skin vertex it stands for, or -1
+    std::vector<float> anchorNormal;        // per blendshape: its anchor vertex's normal (3 floats)
+    std::vector<float> anchorDeltas;        // per blendshape k and shape j: how far j moves k's anchor vertex (3 floats)
     std::vector<float> lastWeights;
     float irisRadius = 0.6f;                // how far out on the eye's disc the iris ends (see eyeCoordinates)
 
@@ -1004,6 +1009,32 @@ struct Renderer::Impl {
         }
     }
 
+    // Once the avatar is on the graphics chip the processor keeps only what it uses while drawing: the rest shape and
+    // its tangent frames (the blendshapes move them, see upload), the shapes' moves, the hair's rest shapes and, for
+    // anchors, the anchor vertices' normals and how far each shape moves them. The rest was kept for as long as the
+    // avatar was loaded: the textures as read from their files, the hair's and the lashes' files, every shape's
+    // move of every vertex, the room's light. On the Mac, an avatar with scanned hair, that was some 60 MB
+    // (14 Dec 2026). flushAndWait makes sure Filament has run the commands that copy them.
+    void letGo() {
+        const size_t n = (size_t) job.vertexCount;
+        const float* normal = (const float*) normals.data();
+        const float* delta = (const float*) deltas.data();
+        anchorNormal.assign(shapeCount * 3, 0.0f);
+        anchorDeltas.assign(shapeCount * shapeCount * 3, 0.0f);
+        for (size_t k = 0; k < shapeCount; k++) {
+            const int v = k < anchorVertex.size() ? anchorVertex[k] : -1;
+            if (v < 0) continue;
+            for (int c = 0; c < 3; c++) anchorNormal[3 * k + c] = normal[3 * (size_t) v + c];
+            for (size_t j = 0; j < shapeCount; j++)
+                for (int c = 0; c < 3; c++) anchorDeltas[(k * shapeCount + j) * 3 + c] = delta[(j * n + (size_t) v) * 3 + c];
+        }
+        engine->flushAndWait();
+        auto drop = [](auto& v) { std::decay_t<decltype(v)>().swap(v); };      // clear() would keep the memory
+        drop(normals); drop(uvs); drop(indices); drop(deltas); drop(colors); drop(iblData); drop(skyData);
+        drop(pixels); drop(lashData);
+        for (auto& piece : hairPieces) { drop(piece->data); drop(piece->pixels); }
+    }
+
     void placeCamera() {
         float y = yaw * (float) M_PI / 180.0f, pit = job.pitch * (float) M_PI / 180.0f;
         double3 eye{job.target[0] + job.distance * std::sin(y) * std::cos(pit), job.target[1] + job.distance * std::sin(pit),
@@ -1302,6 +1333,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (job.lashes) s.lashes(shared, job.materials);
         s.hair(job.materials);
         s.prepareTurn();
+        s.letGo();
         s.moved = false;
         s.loaded = true;
         s.placeCamera();
@@ -1427,10 +1459,8 @@ size_t Renderer::lipOpening(float* out, size_t shapes) const {
 size_t Renderer::anchors(float* out, size_t shapes) const {
     const Impl& s = *impl;
     if (!s.loaded || !out) return 0;
-    const size_t n = (size_t) s.job.vertexCount, count = std::min(shapes, s.shapeCount);
+    const size_t count = std::min(shapes, s.shapeCount);
     const float* rest = (const float*) s.positions.data();
-    const float* normal = (const float*) s.normals.data();
-    const float* delta = (const float*) s.deltas.data();
     const math::mat4 clip = s.camera->getProjectionMatrix() * s.camera->getViewMatrix();
     const math::double3 eye = s.camera->getPosition();
     for (size_t k = 0; k < count; k++) {
@@ -1441,7 +1471,7 @@ size_t Renderer::anchors(float* out, size_t shapes) const {
         for (size_t j = 0; j < s.shapeCount; j++) {           // the face as it is posed now
             float w = s.lastWeights[j];
             if (w == 0) continue;
-            const float* d = delta + (j * n + (size_t) v) * 3;
+            const float* d = s.anchorDeltas.data() + (k * s.shapeCount + j) * 3;
             p += math::double3{d[0], d[1], d[2]} * (double) w;
         }
         math::double4 c = clip * math::double4{p.x, p.y, p.z, 1.0};
@@ -1449,7 +1479,8 @@ size_t Renderer::anchors(float* out, size_t shapes) const {
         out[3 * k] = (float) (c.x / c.w * 0.5 + 0.5);
         out[3 * k + 1] = (float) (0.5 - c.y / c.w * 0.5);
         math::double3 towards = eye - p;
-        out[3 * k + 2] = normal[3 * v] * towards.x + normal[3 * v + 1] * towards.y + normal[3 * v + 2] * towards.z > 0 ? 1.0f : 0.0f;
+        const float* normal = s.anchorNormal.data() + 3 * k;
+        out[3 * k + 2] = normal[0] * towards.x + normal[1] * towards.y + normal[2] * towards.z > 0 ? 1.0f : 0.0f;
     }
     return count;
 }

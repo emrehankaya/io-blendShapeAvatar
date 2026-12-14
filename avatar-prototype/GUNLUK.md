@@ -130,4 +130,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   kare süresi ve konuşma klibinin süreleri de görünüyor.
 - Mac uygulaması da 60 kare/sn ile sınırlandı (telefonlar gibi). Kaydırıcı sürüklenirken genişleyen panel
   düzeltildi; "Uzaklık" sürüklenirken avatar her adımda yeniden yüklenmiyor.
-
+- Kullanıcı Mac uygulamasının 520–620 MB belleğini fazla buldu. Ortak çizici dokuları, saç ve kirpik dosyalarını,
+  oda ışığını ve şekil verisini GPU'ya verdikten sonra da işlemcide tutuyordu; artık yüklemeden sonra bırakıyor.
+  - Görüntü bayt bayt aynı; telefonların kullandığı `anchors()` çıktısı da aynı.
+  - Mac'te 533 → yaklaşık 490 MB. Kalan büyük pay GPU'da (Retina pencere, 4 kat kenar yumuşatma).
+  - Telefonlarda derlendi, ölçülmedi.
