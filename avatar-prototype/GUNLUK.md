@@ -143,3 +143,12 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   `mouthRight` şekilleri burun deliğinin içini kanattan daha çok oynatıyor; iç yüzey kanadı delip geçiyordu.
   Ortak çizici artık burun deliğinin içini her şekilde dışarıdaki deriyle birlikte oynatıyor. İki avatarda da
   vardı, ikisinde de düzeldi. Önce/sonra videosu çizildi.
+  - Kullanıcı denedi: oldu.
+- Boyun, omuzlar ve başın arkası, fotoğrafların ulaşmadığı yerler, tek renkti. Artık kişinin alnındaki deriden
+  alınan ince doku (gözenekler) ve hafif renk dalgalanması gerçek boyutunda seriliyor (`tools/skin_detail.py`).
+  Mac'te avatar yapım akışına eklendi; kitaplıktaki iki avatara uygulandı.
+  - İlk denemeler yanaklardan sakal gölgesi, alından kırışık çizgileri taşıdı; doku bu yüzden alının
+    istatistiğinden üretiliyor, parçalar kopyalanmıyor.
+  - Telefonlarda (ortak C++ pişirme) boyun hâlâ tek ton.
+  - Kullanıcı ilk sürümü öncekinden iyi ama lekeli buldu. Doku alnın kaş ve saç çizgisine yakın kenarlarından kıl
+    da taşıyordu. Artık alnın ortasından, en temiz parçalardan alınıyor; renk dalgalanması yarıya indi.

@@ -4129,7 +4129,49 @@ gösterdi; alt dudak alt dişleri örttü.
     - Dinlenme karesi aynı. C++ sürümü Python denemesiyle piksel piksel aynı.
     - Testler 20/20; Mac, iPhone (imzasız) ve Android derlendi.
   - Önce/sonra video `out/live/nose/burun_yana_once_sonra.mp4`: burun bir yandan öbürüne, kamera sağa-sola
-    dönüyor. Canlı kipte gerçek yüzle henüz denenmedi.
+    dönüyor. Kullanıcı canlı kipte denedi: "oldu".
+- **Boyun ve omuz derisi (aynı gün; `tools/skin_detail.py`).** Kullanıcı boyun ve omuzlardaki düz rengi
+  gerçekçiliği öldüren şey olarak gösterdi.
+  - **Ne vardı.** Fotoğrafların ulaşmadığı deriye (boyun, gırtlak, omuzlar, başın arkası) yerine göre değişen tek
+    bir ton veriliyordu (`tools/avatar_from_video.py`, `tone_by_place`). O tonda tek bir gözenek yoktu; yüzün
+    fotoğraf derisinin yanında plastik gibi duruyordu.
+  - **Ne yapılıyor.** Kişinin kendi alnındaki temiz deriden iki bant alınıyor:
+    - **İnce doku:** 3 mm'den ince olan (gözenekler, ince lekeler).
+    - **Hafif renk dalgalanması:** 3–14 mm arası; alının ışığını ve kırışıklarını da taşıdığı için üçte bir
+      güçle.
+    - Fotoğrafların ulaşmadığı yere, gerçek boyutunda (mm) seriliyor. Boyunda bir doku pikseli yatayda 0,10 mm,
+      dikeyde 0,33 mm deriye karşılık geliyor; parçalar her yerde buna göre ölçekleniyor. Boyalı saçın
+      üstüne konmuyor.
+  - **Neden alın, neden olduğu gibi kopyalanmıyor.** İlk denemeler:
+    - Yanaklardan alınan doku boyunu ve omuzları sakal gölgesi gibi kısa koyu çizgilerle doldurdu (yanaklarda
+      tıraşlı sakal kökleri var).
+    - Alından kopyalanan parçalar ise kırışıklıkları kıl gibi çizgiler olarak taşıdı.
+    - Bu yüzden gerçek parçalar kopyalanmıyor. Onların frekans dağılımı (her yönde aynı yapılarak), değer
+      dağılımı ve renk payıyla rastgele fazlı bir doku üretiliyor (Galerne ve ark.). Parçalar bundan alınıp
+      paylarının karesi bire tamamlanacak biçimde harmanlanıyor (Heitz ve Neyret); böylece doku zayıflamıyor.
+  - **Dosyalar.** Kaynak dokular değişmiyor: `M_Face_skin.rgba` ve `M_BackHead_skin.rgba` yazılıyor, iş dosyası
+    onlara yönleniyor. `skin.json` kaynağı tutuyor, böylece araç yeniden çalıştırılınca kendi çıktısından başlamıyor.
+  - **Akış.** `tools/mac_make_avatar.py` artık küçük resimden önce bu adımı çalıştırıyor. Mac kitaplığındaki iki
+    avatara (U2, IMG_1183) uygulandı.
+  - **Sonuç.** Önden, yandan ve arkadan çizildi; ense ile yüz parçası arasında yeni bir dikiş yok.
+    - Önce/sonra `out/live/neck/boyun_derisi_once_sonra.jpg`.
+    - Konuşma videosu (baş boyun üstünde dönüyor, kamera ±70°): `out/hair_video/U2_skin/avatar_neck_skin.mp4`.
+  - **Kullanıcının ilk sürüme bakışı (aynı gün):** "öncekinden daha iyi oldu ama sanki sürekli leke var gibi".
+    - Katmanlar ayrı ayrı çizildi. İnce doku alnın kaş ve saç çizgisine yakın kenarlarındaki kılları da
+      taşıyordu; boyunda kısa koyu çizgiler, sakal gibi duruyordu. Renk dalgalanması 0,3 güçte yumuşak lekeler
+      bırakıyordu.
+    - **Düzeltme.** İnce doku artık alnın ortasından alınıyor: temiz derinin 8 mm içinden (`INSIDE_MM`).
+      Parçaların en sakin %60'ı kullanılıyor; değerler ±2,2 standart sapmada kırpılıyor.
+    - Renk dalgalanması 0,15 güçte ve yine alnın tamamından (bu ölçekte kıl yok).
+    - Ortadaki alın dokusu daha zayıf (U2'de 0,011'e karşı 0,016), bu yüzden varsayılan güç 1,5.
+    - İki avatara yeniden uygulandı. Üç aşama yan yana: `out/live/neck/boyun_derisi_once_ilk_yeni.jpg`.
+      Video: `out/hair_video/U2_skin/avatar_neck_skin_alin_ortasi.mp4`.
+  - **Açık.**
+    - Telefonlar avatarı ortak C++ kodunda pişiriyor; orada boyun hâlâ düz ton. Bu adım yalnız Mac yolunda
+      (Python).
+    - Dokuda yalnız renk var; derinin ışığa göre kabarıp çöken pürüzü (normal haritası) yok.
+    - Önceden de olan iki şey: çene altında sakalın koyu, keskin bitişi ve kulak hizasında yüz ile ense
+      parçaları arasındaki yatay ton farkı.
 - **Açık.**
   - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor.
   - Ağız açıkken (`jawOpen` 0,3–0,5) hiç diş görünmüyor; önceden de böyleydi. Gerçek bir "a"da üst dişlerin ucu

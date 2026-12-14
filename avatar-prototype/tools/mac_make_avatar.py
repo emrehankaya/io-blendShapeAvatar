@@ -6,6 +6,7 @@
 make: tools/video_frames.py (the sharpest frames, head masks), Object Capture (out/bin/object_capture, built from
 tools/object_capture.swift when missing), tools/avatar_from_video.py (the avatar), tools/hair_from_capture.py (the
 hair, --no-sheet), then the item is finished: the avatar's job draws the hair from the model (its `scan` line), a
+the person's skin grain on the neck, shoulders and back of the head (tools/skin_detail.py), a
 picture of the avatar for the library (thumbnail.png) and the hair alone as a 3D file (hair.usdz, hair.glb). Last,
 tools/teeth_from_video.py reads from the same video how much of the person's teeth shows (a few seconds towards the
 camera with the teeth together and bared, in a broad grin); without such frames the avatar keeps typical gums.
@@ -59,6 +60,9 @@ def finish(item: Path, capture: Path, name: str, video: str | None) -> None:
     # The avatar's own job draws the hair the shared code made from the pictures; the model's hair takes its place.
     job = [l for l in (avatar / "avatar.job").read_text().splitlines() if not l.startswith(("hair ", "scan "))]
     (avatar / "avatar.job").write_text("\n".join(job + [lay["hair_line"]]) + "\n")
+    # The neck, the shoulders and the back of the head, which no picture reached, get the person's skin grain over
+    # their flat tone (tools/skin_detail.py), before the library's picture is made.
+    run([PY, ROOT / "tools/skin_detail.py", avatar], "deri dokusu")
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "tools"))
     import numpy as np
