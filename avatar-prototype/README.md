@@ -3686,6 +3686,27 @@ Kullanıcı arayüzde süreçlerin ne kadar bellek tükettiğini görmek istedi;
   - **Kalan büyük pay GPU'da.** Retina pencerede 4 kat kenar yumuşatmalı çizim yüzeyleri ve dokular. Mac'e
     özel bir çözünürlük ya da yumuşatma ayarı yapılmadı.
 
+### Blendshape'leri elle deneme (14 Aralık 2026)
+
+Kullanıcı istediği blendshape'e istediği değeri verip avatarda nasıl çalıştığına bakmak istedi.
+
+- **Yer.** Yan paneldeki "Blendshape'ler" kartının altında açılır "Elle dene" bölümü
+  (`mac-app/Sources/UI/AvatarStudioView.swift`: `WeightsCard`, `ManualShapes`, `ShapeGuide`).
+- **Seçmek.** "Blendshape ekle" menüsünde şekiller yüz bölgesine göre alt menülerde: Kaşlar, Gözler, Yanaklar,
+  Burun, Çene, Ağız. 55 şekil tek listede ekranın altından taşıyordu. Eklenen şekil menüde soluk görünüyor.
+- **Değer.** Her eklenen şeklin 0–1 kaydırıcısı, kaldırma düğmesi ve ne yaptığını anlatan bir satırı var
+  ("Left/Right" kişinin kendi solu/sağı). "Hepsini 0 yap", "Hepsini 1 yap", "Temizle".
+- **Nasıl uygulanıyor.** Her karede denetleyicinin verdiği ağırlıkların üstüne yazılıyor
+  (`FaceInputs.manual`, `AvatarRenderView.swift`). Seçilen şekil konuşmanın, canlı yüzün ve göz kırpmanın
+  verdiği değerin yerine geçiyor; geri kalan yüz oynamaya devam ediyor.
+  - "Yalnız bunlar çizilsin" açıkken öteki bütün ağırlıklar 0; şekil tek başına görünüyor.
+  - Değer, denetleyicinin dudak dolgusu gibi düzeltmelerinden sonra konuyor: çiziciye ham değer gidiyor.
+- **Görünürlük.** Elle değer varken tuvalde turuncu "Elle N blendshape" etiketi; üstteki canlı listede o şekiller
+  turuncu.
+- **Denendi** (U2): `browInnerUp`, `jawOpen`, `mouthSmileLeft`, "Yalnız bunlar", kaydırıcı, "Temizle".
+  `jawOpen` 1'de ağzın içinde dişler hemen hiç görünmüyor (bilinen açık).
+- Yalnız Mac uygulaması; ortak C++ kodu ve telefonlar değişmedi.
+
 ### Baş ve boyun: başı boyun üstünde çevirmek (11 Aralık 2026)
 
 Önceden avatarın boynu hiç oynamıyordu: telefonlarda ve Mac'te "baş dönüşü" kameranın başın etrafında

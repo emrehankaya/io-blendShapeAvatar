@@ -20,6 +20,11 @@ final class FaceInputs {
     /// Applied when `lightingStamp` changes.
     var lighting: [Float]?
     var lightingStamp = 0
+    /// Shapes given a weight by hand in the blendshape panel (shape index → weight), put in place of what the speech,
+    /// the live face and the blinks give for them.
+    var manual: [Int: Float] = [:]
+    /// Only the shapes set by hand are drawn: every other weight is 0.
+    var manualOnly = false
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
     /// How the avatar was drawn over the last second, for the performance card.
@@ -179,7 +184,11 @@ final class AvatarNSView: NSView {
             lightingShown = inputs.lightingStamp
             if let light = inputs.lighting, light.count == 9 { renderer.setLighting(light) }
         }
-        let w = controller.weights(now: t, heard: speechShown?.currentSeconds)
+        var w = controller.weights(now: t, heard: speechShown?.currentSeconds)
+        if !inputs.manual.isEmpty {
+            if inputs.manualOnly { w = [Float](repeating: 0, count: w.count) }
+            for (k, value) in inputs.manual where k < w.count { w[k] = value }
+        }
         inputs.note(w)
         renderer.setWeights(w, count: Int32(w.count))
         // The slow sway gives way to the person's own head turn while the camera follows their face: the avatar turns its

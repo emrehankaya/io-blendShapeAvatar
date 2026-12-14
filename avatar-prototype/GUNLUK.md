@@ -158,3 +158,10 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Python'la aynı avatarda istatistik olarak karşılaştırıldı: güç, ince doku, renk dalgalanması, spektrum ve renk
     payı birbirine çok yakın (güç oranı 1,00). Yeni test eklendi.
   - Mac'te yaklaşık 1 saniye sürüyor. Uygulamalar derlendi; telefonlarda henüz denenmedi.
+- Mac uygulaması: "Blendshape'ler" kartına "Elle dene" açılır bölümü eklendi. İstenen blendshape yüz bölgesine
+  göre alt menülerden (Kaşlar, Gözler, Yanaklar, Burun, Çene, Ağız) seçilip 0–1 arası değer veriliyor; avatar onu
+  konuşmanın, canlı yüzün ve göz kırpmanın yerine bu değerle çiziyor. Her şeklin altında ne yaptığı yazıyor.
+  - "Yalnız bunlar çizilsin": öteki bütün ağırlıklar 0, şekil tek başına görünüyor. "Hepsini 0/1 yap", "Temizle".
+  - Elle değer verilmişken tuvalde turuncu "Elle N blendshape" etiketi çıkıyor; listede o şekiller turuncu.
+  - Ekranda denendi (`browInnerUp`, `jawOpen`, `mouthSmileLeft`). `jawOpen` 1'de ağzın içinde dişler hemen hiç
+    görünmüyor (bilinen açık).
