@@ -3654,6 +3654,18 @@ Kullanıcı arayüzde süreçlerin ne kadar bellek tükettiğini görmek istedi;
 - **İlk okumalar** (U2, Ofis sahnesi, bu Mac): uygulama 530–552 MB, işlemci bir çekirdeğin %32–52'si; 112–120
   kare/sn (ekran 120 Hz); kare başına 0,3–0,6 ms işlemci; GPU'nun bitirmesi 6,4–10 ms. Konuşma videosu
   üretilirken kart onu "2 süreç, 34 MB" olarak gösterdi.
+- **Aynı gün, kullanıcının ikinci ekran kaydından sonra.**
+  - **60 kare/sn.** Mac ekranın yenilemesiyle 120 kare/sn çiziyordu; telefonlar en çok 60 (iPhone 30–60,
+    Android 60 Hz). Kullanıcı bütün platformlarda aynı olmasını istedi. Mac'in çizim döngüsü artık 30–60,
+    tercih 60 (`preferredFrameRateRange`). Konuşmanın değerleri saniyede 30 kare.
+  - **Sürüklerken genişleyen panel.** Bir kaydırıcı sürüklenirken panelin içeriği panelden geniş açılıyor, iki
+    yandan kesiliyordu. Dikey `ScrollView` içeriğini kendi genişliğine tutmuyor. Sütunun genişliği artık sabit
+    (332 pt); Işık kartının açıklaması da sarıyor.
+  - **Uzaklık sürüklenirken.** Kameranın uzaklığı çiziciye iş dosyasıyla verildiği için her değişiklikte avatar
+    baştan yükleniyordu. Kayıtta kare hızı 27'ye indi, bellek 705 MB'a çıktı. Artık kaydırıcı çeyrek saniye
+    durunca bir kez yükleniyor.
+  - Uygulamada: kart 60 kare/sn gösteriyor, kare başına 0,7 ms işlemci; panel pencerenin içinde. Kullanıcı
+    denedi: "daha iyi oldu".
 
 ### Baş ve boyun: başı boyun üstünde çevirmek (11 Aralık 2026)
 

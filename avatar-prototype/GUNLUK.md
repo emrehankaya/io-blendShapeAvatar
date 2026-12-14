@@ -128,4 +128,6 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Mac uygulaması: yan paneldeki taşma giderildi (ortak kaydırıcı satırı, panel 360 pt). Yeni "Performans" kartı
   uygulamanın, MediaPipe yardımcısının ve arka plan araçlarının bellek ve işlemcisini sistemden okuyor; kare hızı,
   kare süresi ve konuşma klibinin süreleri de görünüyor.
+- Mac uygulaması da 60 kare/sn ile sınırlandı (telefonlar gibi). Kaydırıcı sürüklenirken genişleyen panel
+  düzeltildi; "Uzaklık" sürüklenirken avatar her adımda yeniden yüklenmiyor.
 

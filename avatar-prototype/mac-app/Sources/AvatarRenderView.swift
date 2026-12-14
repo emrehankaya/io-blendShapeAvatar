@@ -68,12 +68,25 @@ final class AvatarNSView: NSView {
 
     func show(avatarFolder: URL, scene: String, framing: Double) {
         guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || renderer == nil else { return }
+        // The camera's distance is in the job the renderer is built from, so a new distance means a new renderer
+        // (the avatar loaded again, about a third of a second). While the distance slider is dragged that happened at
+        // every step: 27 frames a second and the app's memory up to 705 MB (14 Dec 2026). Only the distance
+        // changing: build once it has stood still for a quarter of a second.
+        let onlyFraming = renderer != nil && avatarFolder == self.avatarFolder && scene == self.scene
         if scene != self.scene { inputs.lighting = nil }     // another scene: its own light until the panel says otherwise
         self.avatarFolder = avatarFolder
         self.scene = scene
         self.framing = framing
-        rebuild()
+        pendingRebuild?.cancel()
+        if onlyFraming {
+            let work = DispatchWorkItem { [weak self] in self?.rebuild() }
+            pendingRebuild = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        } else {
+            rebuild()
+        }
     }
+    private var pendingRebuild: DispatchWorkItem?
 
     private func pixelSize() -> (Int, Int) {
         let scale = window?.backingScaleFactor ?? 2
@@ -109,6 +122,9 @@ final class AvatarNSView: NSView {
         onLighting?(own)
         lightingShown = -1                              // the light set by hand, if any, again on the new renderer
         let link = displayLink(target: self, selector: #selector(step))
+        // At most 60 frames a second, as on the phones (iPhone: 30 to 60; Android asks its display for 60 Hz): the
+        // speech gives 30 frames a second, and a 120 Hz display drew twice the frames for nothing (14 Dec 2026).
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         self.link = link
     }

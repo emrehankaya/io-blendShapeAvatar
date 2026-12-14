@@ -31,6 +31,8 @@ struct AvatarStudioView: View {
     @State private var sceneLightValues: [Float] = []
     @State private var copied = false
 
+    static let panelWidth: CGFloat = 360
+
     init(item: AvatarItem, library: AvatarLibrary, maker: Maker) {
         self.item = item
         self.library = library
@@ -55,9 +57,12 @@ struct AvatarStudioView: View {
                     WeightsCard(inputs: inputs)
                     exportCard
                 }
+                // A vertical ScrollView does not hold its content to its own width: while a slider was dragged the
+                // column grew past the panel and was cut off on both sides (14 Dec 2026). The column's width is fixed.
+                .frame(width: Self.panelWidth - 28)
                 .padding(14)
             }
-            .frame(width: 360)
+            .frame(width: Self.panelWidth)
             .background(.background)
         }
         .onAppear { startMeasuring() }
@@ -207,7 +212,7 @@ struct AvatarStudioView: View {
                         .help("Işığı sahne dosyası satırları olarak panoya kopyalar; sahnenin kendisi bu ışıkla güncellenebilir.")
                 }
                 Text("Ayarlar bu sahne için saklanır; konuşma videosu da bu ışıkla çizilir.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Avatar yüklenince sahnenin ışığı burada ayarlanır.").font(.caption).foregroundStyle(.secondary)
             }
