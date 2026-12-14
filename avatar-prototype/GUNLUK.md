@@ -104,7 +104,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Mac canlı kipinde göz kapatınca avatarın gözü kapanmıyordu.
   - MediaPipe kapalı gözü 0,43–0,70 kırpma ve aşağı bakış olarak okuyor; Mac'te kapak kazancı yoktu.
   - Kapak kazancı eklendi; aşağı bakış indirimi yarıya düştü.
-  - Kapak kapandıkça bakış sönüyor (ortak çizici).  - Kullanıcı canlı kipte denedi: gözler kapanıyor, düzgün çalışıyor.
+  - Kapak kapandıkça bakış sönüyor (ortak çizici).
+  - Kullanıcı canlı kipte denedi: gözler kapanıyor, düzgün çalışıyor.
 - Dişler gösterilince avatar alt dişleri göstermiyordu (Mac canlı kip).
   - MediaPipe alt dudağın inişini üst dudağın kalkması olarak okuyor (ARKit'li iPhone kayıtlarıyla karşılaştırıldı).
   - Dudak aralığı yüz noktalarından ölçülüyor; çene kapalıyken eksik kalan aralık alt dudağa veriliyor (ortak kontrol kodu).
@@ -149,7 +150,7 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   Mac'te avatar yapım akışına eklendi; kitaplıktaki iki avatara uygulandı.
   - İlk denemeler yanaklardan sakal gölgesi, alından kırışık çizgileri taşıdı; doku bu yüzden alının
     istatistiğinden üretiliyor, parçalar kopyalanmıyor.
-  - Telefonlarda (ortak C++ pişirme) boyun hâlâ tek ton.
+  - Telefonlarda (ortak C++ pişirme) boyun o sırada hâlâ tek tondu (aşağıda taşındı).
   - Kullanıcı ilk sürümü öncekinden iyi ama lekeli buldu. Doku alnın kaş ve saç çizgisine yakın kenarlarından kıl
     da taşıyordu. Artık alnın ortasından, en temiz parçalardan alınıyor; renk dalgalanması yarıya indi.
 - Aynı deri dokusu telefonlara taşındı (ortak C++, `core/src/skin_grain.cpp`): iPhone ve Android avatarı pişirdikten
