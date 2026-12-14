@@ -137,7 +137,8 @@ final class AvatarNSView: NSView {
         let live = inputs.live
         if let live, live.restStamp != restStamp {           // the person's resting face was measured (anew)
             restStamp = live.restStamp
-            controller.setLiveGains(LiveCamera.avatarGains, mirror: false)
+            controller.setLiveGains(LiveCamera.avatarGains.merging(LiveCamera.lidGains(names: live.names, rest: live.rest)) { $1 },
+                                    mirror: false)
             controller.setLiveSeal(LiveCamera.avatarLipSeal, most: LiveCamera.avatarLipSealMost, mirror: false)
             controller.setLiveRest(names: live.names, values: live.rest, mirror: false)
         }

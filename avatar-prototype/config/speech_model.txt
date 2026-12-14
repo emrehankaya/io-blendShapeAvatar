@@ -12,6 +12,8 @@ smooth_ms 36            # low-pass time constant; 0 = off
 # map <model output> <avatar shape> [gain]
 #   Outputs that are not listed drive the avatar shape with the same name, if the avatar has one.
 #   An output may be listed more than once to drive several shapes; "-" as the shape drops it.
+# offset <avatar shape> <value>
+#   Added to the shape after the map lines, before the clamp.
 map _neutral -
 
 # The brows, both sides together. The network raises the left outer brow about twice as far as the right one
@@ -26,3 +28,53 @@ map browDownLeft browDownLeft 0.6
 map browDownLeft browDownRight 0.6
 map browDownRight browDownLeft 0.6
 map browDownRight browDownRight 0.6
+
+# The gaze, both eyes together. With no sound the network looks up and to the avatar's left
+# (eyeLookUp 0.23 and 0.22, eyeLookOutLeft 0.14 and eyeLookInRight 0.12, the opposite shapes about 0.04), and
+# while it speaks it moves from there by only a few hundredths: that rest is the gaze of the people it learnt
+# from, not where this avatar should look. So the gaze is taken as two numbers, up (eyeLookUp - eyeLookDown)
+# and towards the avatar's left (eyeLookOutLeft - eyeLookInLeft, eyeLookInRight - eyeLookOutRight), each the
+# mean of the two eyes, less what the network gives for silence (0.189 up, 0.088 to the left; a 2 s silent
+# WAV): the avatar looks straight ahead at rest, and the network's own movement is kept as it is. Above 0 it
+# goes to the up or the left shapes, below 0 to the down or the right ones (the clamp keeps the other at 0).
+map eyeLookUpLeft eyeLookUpLeft 0.5
+map eyeLookUpLeft eyeLookUpRight 0.5
+map eyeLookUpLeft eyeLookDownLeft -0.5
+map eyeLookUpLeft eyeLookDownRight -0.5
+map eyeLookUpRight eyeLookUpLeft 0.5
+map eyeLookUpRight eyeLookUpRight 0.5
+map eyeLookUpRight eyeLookDownLeft -0.5
+map eyeLookUpRight eyeLookDownRight -0.5
+map eyeLookDownLeft eyeLookUpLeft -0.5
+map eyeLookDownLeft eyeLookUpRight -0.5
+map eyeLookDownLeft eyeLookDownLeft 0.5
+map eyeLookDownLeft eyeLookDownRight 0.5
+map eyeLookDownRight eyeLookUpLeft -0.5
+map eyeLookDownRight eyeLookUpRight -0.5
+map eyeLookDownRight eyeLookDownLeft 0.5
+map eyeLookDownRight eyeLookDownRight 0.5
+offset eyeLookUpLeft -0.189
+offset eyeLookUpRight -0.189
+offset eyeLookDownLeft 0.189
+offset eyeLookDownRight 0.189
+# Towards the avatar's left: out for the left eye, in for the right one.
+map eyeLookOutLeft eyeLookOutLeft 0.5
+map eyeLookOutLeft eyeLookInRight 0.5
+map eyeLookOutLeft eyeLookInLeft -0.5
+map eyeLookOutLeft eyeLookOutRight -0.5
+map eyeLookInRight eyeLookOutLeft 0.5
+map eyeLookInRight eyeLookInRight 0.5
+map eyeLookInRight eyeLookInLeft -0.5
+map eyeLookInRight eyeLookOutRight -0.5
+map eyeLookInLeft eyeLookOutLeft -0.5
+map eyeLookInLeft eyeLookInRight -0.5
+map eyeLookInLeft eyeLookInLeft 0.5
+map eyeLookInLeft eyeLookOutRight 0.5
+map eyeLookOutRight eyeLookOutLeft -0.5
+map eyeLookOutRight eyeLookInRight -0.5
+map eyeLookOutRight eyeLookInLeft 0.5
+map eyeLookOutRight eyeLookOutRight 0.5
+offset eyeLookOutLeft -0.088
+offset eyeLookInRight -0.088
+offset eyeLookInLeft 0.088
+offset eyeLookOutRight 0.088

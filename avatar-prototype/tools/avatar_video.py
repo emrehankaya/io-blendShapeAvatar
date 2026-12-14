@@ -10,7 +10,8 @@ Mac's Filament renderer, the code the phones draw with, one picture per frame of
 What moves the face is the app's own way from sound to blendshapes, and nothing else: core/build/speech_cli runs the
 shared speech code (the network of assets/core/speech_model.pack and the controller after it) on each WAV file and
 gives the weights of the avatar's shapes over time, in the avatar's own order (assets/core/render_ict/
-blendshapes.txt). That is the mouth, and the blinks, brows, smiles and glances the controller adds. The WAV files
+blendshapes.txt). That is the mouth, the brows, smiles and the network's small eye movements, and the blinks the
+controller adds (the eyes turn as the renderer reads their eyeLook weights). The WAV files
 are played one after another; left out, they are three of the app's sample clips (ios-capture/Resources), the ones
 in which the face moves most.
 

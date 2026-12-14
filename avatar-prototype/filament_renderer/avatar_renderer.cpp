@@ -188,11 +188,12 @@ struct Renderer::Impl {
         return out;
     }
 
-    // rest (x, y, z per vertex) moved by the shapes' weights, into the vertex buffer's positions; then, where the
-    // mesh has shares of the head's turn (see prepareTurn), turned with the head, and its tangent frames (frames,
-    // the rest ones, into buffer frameBuffer) with it.
+    // rest (x, y, z per vertex) moved by the shapes' weights, into the vertex buffer's positions; with eyes (the
+    // avatar's own mesh), its eyeballs turned in their sockets (see gazed); then, where the mesh has shares of the
+    // head's turn (see prepareTurn), turned with the head, and its tangent frames (frames, the rest ones, into buffer
+    // frameBuffer) with it.
     void move(VertexBuffer* vertices, const float* rest, size_t n, const std::vector<Moves>& moves, const std::vector<float>& weights,
-              const std::vector<uint8_t>* share = nullptr, const quatf* frames = nullptr, int frameBuffer = -1) {
+              const std::vector<uint8_t>* share = nullptr, const quatf* frames = nullptr, int frameBuffer = -1, bool eyes = false) {
         auto* moved = new std::vector<float>(rest, rest + n * 3);
         float* p = moved->data();
         for (size_t k = 0; k < moves.size() && k < weights.size(); k++) {
@@ -205,6 +206,15 @@ struct Renderer::Impl {
                 at[0] += w * by[3 * j]; at[1] += w * by[3 * j + 1]; at[2] += w * by[3 * j + 2];
             }
         }
+        eyes = eyes && eyeOf.size() == n;
+        const bool gazing = eyes && eyesTurned;
+        if (gazing)
+            for (size_t i = 0; i < n; i++) {
+                const int e = eyeOf[i];
+                if (e < 0) continue;
+                const float3 v = eyeCentre[e] + eyeTurn[e] * (float3{p[3 * i], p[3 * i + 1], p[3 * i + 2]} - eyeCentre[e]);
+                p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
+            }
         const bool turning = turned && share && share->size() == 2 * n;
         if (turning) {
             const uint8_t* sh = share->data();
@@ -219,15 +229,19 @@ struct Renderer::Impl {
         }
         vertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(moved->data(), moved->size() * sizeof(float),
             [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, moved));
-        if (frames && frameBuffer >= 0 && share && share->size() == 2 * n && (turning || turnShown)) {
+        const bool headFrames = share && share->size() == 2 * n && (turning || turnShown);
+        if (frames && frameBuffer >= 0 && (headFrames || (eyes && (gazing || eyesShown)))) {
             auto* q = new std::vector<quatf>(frames, frames + n);
-            if (turning) {
-                const uint8_t* sh = share->data();
+            if (turning || gazing) {
+                const uint8_t* sh = turning ? share->data() : nullptr;
                 for (size_t i = 0; i < n; i++) {
-                    const uint8_t a = sh[2 * i], b = sh[2 * i + 1];
-                    if (!a && !b) continue;
+                    const uint8_t a = sh ? sh[2 * i] : 0, b = sh ? sh[2 * i + 1] : 0;
+                    const int e = gazing ? eyeOf[i] : -1;
+                    if (!a && !b && e < 0) continue;
+                    quatf t = (*q)[i];
+                    if (e >= 0) t = eyeTurnQ[e] * t;
+                    if (a || b) t = neckTurns[a] * headTurns[b] * t;
                     // The sign of w carries the frame's handedness (Filament's tangent quaternions): kept as it was.
-                    quatf t = neckTurns[a] * headTurns[b] * (*q)[i];
                     (*q)[i] = (t.w < 0) == ((*q)[i].w < 0) ? t : -t;
                 }
             }
@@ -329,9 +343,71 @@ struct Renderer::Impl {
         steps(head, headSteps, headTurns);
         steps(neck, neckSteps, neckTurns);
     }
+
+    // ---- the eyes in their sockets (the eyeLook shapes) ----------------------------------------------------------
+    // The template's eyeLook shapes move only the skin around the eyes (the lids follow the gaze); the eyeballs do
+    // not move in them. So each eyeball is turned here, as a whole, about the centre of its globe (eyeCoordinates),
+    // by the eyeLook weights of its own side: at a weight of 1 an eye turns GAZE_OUT degrees towards its own side
+    // (eyeLookOut), GAZE_IN towards the nose, GAZE_UP up and GAZE_DOWN down; first up or down, then to the side.
+    // ARKit and MediaPipe give no angles for their weights; these are within the range a person's eyes turn
+    // without the head (about 45 degrees to the side, 35 down, 30 up). Its iris (vertex colours), its frame and
+    // its occlusion go with it; the lashes and the lids' shadow belong to the lids and stay.
+    // As the eye's lid shuts (eyeBlink, with its rest dose) the turn fades out: from GAZE_LID_FROM to GAZE_LID_TO,
+    // smoothly, none left at a shut eye. A shut eye's gaze cannot be seen, and MediaPipe reads an eye that is shut as
+    // one looking down (eyeLookDown 0.34 to 0.80 in the user's video): turned down, the iris sat in the gap of a lid
+    // nearly shut and the eye looked open.
+    static constexpr float GAZE_OUT = 30, GAZE_IN = 30, GAZE_UP = 25, GAZE_DOWN = 30;
+    static constexpr float GAZE_LID_FROM = 0.35f, GAZE_LID_TO = 0.85f;
+    int lidShape[2] = {-1, -1};                                     // per eye: eyeBlink
+    std::vector<int8_t> eyeOf;              // per avatar vertex: 0 on the left eyeball, 1 on the right, -1 elsewhere
+    float3 eyeCentre[2] = {{0, 0, 0}, {0, 0, 0}};
+    bool eyeFound[2] = {false, false};
+    int gazeShape[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};    // per eye: eyeLookOut, In, Up, Down
+    mat3f eyeTurn[2];
+    quatf eyeTurnQ[2] = {quatf{1, 0, 0, 0}, quatf{1, 0, 0, 0}};
+    bool eyesTurned = false, eyesShown = false;
+
+    void findGaze(const std::vector<std::string>& names) {
+        const char* kinds[4] = {"eyeLookOut", "eyeLookIn", "eyeLookUp", "eyeLookDown"};
+        const char* sides[2] = {"Left", "Right"};
+        for (int e = 0; e < 2; e++) {
+            lidShape[e] = -1;
+            for (size_t i = 0; i < names.size() && i < shapeCount; i++)
+                if (names[i] == std::string("eyeBlink") + sides[e]) lidShape[e] = (int) i;
+        }
+        for (int e = 0; e < 2; e++)
+            for (int k = 0; k < 4; k++) {
+                gazeShape[e][k] = -1;
+                const std::string want = std::string(kinds[k]) + sides[e];
+                for (size_t i = 0; i < names.size() && i < shapeCount; i++)
+                    if (names[i] == want) gazeShape[e][k] = (int) i;
+            }
+    }
+    // The eyes' turns for the weights w. The left eye is the one on +x (the avatar's own left).
+    void gazed(const std::vector<float>& w) {
+        eyesTurned = false;
+        const float rad = (float) M_PI / 180.0f;
+        for (int e = 0; e < 2; e++) {
+            auto at = [&](int k) {
+                const int i = gazeShape[e][k];
+                return i >= 0 && (size_t) i < w.size() ? std::fmin(std::fmax(w[(size_t) i], 0.0f), 1.0f) : 0.0f;
+            };
+            const int lid = lidShape[e];
+            const float open = 1.0f - smooth(GAZE_LID_FROM, GAZE_LID_TO, lid >= 0 && (size_t) lid < w.size() ? w[(size_t) lid] : 0.0f);
+            const float out = open * (GAZE_OUT * at(0) - GAZE_IN * at(1));     // degrees towards the eye's own side
+            const float side = e == 0 ? out : -out;                              // degrees towards +x
+            const float up = open * (GAZE_UP * at(2) - GAZE_DOWN * at(3));
+            eyeTurnQ[e] = quatf::fromAxisAngle(float3{0, 1, 0}, side * rad) * quatf::fromAxisAngle(float3{1, 0, 0}, -up * rad);
+            eyeTurn[e] = mat3f(eyeTurnQ[e]);
+            if (eyeFound[e] && (side != 0 || up != 0)) eyesTurned = true;
+        }
+    }
+
     // Every moving mesh, for the weights w (already with the rest doses): the avatar, the lashes, the hair.
     void upload(const std::vector<float>& w) {
-        move(avatarVertices, (const float*) positions.data(), (size_t) job.vertexCount, avatarMoves, w, &avatarShare, quats.data(), 1);
+        gazed(w);
+        move(avatarVertices, (const float*) positions.data(), (size_t) job.vertexCount, avatarMoves, w, &avatarShare, quats.data(), 1, true);
+        eyesShown = eyesTurned;
         if (hasLashes) move(lashVertices, lashPositions.data(), lashPositions.size() / 3, lashMoves, w, &lashShare);
         for (auto& piece : hairPieces)
             if (piece->moving || turned || turnShown)
@@ -375,6 +451,8 @@ struct Renderer::Impl {
             if (p.material == "eye") eyes[p.name.substr(0, p.name.find(':'))].push_back(&p);
         double rimSum = 0, measured = 0;
         int rimCount = 0, globes = 0;
+        eyeOf.assign((size_t) job.vertexCount, -1);
+        eyeFound[0] = eyeFound[1] = false;
         for (const auto& [name, group] : eyes) {
             std::vector<uint32_t> verts;
             std::map<uint32_t, int> bands;          // bit 1: in the iris band, bit 2: in the white
@@ -416,6 +494,13 @@ struct Renderer::Impl {
             if (!solved) continue;
             double c[3] = {m[0][4] / m[0][0], m[1][4] / m[1][1], m[2][4] / m[2][2]};
             double radius = std::sqrt(std::max(m[3][4] / m[3][3] + c[0] * c[0] + c[1] * c[1] + c[2] * c[2], 0.0));
+            // The eye turns about the globe's centre (see gazed).
+            const int side = name.find("Left") != std::string::npos ? 0 : name.find("Right") != std::string::npos ? 1 : -1;
+            if (side >= 0) {
+                eyeCentre[side] = float3{(float) c[0], (float) c[1], (float) c[2]};
+                eyeFound[side] = true;
+                for (uint32_t v : verts) eyeOf[v] = (int8_t) side;
+            }
             if (job.irisRadius > 0 && radius > 0) {     // the person's own iris: so many metres across on this globe
                 measured += std::asin(std::min(job.irisRadius / radius, 0.95)) / (M_PI / 4);
                 globes++;
@@ -994,6 +1079,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         delete orientation;
         s.findAnchors();
         s.measureLips(shared);
+        s.findGaze(blendshapeNames(shared));
         s.lastWeights.assign(s.shapeCount, 0.0f);
         s.colors.assign(n * 4, 255);
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];

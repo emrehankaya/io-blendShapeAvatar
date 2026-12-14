@@ -3845,6 +3845,78 @@ renkli doku, gölgede kalan tarafta parlıyordu.
 **Sonuç:** halka iki kulakta da kalktı, ön ve şakaklar değişmedi. Kitaplıktaki U2 bununla yeniden yapıldı
 (`out/hair_video/U2/avatar_ring/`).
 
+### Gözler bakışla dönüyor (14 Aralık 2026)
+
+Kullanıcı, elimizdeki blendshape değerlerinde göz hareketi olup olmadığını sordu; varsa onların da oynatılmasını istedi.
+
+- **Değerlerde ne var.** Ses modelinin 52 çıktısında gözün 14 kanalı var: `eyeBlink`, `eyeSquint`, `eyeWide` ve sekiz
+  bakış kanalı (`eyeLookUp/Down/In/Out`, iki göz). Hepsi avatara zaten ulaşıyordu.
+- **Neden görünmüyordu.** ICT şablonunun `eyeLook` şekilleri yalnız göz çevresindeki deriyi oynatıyor. Örneğin
+  `eyeLookDown` üst kapağı 7,7 mm indiriyor, ama göz kürelerinin hiçbir köşe noktası bu şekillerde kımıldamıyor.
+  Yani bakış değeri gelse de göz hep düz karşıya bakıyordu. Bu, canlı kip için de geçerliydi (ARKit, MediaPipe).
+- **Ne değişti: çizici (`filament_renderer/avatar_renderer.cpp`, Mac + iPhone + Android ortak).**
+  - Her göz küresi, `eyeCoordinates`'in zaten oturttuğu kürenin merkezi etrafında bir bütün olarak döndürülüyor.
+  - Dönüş, o gözün kendi `eyeLook` ağırlıklarından geliyor. Ağırlık 1'de göz kendi yanına (`Out`) 30°, burna
+    doğru (`In`) 30°, yukarı 25°, aşağı 30° dönüyor.
+  - ARKit ve MediaPipe ağırlıkları açıya çevirmiyor. Bu açılar, gözün baş dönmeden rahatça gidebildiği aralığın
+    içinde seçildi (yana ~45°, aşağı ~35°, yukarı ~30°).
+  - İris, gözün çerçevesi (ışık) ve ortam gölgesi gözle birlikte dönüyor. Kirpikler ve kapağın gölgesi kapağa
+    ait olduğu için yerinde kalıyor.
+  - Göz dönüşü baş ve boyun dönüşünden önce uygulanıyor; böylece göz başla birlikte de dönüyor.
+- **Konuşma (`config/speech_model.txt`).**
+  - Model sessizlikte bile yukarı ve avatarın soluna bakıyor: `eyeLookUp` 0,23 ve 0,22, `eyeLookOutLeft` 0,14,
+    `eyeLookInRight` 0,12. Bu, modelin öğrendiği kişilerin bakışı; avatarın bakması gereken yer değil.
+  - Konuşurken bakış buradan yalnız birkaç yüzde oynuyor.
+  - Ayar dosyasına `offset <şekil> <değer>` satırı eklendi (`core/src/speech.cpp`, bütün klip ve akış).
+  - Bakış artık iki sayı olarak alınıyor: yukarı (`Up − Down`) ve avatarın soluna (`OutLeft − InLeft`,
+    `InRight − OutRight`). Her biri iki gözün ortalaması, yani gözler birlikte dönüyor.
+  - Sessizlikteki değer (yukarı 0,189, sola 0,088; 2 sn sessiz WAV) bu iki sayıdan çıkarılıyor. Böylece avatar
+    dinlenmede karşıya bakıyor; modelin kendi hareketi olduğu gibi (kazanç 1) kalıyor.
+  - Akışla bütün klip yine birebir aynı (fark 0).
+  - Ayar dosyası iPhone'a ve Android'e kopyalandı; Mac uygulaması iPhone'unkini kullanıyor.
+- **Ne kadar hareket.** Paketteki 10 klipte modelin bakışı yukarı/aşağı −2,3° ile +2,4°, yana −0,6° ile +1,3°
+  arasında (%98'i ±1,8° içinde). Konuşmanın vurgularında göz hafifçe kalkıyor. Bu küçük bir hareket: model bakış
+  için ayrı bir şey (bakışı kaydırma, başka yere bakma) üretmiyor.
+- **Denetlenenler.**
+  - Mac'te avatar dört yöne ve yandan bakan kamerayla çizildi; iris her seferinde doğru yöne gidiyor.
+  - Konuşma videosu çizildi: `--more-expressions` ile, elle yazılmış bakışlar da var
+    (`out/hair_video/IMG_1183_eyes/avatar_eyes.mp4`).
+  - Mac, iPhone (imzasız) ve Android uygulamaları derleniyor. Telefonlara kurulmadı, telefonda denenmedi.
+  - Canlı kipte gerçek bir yüzle denenmedi.
+- **Mac uygulamasının Core ML yolu.**
+  - Mac uygulamasında varsayılan konuşma yolu "Core ML (mlpackage)". Bu yol ağdan sonrasını Swift'te kendisi
+    yapıyordu ve `speech_model.txt`'yi okumuyordu. Bu yüzden ne kaş eşitlemesi (11 Aralık) ne de bakış düzeltmesi
+    orada geçerliydi; göz dönmeye başlayınca avatar konuşurken yukarı ve sola bakacaktı.
+  - Ağdan sonraki şekillendirme ortak koddan ayrı bir işleve alındı: `avc_speech_shape` (`core/src/speech.cpp`,
+    `shape_clip`). Bu işlev ayar satırlarını, çene kazancını, sınırı, yumuşatmayı ve M/B/P kapanmasını yapıyor.
+  - Core ML yolu (`SpeechDriver.swift`, Mac ve iPhone) artık ağı Core ML ile çalıştırıp şekillendirmeyi bu
+    işleve bırakıyor; iki yol yalnız ağda ayrılıyor.
+  - `speech_cli` bunu her klipte kendisi denetliyor: ağın puanları `avc_speech_shape`'ten geçince bütün klibin
+    kareleriyle birebir aynı çıkıyor (fark 0, M/B/P kapanmaları dahil).
+  - Mac uygulaması yeniden derlenip yeniden açıldı. Core ML yolunda klip çalarken göz düz karşıya bakıyor.
+- **Canlı kipte göz kapanmıyordu (Mac).**
+  - Kullanıcı Mac'in canlı kipinde gözünü kapattığında avatarın gözünün yarı açık kalıp aşağı baktığını gösterdi.
+    Sorun göz dönüşüyle görünür olmuştu.
+  - Kullanıcının videosu IMG_1183 MediaPipe ile ölçüldü: 3405 kare. Kapalı gözler, kapak noktaları arası en dar
+    %3, şöyle çıktı:
+    - `eyeBlink` 0,43–0,70 (ortanca 0,53), yani 1'e hiç varmıyor;
+    - `eyeLookDown` 0,34–0,80 (ortanca 0,55), yani MediaPipe kapalı gözü aşağı bakıyor sanıyor.
+  - Mac kapaktan aşağı bakışın yarısını düşüyordu (11 Aralık, "Baygın gözler"). Kapağa kalan değer 0,17–0,40
+    oluyordu. Android'deki kapak kazancı Mac'te hiç yoktu. Göz dönmezken yarı açık kapağın arasında beyaz
+    görünüyordu; aşağı dönen gözde iris tam o aralığa geldi ve göz açık gibi göründü.
+  - **Ne değişti.**
+    - `LiveCamera.swift`: aşağı bakışın yarısı yerine dörtte biri düşülüyor (`blinkPerLookDown` 0,25).
+    - Kapağa Android'deki gibi kişinin dinlenme değerine göre bir kazanç veriliyor (`lidGains`): kapak değeri 0,33'e
+      ulaşınca göz tam kapanıyor. 0,33, videodaki kapalı karelerin alt çeyreği.
+    - Çizicide kapak kapandıkça bakış sönüyor: `eyeBlink` 0,35'ten 0,85'e kadar yumuşakça, kapalı gözde bakış hiç
+      kalmıyor (Mac + iPhone + Android ortak).
+  - **Videoda sonuç.**
+    - Kapalı karelerin yarısında avatarın gözü tam kapanıyor; onda dokuzunda en az %73 kapalı.
+    - Kişinin gözü açık, aşağı bakarken (`eyeLookDown` > 0,5) kapak ortanca %0–22 iniyor.
+    - İki durumu bu değerler tam ayıramıyor: aşağı bakan karelerin en kapalı onda biri avatarda da kapanıyor.
+  - Mac'te çizilerek denendi. Kullanıcı Mac'in canlı kipinde denedi ve gözlerin artık kapandığını, düzgün
+    çalıştığını söyledi ("Gözler artık kapanıyor, düzgün çalışıyor", 14 Aralık 2026).
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

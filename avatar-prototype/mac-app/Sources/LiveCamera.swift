@@ -21,11 +21,32 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     static let avatarLipSealMost: Float = 0.04
 
     /// MediaPipe's eyeBlink rises as the eye looks down (the upper lid follows the eye): in the frames of a video
-    /// filmed with the phone in hand, eyeLookDown 0.75 came with eyeBlink 0.5, 0.1 with 0.1; about half of the look
-    /// down. The avatar's eyeLookDown shape lowers its upper lid itself, and the two together shut the avatar's eyes
-    /// while the person only looked at the screen below the camera: sleepy, heavy lids. So the lid is given only the
-    /// blink beyond what the look down explains, eye by eye.
-    static let blinkPerLookDown: Float = 0.5
+    /// filmed with the phone in hand, eyeLookDown 0.75 came with eyeBlink 0.5, 0.1 with 0.1. The avatar's eyeLookDown
+    /// shape lowers its upper lid itself, and the two together shut the avatar's eyes while the person only looked
+    /// at the screen below the camera: sleepy, heavy lids. So the lid is given the blink less a part of the look down,
+    /// eye by eye. But MediaPipe also reads an eye that is shut as one looking down: in the user's video IMG_1183
+    /// (3405 frames, 14 Dec 2026) the shut eyes gave eyeBlink 0.43 to 0.70 with eyeLookDown 0.34 to 0.80. Half of
+    /// the look down (as until 14 Dec) left those lids at 0.17 to 0.40, the avatar's eyes half open; a quarter keeps
+    /// what separates a shut eye from one looking down (lidGains).
+    static let blinkPerLookDown: Float = 0.25
+    /// MediaPipe never reports a shut eye as 1, so the lids get a gain (as on Android, LiveFace.lidGains): such that a
+    /// lid value of lidShut (after blinkPerLookDown) shuts the avatar's eye, whatever the eye's resting value. In
+    /// IMG_1183 a quarter of the shut frames were under 0.32 (left eye) and 0.33 (right); with 0.33 half of the shut
+    /// frames shut the avatar's eye fully and nine in ten at least 0.73 of the way, while in frames where the person
+    /// looks down with the eyes open (eyeLookDown over 0.5) the lids close 0 to 0.22 of the way in the middle (the
+    /// avatar's own eyeLookDown lowers them a little more). The core stops a lid at shut. Empty until the resting face
+    /// is known: the rest would count.
+    static let lidShut: Float = 0.33
+    static func lidGains(names: [String], rest: [Float]) -> [String: Float] {
+        guard !rest.isEmpty else { return [:] }
+        var gains: [String: Float] = [:]
+        for name in ["eyeBlinkLeft", "eyeBlinkRight"] {
+            guard let i = names.firstIndex(of: name), i < rest.count else { continue }
+            let resting = min(max(rest[i], 0), 0.6)            // the core takes a rest above 0.6 as 0.6
+            gains[name] = min((1 - resting) / max(lidShut - resting, 0.12), 4.5)
+        }
+        return gains
+    }
     static func lidsApartFromGaze(names: [String], values: [Float]) -> [Float] {
         var out = values
         for side in ["Left", "Right"] {

@@ -89,3 +89,20 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Ayarlar sahne başına saklanıyor; konuşma videosu da bu ışıkla çiziliyor.
   - Ortak çizicide `setLighting`; telefonlar da kullanabilir.
 - Değişiklikler dört commit halinde `prototype` dalına gönderildi.
+
+## 14 Aralık 2026
+
+- Gözler artık bakışla dönüyor (Mac, iOS, Android ortak çizici).
+  - Ses modeli ve canlı kip `eyeLook` değerlerini zaten veriyordu. Ancak şablonun bu şekilleri yalnız kapağı
+    oynatıyordu; göz küresi hep düz bakıyordu.
+  - Göz küresi kendi merkezi etrafında dönüyor: ağırlık 1'de yana 30°, yukarı 25°, aşağı 30°.
+- Konuşmada modelin sabit bakışı çıkarıldı (`offset` ayarı): sessizlikte yukarı ve sola bakıyordu, artık karşıya
+  bakıyor. İki göz birlikte dönüyor; modelin kendi hareketi küçük (±2°).
+- Mac uygulamasının "Core ML" konuşma yolu ayar dosyasını okumuyordu (kaş eşitlemesi de oraya hiç gitmemişti).
+  - Ağdan sonraki şekillendirme ortak C++ koduna alındı (`avc_speech_shape`); iki yol yalnız ağda ayrılıyor.
+  - Mac uygulaması yeniden derlenip açıldı.
+- Mac canlı kipinde göz kapatınca avatarın gözü kapanmıyordu.
+  - MediaPipe kapalı gözü 0,43–0,70 kırpma ve aşağı bakış olarak okuyor; Mac'te kapak kazancı yoktu.
+  - Kapak kazancı eklendi; aşağı bakış indirimi yarıya düştü.
+  - Kapak kapandıkça bakış sönüyor (ortak çizici).  - Kullanıcı canlı kipte denedi: gözler kapanıyor, düzgün çalışıyor.
+

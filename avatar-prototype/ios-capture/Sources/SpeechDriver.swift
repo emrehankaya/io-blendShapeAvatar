@@ -9,24 +9,18 @@ import Foundation
 /// from the rig instead of a fixed ×10), limiting to 0…1, smoothing, and closing the lips where
 /// the clip comes with M/B/P timings.
 ///
-/// The path this replaced is kept as `.coreML` for checking one against the other on a phone: the
-/// main app's own mel code and Core ML model (Sources/Audio, copied), shaped here in Swift.
+/// The path this replaced is kept as `.coreML` for checking one against the other: the main app's
+/// own mel code and Core ML model (Sources/Audio, copied) run the network, and what comes after it
+/// is the shared C++ code's shaping (avc_speech_shape), so the two differ only in the network.
 enum SpeechDriver {
     enum Engine { case shared, coreML }
-
-    struct Settings {
-        var jawOpeningMM = 10.0     // how far a model output of 0.1 should open the lips
-        var clamp = true
-        var smoothMS = 36.0         // one-pole low-pass time constant; 0 = off
-        var useClosures = true
-    }
 
     struct Take {
         let fps: Double
         let frames: [[Float]]            // avatar order (AvatarScene.blendshapeNames)
         let modelNames: [String]
         let modelScores: [[Double]]      // straight from the model
-        let shapedScores: [[Double]]     // model order, after gain, limit, smoothing and closures (.coreML only)
+        let shapedScores: [[Double]]     // model order, after gain, limit, smoothing and closures (no longer made: empty)
         let jawGain: Double
         let closureCount: Int
         let secondsMel: Double
@@ -53,9 +47,6 @@ enum SpeechDriver {
         struct Closure: Decodable { let t0: Double; let t1: Double }
         let closures: [Closure]
     }
-
-    /// Shapes that pull the lips apart; faded out while the lips must be shut.
-    private static let openers = ["mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"]
 
     static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = .shared) async throws -> Take {
         switch engine {
@@ -93,11 +84,16 @@ enum SpeechDriver {
                     secondsMel: take.seconds_mel, secondsModel: take.seconds_model)
     }
 
-    /// The path used before: the main app's mel code and Core ML model, shaped in Swift.
-    private static func prepareWithCoreML(wav: URL, closures closureURL: URL? = nil, settings: Settings = Settings(), fps: Double = 30) async throws -> Take {
+    /// The path used before: the main app's mel code and Core ML model run the network. What comes after it (the
+    /// config's map and offset lines, the jaw's gain from the rig, limit, smoothing, M/B/P) is the shared C++ code's,
+    /// the same as in prepareShared: it once was a Swift copy, which did not follow speech_model.txt.
+    private static func prepareWithCoreML(wav: URL, closures closureURL: URL? = nil, fps: Double = 30) async throws -> Take {
         guard let namesURL = Bundle.main.url(forResource: "blendshape_names", withExtension: "json"),
               let names = try? JSONDecoder().decode(NameFile.self, from: Data(contentsOf: namesURL)).blendshape_names else {
             throw Failure("blendshape_names.json uygulama paketinde yok.")
+        }
+        guard let config = Bundle.main.path(forResource: "speech_model", ofType: "txt") else {
+            throw Failure("Ses modelinin ayar dosyası (speech_model.txt) uygulama paketinde yok.")
         }
         var clock = CFAbsoluteTimeGetCurrent()
         let processor = AudioProcessor()
@@ -108,62 +104,45 @@ enum SpeechDriver {
         guard let runner = ModelRunner() else { throw Failure("Ses modeli yüklenemedi.") }
         let raw = try runner.predict(chunks: chunks)
         let secondsModel = CFAbsoluteTimeGetCurrent() - clock
-        guard let width = raw.first?.count, width > 0 else { throw Failure("Model çıktı vermedi.") }
+        guard let width = raw.first?.count, width > 0, names.count >= width else { throw Failure("Model çıktı vermedi.") }
 
-        // 1. Jaw gain from the rig, so the same sound opens every avatar's mouth equally wide.
-        let gain = settings.jawOpeningMM / (0.1 * rig.jawMMPerUnit)
-        let index = Dictionary(uniqueKeysWithValues: names.prefix(width).enumerated().map { ($0.element, $0.offset) })
-        var scores = raw
-        if let jaw = names.firstIndex(where: { $0.lowercased() == "jawopen" }), jaw < width {
-            for f in scores.indices { scores[f][jaw] *= gain }
+        let outputs = Array(names.prefix(width))
+        var t0: [Double] = [], t1: [Double] = []
+        if let closureURL, let file = try? JSONDecoder().decode(ClosureFile.self, from: Data(contentsOf: closureURL)) {
+            t0 = file.closures.map(\.t0)
+            t1 = file.closures.map(\.t1)
         }
-        // 2. Limit, then smooth (causal, the same at any frame rate).
-        if settings.clamp {
-            for f in scores.indices { for c in 0..<width { scores[f][c] = min(max(scores[f][c], 0), 1) } }
-        }
-        if settings.smoothMS > 0 {
-            let keep = exp(-(1000.0 / fps) / settings.smoothMS)
-            for f in scores.indices.dropFirst() {
-                for c in 0..<width { scores[f][c] = keep * scores[f - 1][c] + (1 - keep) * scores[f][c] }
-            }
-        }
-        // 3. M/B/P: last, so smoothing cannot blur a closure that lasts only a frame or two.
-        var closureCount = 0
-        if settings.useClosures, let closureURL,
-           let file = try? JSONDecoder().decode(ClosureFile.self, from: Data(contentsOf: closureURL)), !file.closures.isEmpty,
-           let jaw = index["jawOpen"] {
-            closureCount = file.closures.count
-            let n = scores.count
-            var env = [Double](repeating: 0, count: n)
-            let attack = 0.07, release = 0.05
-            for c in file.closures {
-                for f in 0..<n {
-                    let t = (Double(f) + 0.5) / fps
-                    let up = min(max((t - (c.t0 - attack)) / attack, 0), 1), down = min(max(((c.t1 + release) - t) / release, 0), 1)
-                    var e = min(up, down)
-                    e = e * e * (3 - 2 * e)                    // smoothstep
-                    env[f] = max(env[f], e)
-                }
-                let mid = min(max(Int((c.t0 + c.t1) / 2 * fps), 0), n - 1)
-                env[mid] = 1                                   // at least one frame fully shut
-            }
-            for f in 0..<n where env[f] > 0 {
-                for name in openers { if let i = index[name] { scores[f][i] *= 1 - env[f] } }
-                let lifted = scores[f][jaw] * (1 - 0.5 * env[f])     // the jaw comes up part of the way...
-                scores[f][jaw] = lifted
-                if let close = index["mouthClose"] {                 // ...and the lips cover the rest
-                    scores[f][close] = max(scores[f][close], env[f] * rig.sealRatio * lifted)
-                }
-                for name in ["mouthPressLeft", "mouthPressRight"] {
-                    if let i = index[name] { scores[f][i] = max(scores[f][i], 0.2 * env[f]) }
+        let avatarNames = AvatarScene.blendshapeNames
+        var options = avc_speech_options()
+        avc_speech_default_options(&options)
+        options.fps = fps
+        options.jaw_mm_per_unit = rig.jawMMPerUnit
+        options.seal_ratio = rig.sealRatio
+        let scores = raw.flatMap { $0.map(Float.init) }
+        var shaped = [Float](repeating: 0, count: raw.count * avatarNames.count)
+        var error = [CChar](repeating: 0, count: 256)
+        let status = withCStrings(outputs) { outputPointers in
+            withCStrings(avatarNames) { avatarPointers in
+                config.withCString { configPath -> Int32 in
+                    options.config_path = configPath
+                    return avc_speech_shape(scores, Int32(raw.count), outputPointers, Int32(outputs.count), t0, t1, Int32(t0.count),
+                                            avatarPointers, Int32(avatarNames.count), &options, &shaped, &error, error.count)
                 }
             }
         }
-        // 4. The avatar's own order; names the model does not have stay at zero.
-        let order = AvatarScene.blendshapeNames.map { index[$0] }
-        let frames = scores.map { row in order.map { $0.map { Float(row[$0]) } ?? 0 } }
-        return Take(fps: fps, frames: frames, modelNames: Array(names.prefix(width)), modelScores: raw, shapedScores: scores,
-                    jawGain: gain, closureCount: closureCount, secondsMel: secondsMel, secondsModel: secondsModel)
+        guard status == 0 else { throw Failure("Ses işlenemedi: \(String(cString: error))") }
+        let n = avatarNames.count
+        let frames = (0..<raw.count).map { f in Array(shaped[f * n..<(f + 1) * n]) }
+        return Take(fps: fps, frames: frames, modelNames: outputs, modelScores: raw, shapedScores: [],
+                    jawGain: options.jaw_opening_mm / (0.1 * rig.jawMMPerUnit), closureCount: t0.count,
+                    secondsMel: secondsMel, secondsModel: secondsModel)
+    }
+
+    /// C strings for the duration of body.
+    private static func withCStrings<R>(_ strings: [String], _ body: ([UnsafePointer<CChar>?]) -> R) -> R {
+        let copies = strings.map { strdup($0) }
+        defer { copies.forEach { free($0) } }
+        return body(copies.map { UnsafePointer($0) })
     }
 
     /// Speech clips that ship with the app, and the M/B/P timings that come with each.

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 
 #include <cstring>
 #include <string>
@@ -491,6 +492,43 @@ int main(int argc, char** argv) {
         if (worst > 0) {
             std::fprintf(stderr, "SELF-CHECK FAILED: a controller given frames a few at a time differs from one given the whole clip (%.3g)\n", worst);
             ++failures;
+        }
+
+        // The shaping alone (avc_speech_shape, what the Core ML path of the apps uses) on the take's own network
+        // scores gives the take's frames exactly. The closures are read here as the library reads them: every
+        // "t0" and "t1" number in the file, in pairs.
+        std::vector<double> t0, t1;
+        if (given(5)) {
+            std::ifstream file(argv[5]);
+            std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            for (size_t at = 0;;) {
+                size_t a = text.find("\"t0\"", at);
+                if (a == std::string::npos) break;
+                size_t b = text.find("\"t1\"", a);
+                if (b == std::string::npos) break;
+                t0.push_back(std::strtod(text.c_str() + text.find(':', a) + 1, nullptr));
+                t1.push_back(std::strtod(text.c_str() + text.find(':', b) + 1, nullptr));
+                at = b + 4;
+            }
+        }
+        std::vector<std::string> outputs;
+        std::vector<const char*> output_pointers;
+        for (int c = 0; c < take.model_width; ++c) outputs.emplace_back(avc_speech_model_name(model, c));
+        for (const std::string& n : outputs) output_pointers.push_back(n.c_str());
+        std::vector<float> shaped(size_t(take.frame_count) * names.size());
+        if (avc_speech_shape(take.model_scores, take.frame_count, output_pointers.data(), int(output_pointers.size()),
+                             t0.data(), t1.data(), int(t0.size()), pointers.data(), int(pointers.size()), &options,
+                             shaped.data(), error, sizeof(error)) != 0) {
+            std::fprintf(stderr, "SELF-CHECK FAILED: avc_speech_shape: %s\n", error);
+            ++failures;
+        } else {
+            double off = 0;
+            for (size_t i = 0; i < shaped.size(); ++i) off = std::max(off, double(std::fabs(shaped[i] - take.avatar_frames[i])));
+            std::printf("shaping alone on the take's network scores: largest difference from the take %.3g\n", off);
+            if (off > 0) {
+                std::fprintf(stderr, "SELF-CHECK FAILED: avc_speech_shape differs from the take (%.3g)\n", off);
+                ++failures;
+            }
         }
         float rate_value = float(rate);
         out["wav_samples"] = avc::make_f32({uint32_t(count)}, samples);

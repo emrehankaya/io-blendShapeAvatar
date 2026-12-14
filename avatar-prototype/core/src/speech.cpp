@@ -477,9 +477,10 @@ void read_closures(const string& path, vector<double>& t0, vector<double>& t1) {
     }
 }
 
-// The model's config file (config/speech_model.txt): settings go into `o`, "map" lines are returned.
+// The model's config file (config/speech_model.txt): settings go into `o`, "map" and "offset" lines are returned.
 struct Config {
     std::map<string, vector<std::pair<string, double>>> maps;      // model output -> (avatar shape or "-", gain)
+    vector<std::pair<string, double>> offsets;                      // avatar shape -> added to it after the map
 };
 
 Config read_config(const string& path, avc_speech_options& o) {
@@ -499,6 +500,10 @@ Config read_config(const string& path, avc_speech_options& o) {
             if (!(in >> from >> to)) throw bad();
             in >> weight;
             config.maps[from].emplace_back(to, weight);
+        } else if (key == "offset") {
+            string to;
+            if (!(in >> to >> value)) throw bad();
+            config.offsets.emplace_back(to, value);
         } else if (!(in >> value)) {
             throw bad();
         } else if (key == "fps") {
@@ -522,10 +527,21 @@ struct Route {
     double weight;
 };
 
-vector<Route> routes_of(const avc_speech_model& model, const Config& config, const std::map<string, int>& shape) {
+// The config's offsets, by the avatar's shape numbers.
+vector<std::pair<int, double>> offsets_of(const Config& config, const std::map<string, int>& shape) {
+    vector<std::pair<int, double>> out;
+    for (const auto& [name, value] : config.offsets) {
+        auto it = shape.find(name);
+        if (it == shape.end()) throw std::runtime_error("speech config: the avatar has no shape '" + name + "'");
+        out.emplace_back(it->second, value);
+    }
+    return out;
+}
+
+vector<Route> routes_of(const vector<string>& outputs, const Config& config, const std::map<string, int>& shape) {
     vector<Route> routes;
-    for (int c = 0; c < model.width; ++c) {
-        const string& name = model.names[size_t(c)];
+    for (int c = 0; c < int(outputs.size()); ++c) {
+        const string& name = outputs[size_t(c)];
         vector<std::pair<string, double>> targets = {{name, 1.0}};
         auto listed = config.maps.find(name);
         if (listed != config.maps.end()) targets = listed->second;
@@ -540,12 +556,82 @@ vector<Route> routes_of(const avc_speech_model& model, const Config& config, con
         }
     }
     for (const auto& [name, targets] : config.maps)
-        if (std::find(model.names.begin(), model.names.end(), name) == model.names.end())
+        if (std::find(outputs.begin(), outputs.end(), name) == outputs.end())
             throw std::runtime_error("speech config: the model has no output '" + name + "'");
     return routes;
 }
 
 const char* const OPENERS[] = {"mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"};
+
+// Steps 4 and 5 of avc_speech_from_samples, for a whole clip: `raw` [frames][outputs.size()] from the network to
+// the avatar's shapes [frames][avatar_count] by the config, then the jaw's gain, the limit, smoothing and the M/B/P
+// closures. Also what avc_speech_shape gives for scores that came from another writing of the network (Core ML).
+vector<double> shape_clip(const float* raw, int frames, const vector<string>& outputs, const Config& config, const avc_speech_options& o,
+                          const double* closure_t0, const double* closure_t1, int closure_count,
+                          const char* const* avatar_names, int avatar_count, int& used_closures, double& gain) {
+    const int width = int(outputs.size());
+    // 4. From the model's outputs to the avatar's shapes: by name, or as the config says.
+    std::map<string, int> shape;
+    for (int a = 0; a < avatar_count; ++a)
+        if (avatar_names && avatar_names[a]) shape.emplace(avatar_names[a], a);
+    auto find = [&](const char* name) {
+        auto it = shape.find(name);
+        return it == shape.end() ? -1 : it->second;
+    };
+    vector<double> s(size_t(frames) * size_t(std::max(avatar_count, 1)), 0.0);
+    auto at = [&](int f, int a) -> double& { return s[size_t(f) * size_t(avatar_count) + size_t(a)]; };
+    for (const Route& r : routes_of(outputs, config, shape))
+        for (int f = 0; f < frames; ++f) at(f, r.shape) += r.weight * double(raw[size_t(f) * size_t(width) + size_t(r.output)]);
+    for (const auto& [a, value] : offsets_of(config, shape))
+        for (int f = 0; f < frames; ++f) at(f, a) += value;
+
+    // 5. Shaping, in the order SpeechDriver.swift did it; from here on only the avatar's names matter.
+    int jaw = find("jawOpen");
+    gain = o.jaw_opening_mm / (0.1 * o.jaw_mm_per_unit);
+    if (jaw >= 0)
+        for (int f = 0; f < frames; ++f) at(f, jaw) *= gain;
+    if (o.clamp)
+        for (double& v : s) v = std::min(std::max(v, 0.0), 1.0);
+    if (o.smooth_ms > 0) {
+        double keep = std::exp(-(1000.0 / o.fps) / o.smooth_ms);
+        for (int f = 1; f < frames; ++f)
+            for (int a = 0; a < avatar_count; ++a) at(f, a) = keep * at(f - 1, a) + (1 - keep) * at(f, a);
+    }
+    used_closures = 0;
+    if (closure_count > 0 && closure_t0 && closure_t1 && jaw >= 0) {
+        used_closures = closure_count;
+        vector<double> env(size_t(frames), 0.0);
+        const double attack = 0.07, release = 0.05;
+        for (int k = 0; k < closure_count; ++k) {
+            for (int f = 0; f < frames; ++f) {
+                double t = (f + 0.5) / o.fps;
+                double up = std::min(std::max((t - (closure_t0[k] - attack)) / attack, 0.0), 1.0);
+                double down = std::min(std::max(((closure_t1[k] + release) - t) / release, 0.0), 1.0);
+                double e = std::min(up, down);
+                e = e * e * (3 - 2 * e);
+                env[size_t(f)] = std::max(env[size_t(f)], e);
+            }
+            int mid = std::min(std::max(int((closure_t0[k] + closure_t1[k]) / 2 * o.fps), 0), frames - 1);
+            env[size_t(mid)] = 1;       // at least one frame fully shut
+        }
+        int close = find("mouthClose"), press[2] = {find("mouthPressLeft"), find("mouthPressRight")};
+        for (int f = 0; f < frames; ++f) {
+            double e = env[size_t(f)];
+            if (!(e > 0)) continue;
+            for (const char* name : OPENERS) {
+                int i = find(name);
+                if (i >= 0) at(f, i) *= 1 - e;
+            }
+            double lifted = at(f, jaw) * (1 - 0.5 * e);     // the jaw comes up part of the way...
+            at(f, jaw) = lifted;
+            if (close >= 0) at(f, close) = std::max(at(f, close), e * o.seal_ratio * lifted);       // ...and the lips cover the rest
+            for (int i : press)
+                if (i >= 0) at(f, i) = std::max(at(f, i), 0.2 * e);
+        }
+    }
+    return s;
+}
+
 
 } // namespace
 
@@ -631,63 +717,12 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         for (std::thread& t : pool) t.join();
         double seconds_model = since(clock);
 
-        // 4. From the model's outputs to the avatar's shapes: by name, or as the config says.
-        std::map<string, int> shape;
-        for (int a = 0; a < avatar_count; ++a)
-            if (avatar_names && avatar_names[a]) shape.emplace(avatar_names[a], a);
-        auto find = [&](const char* name) {
-            auto it = shape.find(name);
-            return it == shape.end() ? -1 : it->second;
-        };
-        vector<double> s(size_t(frames) * size_t(std::max(avatar_count, 1)), 0.0);
-        auto at = [&](int f, int a) -> double& { return s[size_t(f) * size_t(avatar_count) + size_t(a)]; };
-        for (const Route& r : routes_of(*model, config, shape))
-            for (int f = 0; f < frames; ++f) at(f, r.shape) += r.weight * double(raw[size_t(f) * size_t(width) + size_t(r.output)]);
-
-        // 5. Shaping, in the order SpeechDriver.swift did it; from here on only the avatar's names matter.
-        int jaw = find("jawOpen");
-        double gain = o.jaw_opening_mm / (0.1 * o.jaw_mm_per_unit);
-        if (jaw >= 0)
-            for (int f = 0; f < frames; ++f) at(f, jaw) *= gain;
-        if (o.clamp)
-            for (double& v : s) v = std::min(std::max(v, 0.0), 1.0);
-        if (o.smooth_ms > 0) {
-            double keep = std::exp(-(1000.0 / o.fps) / o.smooth_ms);
-            for (int f = 1; f < frames; ++f)
-                for (int a = 0; a < avatar_count; ++a) at(f, a) = keep * at(f - 1, a) + (1 - keep) * at(f, a);
-        }
+        // 4. and 5. From the model's outputs to the avatar's shapes, and their shaping (shape_clip).
+        vector<string> outputs(model->names.begin(), model->names.begin() + width);
         int used_closures = 0;
-        if (closure_count > 0 && closure_t0 && closure_t1 && jaw >= 0) {
-            used_closures = closure_count;
-            vector<double> env(size_t(frames), 0.0);
-            const double attack = 0.07, release = 0.05;
-            for (int k = 0; k < closure_count; ++k) {
-                for (int f = 0; f < frames; ++f) {
-                    double t = (f + 0.5) / o.fps;
-                    double up = std::min(std::max((t - (closure_t0[k] - attack)) / attack, 0.0), 1.0);
-                    double down = std::min(std::max(((closure_t1[k] + release) - t) / release, 0.0), 1.0);
-                    double e = std::min(up, down);
-                    e = e * e * (3 - 2 * e);
-                    env[size_t(f)] = std::max(env[size_t(f)], e);
-                }
-                int mid = std::min(std::max(int((closure_t0[k] + closure_t1[k]) / 2 * o.fps), 0), frames - 1);
-                env[size_t(mid)] = 1;       // at least one frame fully shut
-            }
-            int close = find("mouthClose"), press[2] = {find("mouthPressLeft"), find("mouthPressRight")};
-            for (int f = 0; f < frames; ++f) {
-                double e = env[size_t(f)];
-                if (!(e > 0)) continue;
-                for (const char* name : OPENERS) {
-                    int i = find(name);
-                    if (i >= 0) at(f, i) *= 1 - e;
-                }
-                double lifted = at(f, jaw) * (1 - 0.5 * e);     // the jaw comes up part of the way...
-                at(f, jaw) = lifted;
-                if (close >= 0) at(f, close) = std::max(at(f, close), e * o.seal_ratio * lifted);       // ...and the lips cover the rest
-                for (int i : press)
-                    if (i >= 0) at(f, i) = std::max(at(f, i), 0.2 * e);
-            }
-        }
+        double gain = 1;
+        vector<double> s = shape_clip(raw.data(), frames, outputs, config, o, closure_t0, closure_t1, closure_count,
+                                      avatar_names, avatar_count, used_closures, gain);
 
         // 6. Results.
         out->frame_count = frames;
@@ -705,6 +740,30 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         for (size_t i = 0; i < mel.size(); ++i) out->mel[i] = float(mel[i]);
         out->avatar_frames = new float[s.size()];
         for (size_t i = 0; i < s.size(); ++i) out->avatar_frames[i] = float(s[i]);
+        return 0;
+    } catch (const std::exception& e) {
+        return fail(error, error_size, e.what());
+    }
+}
+
+int avc_speech_shape(const float* scores, int frame_count, const char* const* output_names, int output_count,
+                     const double* closure_t0, const double* closure_t1, int closure_count,
+                     const char* const* avatar_names, int avatar_count, const avc_speech_options* options,
+                     float* out, char* error, size_t error_size) {
+    try {
+        if (!scores || !output_names || !out || frame_count < 0 || output_count <= 0) throw std::runtime_error("speech: missing scores, names or result");
+        avc_speech_options o;
+        if (options) o = *options; else avc_speech_default_options(&o);
+        Config config;
+        if (o.config_path && o.config_path[0]) config = read_config(o.config_path, o);
+        if (!(o.fps > 0)) throw std::runtime_error("speech: the frame rate must be positive");
+        vector<string> outputs;
+        for (int c = 0; c < output_count; ++c) outputs.emplace_back(output_names[c] ? output_names[c] : "");
+        int used_closures = 0;
+        double gain = 1;
+        vector<double> s = shape_clip(scores, frame_count, outputs, config, o, closure_t0, closure_t1, closure_count,
+                                      avatar_names, avatar_count, used_closures, gain);
+        for (size_t i = 0; i < size_t(frame_count) * size_t(avatar_count); ++i) out[i] = float(s[i]);
         return 0;
     } catch (const std::exception& e) {
         return fail(error, error_size, e.what());
@@ -739,6 +798,7 @@ struct avc_speech_stream {
     int avatar_count = 0, jaw = -1, close = -1, press[2] = {-1, -1};
     vector<int> openers;
     vector<Route> routes;
+    vector<std::pair<int, double>> offsets;
     double gain = 1, keep = 0;
     MelConfig mel_config;
     std::unique_ptr<MelMaker> maker;
@@ -833,6 +893,7 @@ struct avc_speech_stream {
         model->run(input.data(), raw.data(), a, b, cols);
         std::fill(row.begin(), row.end(), 0.0);
         for (const Route& r : routes) row[size_t(r.shape)] += r.weight * double(raw[size_t(r.output)]);
+        for (const auto& [i, value] : offsets) row[size_t(i)] += value;
         if (jaw >= 0) row[size_t(jaw)] *= gain;
         if (o.clamp)
             for (double& v : row) v = std::min(std::max(v, 0.0), 1.0);
@@ -896,7 +957,8 @@ avc_speech_stream* avc_speech_stream_create(const avc_speech_model* model, doubl
             auto it = shape.find(name);
             return it == shape.end() ? -1 : it->second;
         };
-        s->routes = routes_of(*model, config, shape);
+        s->routes = routes_of(model->names, config, shape);
+        s->offsets = offsets_of(config, shape);
         s->jaw = find("jawOpen");
         s->close = find("mouthClose");
         s->press[0] = find("mouthPressLeft");

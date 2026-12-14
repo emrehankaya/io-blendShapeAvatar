@@ -61,6 +61,15 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
                             const char* const* avatar_names, int avatar_count, const avc_speech_options* options,
                             avc_speech_take* out, char* error, size_t error_size);
 
+// Only the shaping (config's map and offset lines, jaw gain, limit, smoothing, closures) of a whole clip's network
+// scores that were made elsewhere, e.g. by the Core ML writing of the same network: scores [frame_count *
+// output_count] with the outputs' names, to `out` [frame_count * avatar_count] in the avatar's order. Gives what
+// avc_speech_from_samples gives for the same scores. Returns 0 on success.
+int avc_speech_shape(const float* scores, int frame_count, const char* const* output_names, int output_count,
+                     const double* closure_t0, const double* closure_t1, int closure_count,
+                     const char* const* avatar_names, int avatar_count, const avc_speech_options* options,
+                     float* out, char* error, size_t error_size);
+
 // The same from files: a WAV (PCM 8/16/24/32 bit or 32 bit float; several channels are averaged),
 // optionally the clip's closures JSON ({"closures": [{"t0": .., "t1": ..}, ..]}; NULL or "" for none)
 // and a text file with the avatar's blendshape names, one per line (render data's blendshapes.txt).
