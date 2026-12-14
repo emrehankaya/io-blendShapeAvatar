@@ -151,6 +151,23 @@ void avc_lip_rounding(float width, float opening, float rest_width, float mouth_
 // is up); the picture's own value goes from 0 to 1 as the rise goes from 0.015 to 0.115 (outer) or 0.16 (inner),
 // which is about what a fully raised brow measures. mirror as in set_live.
 void avc_controller_set_live_brows(avc_controller* controller, int layer, const float* rise, int seen, int mirror);
+// The lips' opening, from a picture of the face. MediaPipe reads lips bared over shut teeth as the upper lip raised:
+// in three iPhone recordings (352 pictures, one person) against ARKit at the same moments, where ARKit gave
+// mouthUpperUp 0.41 and mouthLowerDown 0.76 with the lips 16 mm apart, MediaPipe gave 0.85 and 0.14 to 0.22, and its
+// jawOpen 0.04; the avatar then parted its lips about 8 mm less than the person did and showed no lower teeth. How
+// far the lips are apart in the picture (avc_mouth_measure's measure[1]) follows ARKit's own mesh to 1.6 mm on average.
+// avc_controller_set_live_lip_opening: how far each of the avatar's shapes parts its inner lips at the midline, mm per
+// unit, in the avatar's order (avatar::Renderer::lipOpening); count 0 forgets it.
+// avc_controller_set_live_lips: how far the person's lips are apart in the picture above their resting opening, as
+// avc_mouth_measure gives it (a fraction of the distance between the outer eye corners; 83.6 mm per unit, fitted on
+// those recordings); seen 0 = the picture says nothing. With both, set_live parts the avatar's lips as far as the
+// person's where they part less: while the jaw is nearly shut (all of it at a live jawOpen weight of 0.05 or less, none
+// from 0.15) with mouthLowerDownLeft and Right (to at most 1.4), then mouthUpperUpLeft and Right (to at most 0.8, where
+// the template's upper lip reaches its gum line; what they cannot take is left: shut teeth do not part), and with
+// jawOpen (to at most 1) for the rest. The shortfall is never taken back: lips that part further than the person's
+// stay so; a value the tracker gave above those limits stays as given.
+void avc_controller_set_live_lip_opening(avc_controller* controller, int layer, const float* mm_per_unit, int count);
+void avc_controller_set_live_lips(avc_controller* controller, int layer, float opening, int seen);
 // 0..1: how much the live layer counts right now (0 when it is not being fed).
 float avc_controller_live_activity(const avc_controller* controller, int layer);
 

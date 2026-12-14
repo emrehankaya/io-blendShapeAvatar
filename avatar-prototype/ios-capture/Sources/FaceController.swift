@@ -87,6 +87,18 @@ final class FaceController {
         avc_controller_set_live_brows(handle, Int32(AVC_FACE_LIVE), rise ?? [0, 0, 0, 0], rise?.count == 4 ? 1 : 0, mirror ? 1 : 0)
     }
 
+    /// How far each of the avatar's shapes parts its inner lips, mm per unit, in the avatar's order (the renderer's
+    /// lipOpening); empty forgets it. With setLiveLips, lips bared over shut teeth part the avatar's lips as far.
+    func setLiveLipOpening(_ mmPerUnit: [Float]) {
+        avc_controller_set_live_lip_opening(handle, Int32(AVC_FACE_LIVE), mmPerUnit, Int32(mmPerUnit.count))
+    }
+
+    /// How far the person's lips are apart in the camera's picture above their resting opening (avc_mouth_measure's
+    /// opening, a fraction of the eyes' distance); nil while the picture says nothing.
+    func setLiveLips(_ opening: Float?) {
+        avc_controller_set_live_lips(handle, Int32(AVC_FACE_LIVE), opening ?? 0, opening == nil ? 0 : 1)
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

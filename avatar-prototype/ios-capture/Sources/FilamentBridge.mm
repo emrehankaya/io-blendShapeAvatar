@@ -63,6 +63,10 @@
     _renderer->lipSeal(*gapMM, *dose);
 }
 
+- (int)lipOpeningInto:(float *)out shapes:(int)shapes {
+    return (int)_renderer->lipOpening(out, (size_t)shapes);
+}
+
 - (int)anchorsInto:(float *)out shapes:(int)shapes {
     return (int)_renderer->anchors(out, (size_t)shapes);
 }

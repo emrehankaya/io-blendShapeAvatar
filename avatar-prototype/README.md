@@ -3917,6 +3917,134 @@ Kullanıcı, elimizdeki blendshape değerlerinde göz hareketi olup olmadığın
   - Mac'te çizilerek denendi. Kullanıcı Mac'in canlı kipinde denedi ve gözlerin artık kapandığını, düzgün
     çalıştığını söyledi ("Gözler artık kapanıyor, düzgün çalışıyor", 14 Aralık 2026).
 
+### Dişler gösterilince dudaklar (14 Aralık 2026)
+
+Kullanıcı Mac'in canlı kipinde dişlerini gösterdi (dişler kapalı, dudaklar açık). Avatar yalnız üst dişlerini az
+gösterdi; alt dudak alt dişleri örttü.
+
+- **Neden.** MediaPipe bu yüzü üst dudak kalkmış diye okuyor, alt dudağın inişini neredeyse görmüyor.
+  - Kullanıcının ekran görüntüsündeki kamera karesi: `mouthUpperUp` 0,76–0,80, `mouthLowerDown` 0,14–0,19,
+    `jawOpen` 0,04.
+  - Aynı anlarda hem ARKit değeri hem kamera karesi olan üç iPhone ayna kaydı (7 ve 9 Aralık, 352 kare) MediaPipe
+    ile yeniden okundu. Dişlerin gösterildiği karelerde ARKit `mouthUpperUp` 0,41, `mouthLowerDown` 0,76 ve
+    dudaklar 16 mm açık; MediaPipe aynı karelerde 0,85, 0,14–0,22 ve `jawOpen` 0,04.
+  - Avatar bu değerlerle dudaklarını yaklaşık 8 mm az açıyordu. Dişler kapalıyken (MediaPipe `jawOpen` < 0,1)
+    ARKit'in ölçtüğü dudak aralığı ile avatarınki arasındaki eksik ortanca 7,8 mm.
+- **Ne ölçülebiliyor.** Dudakların ortadaki aralığı yüz noktalarından (`avc_mouth_measure`, 13–14. noktalar)
+  ARKit'in kendi ağıyla ortalama 1,6 mm farkla ölçülüyor: göz dış köşeleri arası uzaklığın her biri 83,6 mm (aynı
+  352 karede doğru oturtma). Üst ve alt dudağı ayrı ayrı noktalardan ölçmek denendi (burun altı–üst dudak, alt
+  dudak–çene ucu); ARKit ile korelasyonu 0,10 ve 0,21 çıktı, kullanılmadı.
+- **Ne değişti (ortak kontrol kodu, `core/src/control.cpp`).**
+  - `avc_controller_set_live_lip_opening`: avatarın her şeklinin dudakları kaç mm açtığı. Çizici bunu zaten
+    ölçüyordu; artık `avatar::Renderer::lipOpening` ile veriyor.
+  - `avc_controller_set_live_lips`: kişinin dudak aralığı, dinlenmedeki aralığın üstü.
+  - Canlı katman, avatarın dudaklarını izleyicinin değerleriyle ne kadar açtığını hesaplıyor. Kişininkinden azsa
+    eksik `mouthLowerDownLeft/Right`'a ekleniyor (en çok 1).
+  - Bu yalnız çene neredeyse kapalıyken: canlı `jawOpen` 0,05'te tamamı, 0,15'ten sonra hiç. Çene açıkken eksik
+    kayıtlarda bir yöne bakmıyordu (−12 ile +16 mm); orada değişiklik yok.
+- **Mac.** `LiveCamera` dudak aralığını yardımcının gönderdiği 478 noktadan ölçüyor; dinlenme aralığını dinlenen
+  yüz ölçülürken alıyor (kaşlardaki gibi).
+- **Ekran görüntüsündeki değerlerle.**
+  - Kişinin aralığı göz uzaklığının 0,186'sı, yaklaşık 15,5 mm. Avatarın şekilleri yaklaşık 8,6 mm açıyordu.
+  - Alt dudak inmesi 0,16'dan 1'e çıkıyor ve iki sıra diş de görünüyor (Mac'te çizildi).
+- **Sınama.** `speech_cli` içinde öz-denetim: yapılan eksik, çene açıkken ve görüntü yokken hiçbir şey, üst sınır 1.
+  `tests/run.py` 20/20.
+- **Denenmeyen.** Canlı kipte gerçek yüzle henüz denenmedi. Android aynası da MediaPipe kullanıyor ve
+  `avc_mouth_measure`'ı zaten ölçüyor, ama ona bağlanmadı. iPhone'da gerek yok (ARKit alt dudağı veriyor).
+  Ayar tek kişinin kayıtlarına dayanıyor.
+- **Diş etleri (aynı gün, kullanıcının ikinci ekran görüntüsünden sonra).** Kullanıcı gülümserken üst dişlerin
+  arasında kırmızı diş eti uçlarının göründüğünü söyledi. Diş eti parçası yeşile boyanarak bakıldı: görünen, dişlerin
+  arasına inen diş eti uçları; ağız biraz açıkken de dil aydınlık, düz bir kırmızı yüzey gibi görünüyordu. Kullanıcının
+  kendi kamera karelerinde gülümserken diş eti hiç görünmüyor, üst dudak diş eti çizgisini örtüyor.
+  - **Neden 1: üst dudak fazla kalkıyor.** Aynı üç ARKit kaydında, MediaPipe'ın `mouthUpperUp` değeri 0,15'in üstünde
+    olan 23 karede ARKit ≈ 0,46 × MediaPipe (doğru oturtma; ortalama sapma 0,26'dan 0,08'e iniyor). MediaPipe 0,17
+    derken ARKit 0,15, 0,47 derken 0,30, 0,83 derken 0,36 veriyor. Avatarın şekli dudağı birim başına 3,9 mm,
+    ARKit'in ağı 5,0 mm kaldırıyor. Mac canlı kipinde `mouthUpperUp` kazancı artık 0,6 (`LiveCamera.avatarGains`;
+    0,46 × 5,0 / 3,9). Aradaki boşluğu yukarıdaki düzeltme alt dudakla dolduruyor. Gülümsemede bu doğru yönde:
+    dişler kapalı gülümseme karelerinde ARKit alt dudağın dinlenmenin 0,38–0,48 üstüne indiğini veriyor ve
+    dudaklar 15,5 mm açık.
+  - **Neden 2: diş eti ve ağzın içi dişler kadar aydınlık.** Ortak çizicide (`setWeights`) diş etinin önü ve
+    ağzın arkası en çok 0,55 ışık alıyor (önceden 0,85, dişlerle aynı). Dişlerin ön yüzü değişmedi.
+  - Kullanıcının iki ekran görüntüsündeki değerlerle önce/sonra çizildi (`out/live/teeth/dis_eti_*.jpg`):
+    gülümsemede diş eti görünmüyor; diş göstermede birkaç küçük, koyu nokta kalıyor.
+  - Canlı kipte gerçek yüzle henüz denenmedi. Android'e kazanç verilmedi.
+- **Açık.**
+  - Dişlerin rengi tek düze ve gerçek dişlerden açık. Kullanıcının karelerinde dişler ağzın köşelerine doğru
+    kararıyor; avatarda öyle değil.
+- **Gülümserken göz kapanıyordu (aynı gün).** Kullanıcı dişlerini çok açınca avatarın özellikle sağ gözünün
+  kapanacak gibi olduğunu söyledi; ikinci ekran görüntüsünde de gülümseyip aşağı bakarken gözleri kısıktı, avatarınki
+  tam kapalıydı (MediaPipe: `eyeBlink` 0,36–0,39, `eyeLookDown` 0,57–0,58, `eyeSquint` 0,59–0,74).
+  - Neden: gülümseme alt kapakları itiyor, MediaPipe bunu kırpma okuyor. Aynı üç ARKit kaydında ARKit'in açık
+    gördüğü (`eyeBlink` < 0,35) gülümseyen gözler (`mouthSmile` > 0,5) Mac'in kapak değerinde 0,12–0,31 veriyordu;
+    kapak kazancıyla bu, avatarın gözünü kapatmaya yetiyordu. Kapanan, MediaPipe'ın daha yüksek okuduğu göz.
+  - Değişiklik (`LiveCamera.lidsApartFromGaze`): kapaktan o tarafın gülümsemesinin 0,3'ü de düşülüyor
+    (`blinkPerSmile`). Gülümseyen açık gözler 0–0,08 veriyor; kapalı gözler (gülümseme 0) ve sakin açık gözler aynı.
+    Kayıtlarda yalnız 6 kapalı göz karesi var; gülümserken göz kırpma ayrıca sınanmadı.
+- **Dişler kenetliyken avatarın dişleri ayrılıyordu (aynı gün, kullanıcının ekran kaydından).**
+  - Kayıtta (34 sn) dudakların gözler arası uzaklığın 0,12'sinden çok açık olduğu her karede kullanıcının dişleri
+    kenetli. MediaPipe o karelerde `mouthUpperUp` 0,78–0,89 ve `jawOpen` 0,08–0,21 veriyor.
+  - Avatarın çenesi bu yüzden açılıyor, dişleri ayrılıyor ve aralarında ağzın kırmızı içi görünüyordu. Dudakları
+    kişininkinin yarısı kadar açıktı: 11 mm'ye karşı 21 mm.
+  - **Mac.** `LiveCamera.jawApartFromBaredTeeth`: üst dudak bu kadar kalkmışken çeneden en çok 0,25 düşülüyor
+    (üst dudak 0,8'de tamamı, 0,4'ün altında hiç). ARKit kayıtlarında geniş açılan ağızlar (`jawOpen` 0,4–0,9)
+    yine açılıyor.
+  - **Dolgu sırası (ortak kontrol kodu).** Dişler kapalıyken eksik aralık önce alt dudağa (en çok 1), sonra üst
+    dudağa gidiyor. Üst dudak en çok 0,8'e kadar: şablonda üst dudağın iç kenarı ön diş eti çizgisinin 6,6 mm
+    altında, `mouthUpperUp` iki yan birlikte 8,2 mm kaldırıyor. Çene açıksa eksik çeneye gidiyor.
+  - ARKit kayıtlarında dudak aralığı ortalama 2,2 mm sapıyor; 8 mm'den çok açıkken 4,5 mm (yalnız alt dudakla
+    9,6 mm). Kullanıcının kenetli karelerinde avatarın çenesi kapalı (0).
+- **Diş eti kişiye göre (aynı gün; önce dişler uzatılmıştı, kullanıcı fazla uzun buldu).**
+  - Şablonun dişleri kökleriyle birlikte tam: üst ön kesici 27,6 mm, kronu yaklaşık 10 mm (diş ondan sonra daralıyor).
+    Alt ön kesici 23,6 mm. Ama diş eti orta çizgide üst kesiciden yalnız 5,8 mm, alttan 4,4 mm açıkta bırakıyor.
+    Gerçek bir kişide bu 9–10 ve 8–9 mm.
+  - İlk düzeltme dişleri kesici ucundan dikeyde 1,5 ve 1,4 kat uzatıyordu. Kronlar da uzadı ve kullanıcı dişleri
+    çok uzun buldu. O geri alındı.
+  - **Ortak çizici (`retractGums`).** Dişler olduğu gibi kalıyor. Dişlere yakın diş eti kesici uçtan uzaklaştırılarak
+    geri çekiliyor: bir dişe 2 mm yakında tamamı, 8 mm'den uzakta hiç. Dil ve damak yerinde kalıyor. Hedef, iş
+    dosyasındaki `teeth <üst> <alt>` satırı: kesici uçtan diş eti çizgisine, orta çizgide mm. Satır yoksa tipik
+    yetişkin değerleri (9,0 ve 7,5). `teeth 0 0` şablonun diş etini çizer (karşılaştırma için).
+  - **Ölçüm (`tools/teeth_from_video.py`).** Kişinin dişlerini kameraya göstererek kapalı tuttuğu karelerden
+    yapılıyor: yüz kameraya dönük, `jawOpen` < 0,3, dudaklar gözbebekleri arası uzaklığın 0,15'inden çok açık.
+    - Ağzın ortasında dar bir şeritte üst dudağın kenarı, dişlerin birleştiği koyu çizgi ve alt dudağın gölgesi
+      bulunuyor. Pikseller gözbebekleri arası uzaklıkla mm'ye çevriliyor (görüntüde iris merkezleri, avatarda göz
+      kürelerinin merkezleri).
+    - Karelerin 80. yüzdeliğine 0,5 mm ekleniyor. 5'ten az uygun kare varsa hiçbir şey yazılmıyor.
+    - Kullanıcının ekran kaydında (52 kare): üst 10,0 mm, alt 9,7 mm. Mac kitaplığındaki iki avatara (U2,
+      IMG_1183) yazıldı.
+    - Avatarı yapan `IMG_1183.MOV`'da dişler hiç görünmüyor (0 kare).
+  - **Mac'te avatar yaparken (`tools/mac_make_avatar.py`).** Diş ölçümü ilk adım. Dişlerin gösterildiği saniyeler
+    videonun son kısmındaysa (%60'tan sonra) 3B modele girmiyor (`tools/video_frames.py --end`). Ölçüm avatar
+    bitince iş dosyasına yazılıyor.
+  - Uygulamanın çekim ipuçlarına yeni madde: "En sonda 2–3 saniye kameraya bakın ve dişleriniz birbirine değerken
+    geniş gülümseyin".
+  - Önce/sonra `out/live/teeth/dis_eti_olculen.jpg`; video `out/hair_video/IMG_1183_teeth/avatar_U2_teeth_measured.mp4`.
+    Mac uygulamasının "Videodan yeni avatar" akışı yeni adımlarla baştan sona çalıştırılmadı (yalnız araçlar tek tek
+    sınandı).
+  - Kullanıcı sonuca baktı: "tamamdır bu iyi gibi" (14 Aralık 2026).
+- **Alt dudak.** Dudak dolgusunda `mouthLowerDown` artık 1,4'e kadar çıkabiliyor (önceden 1). 1'de alt dişler
+    üsttekilerin altında ince bir şerit kadardı; 1,3–1,5 arası çizildi, şekil bozulmuyor.
+  - **Sonuç.** Kayıttaki kenetli diş karesinin değerleriyle iki sıra diş de görünüyor ve diş eti görünmüyor
+    (`out/live/teeth/disler_uzatildi_once_sonra.jpg`). Konuşma videosu yeni dişlerle çizildi
+    (`out/hair_video/IMG_1183_teeth/avatar_teeth.mp4`). Canlı kipte gerçek yüzle henüz denenmedi.
+- **Dişlerin rengi (aynı gün).** Kullanıcı dişleri aşırı beyaz buldu.
+  - Ölçüm: kayıttaki 33 karede kullanıcının dişleri yanağının 0,94'ü parlaklıkta ve aynı sıcak tonda. Avatarda
+    (eski renk 0,84 0,80 0,72) dişler yanağın 1,75 katı parlaktı ve neredeyse nötr beyazdı (doygunluk 0,10, yanak 0,38).
+  - Koyulaştırmak denendi (0,50–0,62 doğrusal, kırmızı ile yeşil yakın): sahnelerin soğuk ışığında dişler zeytin
+    grisi çıktı.
+  - Diş hekimliğinin renk skalasından (VITA) B1, A1, A2, A3 çizildi. B1 ile A1 doğal, A2 ve A3 bu ışıkta fazla
+    sarı. Seçilen renk ikisinin arası: doğrusal 0,88 0,78 0,61 (`parts.txt`, `avatarproto/template.py`).
+    Doygunluk 0,22.
+  - **Çizici artık sabit renkli parçaların rengini avatarın iş dosyasından değil şablonun `parts.txt`'sinden
+    alıyor**: dişler, diş eti ve dil, göz bebekleri ve akları. Bu renkler zaten her avatarda şablonun kopyasıydı.
+    Böylece eski avatarlar da yeniden yapılmadan yeni rengi alıyor.
+  - Önce/sonra `out/live/teeth/dis_rengi_once_sonra.jpg`; video `out/hair_video/IMG_1183_teeth/avatar_teeth_ivory.mp4`.
+- **Açık.**
+  - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor.
+  - Ağız açıkken (`jawOpen` 0,3–0,5) hiç diş görünmüyor; önceden de böyleydi. Gerçek bir "a"da üst dişlerin ucu
+    genelde görünür.
+  - Yandan bakışta ağzın uzak köşesinde, ağız açılınca, sakal dokusuyla boyanmış gri bir iç deri parçası görünüyor;
+    önceden de vardı.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

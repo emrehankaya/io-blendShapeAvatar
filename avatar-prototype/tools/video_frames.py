@@ -7,7 +7,8 @@ hand's motion. The video is cut into equal stretches and the sharpest frame of e
     .venv/bin/python tools/video_frames.py <video> <out folder> [--count 120] [--start seconds] [--masks person|head]
 
 --start leaves out the beginning of the video: a 3D reconstruction needs the head to hold still, and people
-often still move in the first seconds.
+often still move in the first seconds. --end leaves out everything from that second on: the seconds at the end in
+which the person bares the teeth towards the camera for tools/teeth_from_video.py must not go into the model.
 
 --masks writes, in <out folder>/masks, a grey picture per frame that is white where the person is (person) or
 where the head is: hair, face and neck (head). The phones' segmenter marks them. Object Capture takes them as
@@ -36,6 +37,7 @@ def main():
     ap.add_argument("--count", type=int, default=120, help="frames to keep")
     ap.add_argument("--quality", type=int, default=96)
     ap.add_argument("--start", type=float, default=0.0, help="leave out the video's first seconds")
+    ap.add_argument("--end", type=float, default=0.0, help="leave out the video from this second on (0: keep to the end)")
     ap.add_argument("--masks", choices=["person", "head"])
     ap.add_argument("--inset", type=int, default=4, help="pixels the mask's edge is drawn in")
     a = ap.parse_args()
@@ -49,6 +51,8 @@ def main():
     total = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
     rate = video.get(cv2.CAP_PROP_FPS)
     first = int(round(a.start * rate))
+    if a.end > a.start:
+        total = min(total, int(round(a.end * rate)))
     stretch = max(1, -(-(total - first) // a.count))
 
     kept = []
@@ -59,6 +63,8 @@ def main():
         if not ok:
             break
         index += 1
+        if index > total:
+            break
         if index <= first:
             continue
         score = sharpness(frame)

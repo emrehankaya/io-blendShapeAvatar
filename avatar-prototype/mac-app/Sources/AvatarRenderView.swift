@@ -93,6 +93,10 @@ final class AvatarNSView: NSView {
         onProblem?(problem)
         guard problem == nil else { return }
         renderer = fresh
+        // How far each shape parts this avatar's lips, for lips bared over shut teeth in the live face.
+        let shapes = AvatarScene.blendshapeNames.count
+        var lipOpening = [Float](repeating: 0, count: shapes)
+        controller.setLiveLipOpening(Int(fresh.lipOpening(into: &lipOpening, shapes: Int32(shapes))) == shapes ? lipOpening : [])
         started = CACurrentMediaTime()
         restStamp = -1
         var own = [Float](repeating: 0, count: 9)
@@ -145,6 +149,7 @@ final class AvatarNSView: NSView {
         if let live, live.tracking, live.stamp != liveStamp {
             liveStamp = live.stamp
             controller.setLiveBrows(live.browRise, mirror: false)      // which brow is up, from the picture's points
+            controller.setLiveLips(live.lipOpening)                    // how far the lips are apart, from the same points
             controller.setLive(names: live.names, values: live.values, mirror: false)
         }
         if inputs.lightingStamp != lightingShown {

@@ -36,6 +36,9 @@ struct Layer {
     float seal_most = 0;                // and the most of it
     bool brows_seen = false;            // Live: a picture of the face says how far each brow is up
     float brow_rise[4] = {0, 0, 0, 0};  // that rise, for the avatar's left brow (outer half, inner half) and its right
+    std::vector<float> lip_mm;          // Live: mm each avatar shape parts the inner lips per unit (avc_controller_set_live_lip_opening)
+    bool lips_seen = false;             // Live: a picture of the face says how far the lips are apart
+    float lip_open = 0;                 // that opening above the person's resting one, a fraction of the eyes' distance
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
 };
 
@@ -60,6 +63,19 @@ std::string avatar_name(std::string name, bool mirror) {
 // said 0.89 and 0.94).
 const float BROW_NONE = 0.015f, BROW_FULL_OUTER = 0.115f, BROW_FULL_INNER = 0.16f;
 
+// The lips' opening in the picture (avc_mouth_measure) in mm: 83.6 mm per unit of the eyes' distance (a straight-line
+// fit against ARKit's mesh on 352 pictures, mean error 1.6 mm). While the live jawOpen weight is at most LIP_JAW_SHUT
+// the shortfall goes to the lips, none of it from LIP_JAW_OPEN, and the rest to the jaw. Less than LIP_MM_NONE is not
+// counted.
+const float LIP_MM_PER_EYES = 83.6f, LIP_JAW_SHUT = 0.05f, LIP_JAW_OPEN = 0.15f, LIP_MM_NONE = 0.5f;
+// The most the upper lip is raised to make up an opening: on the template the upper lip's inner edge sits 6.6 mm
+// below the front gum line at the midline and mouthUpperUp raises it 8.2 mm per unit (both sides), so from 0.8 the
+// gum showed (a person's lip seldom shows it: the user's own pictures never did; the renderer now also lengthens the
+// teeth, avatar::Renderer's lengthenTeeth, which moves the gum line 2.9 mm further up). The lower lip may go past its
+// shape's 1, to LIP_LOWER_MOST: at 1 the lower teeth showed as a thin band under the upper ones where the user's showed
+// about as much as the upper ones; at 1.3 to 1.5 the shape still looks right (drawn and compared, 14 Dec 2026).
+const float LIP_UPPER_MOST = 0.8f, LIP_LOWER_MOST = 1.4f;
+
 float smoothstep(float x) {
     x = std::min(std::max(x, 0.0f), 1.0f);
     return x * x * (3 - 2 * x);
@@ -74,6 +90,7 @@ struct avc_controller {
     int blink_left = -1, blink_right = -1;
     int inner_left = -1, inner_right = -1, outer_left = -1, outer_right = -1;      // the brows' shapes, where the avatar has them
     int mouth_close = -1;
+    int jaw_open = -1, lower_down_left = -1, lower_down_right = -1, upper_up_left = -1, upper_up_right = -1;
 
     int count() const { return int(names.size()); }
     Layer* layer(int i, Layer::Kind kind) {
@@ -101,6 +118,11 @@ avc_controller* avc_controller_create(const char* const* shape_names, int shape_
     c->outer_left = avc_controller_shape_index(c, "browOuterUpLeft");
     c->outer_right = avc_controller_shape_index(c, "browOuterUpRight");
     c->mouth_close = avc_controller_shape_index(c, "mouthClose");
+    c->jaw_open = avc_controller_shape_index(c, "jawOpen");
+    c->lower_down_left = avc_controller_shape_index(c, "mouthLowerDownLeft");
+    c->lower_down_right = avc_controller_shape_index(c, "mouthLowerDownRight");
+    c->upper_up_left = avc_controller_shape_index(c, "mouthUpperUpLeft");
+    c->upper_up_right = avc_controller_shape_index(c, "mouthUpperUpRight");
     return c;
 }
 
@@ -306,6 +328,44 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
         for (size_t k = 0; k < l->values.size(); ++k) close += l->values[k] * l->seal[k];
         l->values[size_t(controller->mouth_close)] += std::min(close, l->seal_most);
     }
+    if (l->lips_seen && l->lip_mm.size() == l->values.size() && controller->lower_down_left >= 0 && controller->lower_down_right >= 0) {
+        // Part the avatar's lips as far as the person's (see avc_controller_set_live_lips).
+        const float per_unit = l->lip_mm[size_t(controller->lower_down_left)] + l->lip_mm[size_t(controller->lower_down_right)];
+        const float jaw = controller->jaw_open >= 0 ? l->values[size_t(controller->jaw_open)] : 0.0f;
+        const float shut = 1 - smoothstep((jaw - LIP_JAW_SHUT) / (LIP_JAW_OPEN - LIP_JAW_SHUT));
+        float apart = 0;
+        for (size_t k = 0; k < l->values.size(); ++k) apart += l->values[k] * l->lip_mm[k];
+        const float wanted = std::max(l->lip_open, 0.0f) * LIP_MM_PER_EYES;
+        const float short_by = wanted - apart;
+        if (per_unit > 0.5f && short_by > LIP_MM_NONE) {
+            // With the teeth together the lips part on their own: the lower lip first, then the upper one, each to at
+            // most 1 (MediaPipe gives the lower lip far too little over shut teeth). With the jaw open, the jaw: in the
+            // user's screen recording (14 Dec 2026) the lips were 21 mm apart where the avatar's were 11 mm. A pair of
+            // shapes takes what it can of `mm` and returns what it could not.
+            auto pair = [&](int left_shape, int right_shape, float mm, float most) {
+                if (left_shape < 0 || right_shape < 0 || mm <= 0) return mm;
+                const size_t left = size_t(left_shape), right = size_t(right_shape);
+                const float per = l->lip_mm[left] + l->lip_mm[right];
+                if (per <= 0.5f) return mm;
+                const float before = std::max(l->values[left], l->values[right]);
+                if (before >= most) return mm;
+                const float both = std::min(before + mm / per, most);
+                l->values[left] = std::max(l->values[left], both);
+                l->values[right] = std::max(l->values[right], both);
+                return mm - (both - before) * per;
+            };
+            float lips = short_by * shut;
+            lips = pair(controller->lower_down_left, controller->lower_down_right, lips, LIP_LOWER_MOST);
+            pair(controller->upper_up_left, controller->upper_up_right, lips, LIP_UPPER_MOST);
+            // In the three ARKit recordings this put the avatar's lips within 4.5 mm of ARKit's on average where they
+            // were more than 8 mm apart (9.6 mm with the lower lip alone).
+            const float to_jaw = short_by * (1 - shut);
+            if (controller->jaw_open >= 0 && l->lip_mm[size_t(controller->jaw_open)] > 1.0f && to_jaw > LIP_MM_NONE) {
+                float& jaw_weight = l->values[size_t(controller->jaw_open)];
+                jaw_weight = std::min(jaw_weight + to_jaw / l->lip_mm[size_t(controller->jaw_open)], 1.0f);
+            }
+        }
+    }
     l->fresh = true;
 }
 
@@ -315,6 +375,21 @@ void avc_controller_set_live_brows(avc_controller* controller, int layer, const 
     l->brows_seen = seen != 0 && rise && std::isfinite(rise[0]) && std::isfinite(rise[1]) && std::isfinite(rise[2]) && std::isfinite(rise[3]);
     if (!l->brows_seen) return;
     for (int k = 0; k < 4; ++k) l->brow_rise[k] = rise[mirror ? (k + 2) % 4 : k];       // mirrored: the person's left is the avatar's right
+}
+
+void avc_controller_set_live_lip_opening(avc_controller* controller, int layer, const float* mm_per_unit, int count) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    l->lip_mm.clear();
+    if (!mm_per_unit || count != controller->count()) return;
+    l->lip_mm.assign(mm_per_unit, mm_per_unit + count);
+}
+
+void avc_controller_set_live_lips(avc_controller* controller, int layer, float opening, int seen) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    l->lips_seen = seen != 0 && std::isfinite(opening);
+    l->lip_open = l->lips_seen ? opening : 0;
 }
 
 float avc_resting_value(const float* values, int count) {

@@ -59,6 +59,11 @@ struct Job {
     // Draw the eyelashes and the lids' shadow, where the drawing data has them (lashes.txt); `lashes 0` in a job
     // leaves them out, for comparing.
     bool lashes = true;
+    // How much of the teeth the gums leave bare, at the midline, from the biting edge to the gum line, in mm (upper,
+    // lower): the job's `teeth <upper> <lower>` line, measured on the person (tools/teeth_from_video.py), else a
+    // typical adult's. The template's gums cover far more (5.8 and 4.4 mm); Impl::retractGums pulls them back when the
+    // avatar is loaded. `teeth 0 0` leaves the gums as the template has them, for comparing.
+    float teethMM[2] = {9.0f, 7.5f};
     // `clay 1` in a job: the skin without the photographs, in one plain colour, so that the head's shape is seen on its own.
     bool clay = false;
     // The person's hair, where the avatar has it (its `hair` lines); `showhair 0` in a job leaves it out, for comparing.
@@ -160,6 +165,11 @@ public:
     // inner lips at the midline (negative when they already overlap); dose: what it adds (0 when nothing
     // is needed, or when the avatar's shapes are not named: no blendshapes.txt next to the shared data).
     void lipSeal(float& gapMM, float& dose) const;
+
+    // How far each blendshape parts the inner lips at the midline, in mm per unit of its weight (negative: it shuts
+    // them), measured on this avatar between the same two lip vertices as lipSeal. out receives one number per shape,
+    // in the avatar's order. Returns the number written: 0 when the lips could not be measured.
+    size_t lipOpening(float* out, size_t shapes) const;
 
     // Where each blendshape acts, in the picture as it is drawn now: for every shape, the point of the
     // skin it moves most (its "anchor", found once when the avatar is loaded), carried along by the

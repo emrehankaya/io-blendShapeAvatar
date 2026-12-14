@@ -42,6 +42,7 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <tuple>
 #include <stdexcept>
 
 using namespace filament;
@@ -93,6 +94,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "iris") in >> irisTexture >> irisSide >> irisRadius;
         else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
         else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
+        else if (key == "teeth") in >> teethMM[0] >> teethMM[1];
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
         else if (key == "hair" || key == "scan") {
@@ -808,6 +810,92 @@ struct Renderer::Impl {
                 }
     }
 
+    // ---- the gums (retractGums) ---------------------------------------------------------------------------------------
+    // The template's teeth are whole, crown and root (the upper central incisor 27.6 mm, its crown about 10 mm: the
+    // tooth narrows past that), but its gums come far down them: at the midline they leave 5.8 mm of the upper
+    // incisors bare and 4.4 mm of the lower ones, where a person's leave 9 to 10 and 8 to 9. With lips bared over shut
+    // teeth the avatar then showed the upper gum, and a lower lip lowered all the way more lower gum than lower teeth
+    // (the user's screen recording, 14 Dec 2026; in it the user's bare upper and lower teeth were 8.5 mm each).
+    // Lengthening the teeth instead made them look too long. So the teeth stay as they are and the gums near them are
+    // pulled back, away from the biting edge, until they leave job.teethMM bare at the midline: each gum vertex moves
+    // by its share of the stretch from its arch's biting edge, all of it within 2 mm of a tooth of its arch, none from
+    // 8 mm (the tongue and the palate stay). A vertex belongs to the lower arch when jawOpen moves it.
+    void retractGums() {
+        if (job.teethMM[0] <= 0 && job.teethMM[1] <= 0) return;
+        if (job.jawIndex < 0 || (size_t) job.jawIndex >= shapeCount) return;
+        const size_t n = (size_t) job.vertexCount;
+        float* p = (float*) positions.data();
+        float* nrm = (float*) normals.data();
+        const float* jaw = (const float*) deltas.data() + (size_t) job.jawIndex * n * 3;
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::vector<uint8_t> kind(n, 0);                 // 1: teeth, 2: gums or tongue
+        for (const Part& part : job.parts) {
+            if (part.material != "mouth") continue;
+            const uint8_t k = part.name.find("Teeth") != std::string::npos ? 1 : 2;
+            for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++) kind[index[i]] = std::max(kind[index[i]], k);
+        }
+        auto travel = [&](size_t v) { return std::sqrt(jaw[3 * v] * jaw[3 * v] + jaw[3 * v + 1] * jaw[3 * v + 1] + jaw[3 * v + 2] * jaw[3 * v + 2]); };
+        float most = 0;
+        for (size_t v = 0; v < n; v++) if (kind[v]) most = std::fmax(most, travel(v));
+        if (most <= 0) return;
+        auto lowerArch = [&](size_t v) { return travel(v) > 0.3f * most; };
+        // Each arch: its biting edge at the midline (the upper teeth's lowest point, the lower ones' highest), the
+        // front of its teeth there, and where its gums begin in front of them.
+        float edge[2] = {1e9f, -1e9f}, front[2] = {-1e9f, -1e9f}, margin[2] = {-1e9f, 1e9f};
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 1 || std::fabs(p[3 * v]) > 0.003f) continue;
+            const int a = lowerArch(v) ? 1 : 0;
+            edge[a] = a == 0 ? std::fmin(edge[a], p[3 * v + 1]) : std::fmax(edge[a], p[3 * v + 1]);
+            front[a] = std::fmax(front[a], p[3 * v + 2]);
+        }
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 2 || std::fabs(p[3 * v]) > 0.003f) continue;
+            const int a = lowerArch(v) ? 1 : 0;
+            if (p[3 * v + 2] < front[a] - 0.003f) continue;          // behind the teeth: the palate, the tongue
+            if (a == 0 && p[3 * v + 1] > edge[0]) margin[0] = margin[0] < -1e8f ? p[3 * v + 1] : std::fmin(margin[0], p[3 * v + 1]);
+            if (a == 1 && p[3 * v + 1] < edge[1]) margin[1] = margin[1] > 1e8f ? p[3 * v + 1] : std::fmax(margin[1], p[3 * v + 1]);
+        }
+        float k[2] = {1, 1};
+        for (int a = 0; a < 2; a++) {
+            const float bare = std::fabs(margin[a] - edge[a]);
+            if (edge[a] > 1e8f || edge[a] < -1e8f || margin[a] > 1e8f || margin[a] < -1e8f || bare < 1e-4f || job.teethMM[a] <= 0) continue;
+            k[a] = std::fmin(std::fmax(job.teethMM[a] / 1000.0f / bare, 1.0f), 2.5f);
+        }
+        if (k[0] == 1 && k[1] == 1) return;
+        // How far each gum vertex is from the nearest tooth of its arch, through a 4 mm grid of the teeth.
+        const float cell = 0.004f;
+        std::map<std::tuple<int, int, int, int>, std::vector<uint32_t>> grid;
+        auto at = [&](float x) { return (int) std::floor(x / cell); };
+        for (size_t v = 0; v < n; v++)
+            if (kind[v] == 1) grid[{lowerArch(v) ? 1 : 0, at(p[3 * v]), at(p[3 * v + 1]), at(p[3 * v + 2])}].push_back((uint32_t) v);
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 2) continue;
+            const int a = lowerArch(v) ? 1 : 0;
+            if (k[a] == 1 || (a == 0 ? p[3 * v + 1] <= edge[0] : p[3 * v + 1] >= edge[1])) continue;
+            float nearest = 1e9f;
+            const int cx = at(p[3 * v]), cy = at(p[3 * v + 1]), cz = at(p[3 * v + 2]);
+            for (int dx = -2; dx <= 2; dx++)
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dz = -2; dz <= 2; dz++) {
+                        auto it = grid.find({a, cx + dx, cy + dy, cz + dz});
+                        if (it == grid.end()) continue;
+                        for (uint32_t t : it->second) {
+                            const float ex = p[3 * t] - p[3 * v], ey = p[3 * t + 1] - p[3 * v + 1], ez = p[3 * t + 2] - p[3 * v + 2];
+                            nearest = std::fmin(nearest, ex * ex + ey * ey + ez * ez);
+                        }
+                    }
+            nearest = std::sqrt(nearest);
+            const float share = 1.0f - smooth(0.002f, 0.008f, nearest);
+            if (share <= 0) continue;
+            const float stretch = 1.0f + share * (k[a] - 1.0f);
+            p[3 * v + 1] = edge[a] + (p[3 * v + 1] - edge[a]) * stretch;
+            float* m = nrm + 3 * v;
+            m[1] /= stretch;
+            const float len = std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+            if (len > 1e-12f) { m[0] /= len; m[1] /= len; m[2] /= len; }
+        }
+    }
+
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
     std::vector<std::pair<size_t, float>> restDoses;     // the job's `rest` lines, by the shapes' numbers
     float lipGapMM = 0, lipDose = 0;
@@ -1058,6 +1146,21 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         }
         s.normals = readFile(dir + "/normals.f32");
         const std::string& shared = job.staticDir.empty() ? dir : job.staticDir;
+        // The colour of a part the template colours alike for everyone (its `fixed` parts: the teeth, the gums and
+        // tongue, the pupils, the whites) is the template's as it is now, not the copy the avatar's job took when it
+        // was made: an avatar made before the template's teeth were given an ivory colour (14 Dec 2026) gets it too.
+        {
+            std::ifstream templateParts(shared + "/parts.txt");
+            for (std::string line; std::getline(templateParts, line);) {
+                std::istringstream in(line);
+                std::string name, material, kind;
+                size_t offset, count;
+                float color[3], roughness;
+                if (!(in >> name >> material >> offset >> count >> color[0] >> color[1] >> color[2] >> roughness >> kind) || kind != "fixed") continue;
+                for (Part& p : s.job.parts)
+                    if (p.name == name) { for (int k = 0; k < 3; k++) p.color[k] = color[k]; p.roughness = roughness; }
+            }
+        }
         s.uvs = readFile(shared + "/uvs.f32");
         s.indices = readFile(shared + "/indices.u32");
         s.deltas = readFile(shared + "/deltas.f32");
@@ -1071,6 +1174,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.shapeCount = (size_t) job.shapeCount;
         if (s.positions.size() != n * 12 || s.normals.size() != n * 12 || s.uvs.size() != n * 8 || s.deltas.size() != s.shapeCount * n * 12)
             throw std::runtime_error("array sizes do not match the job");
+        s.retractGums();
         // Filament wants the tangent frame as a quaternion per vertex.
         s.quats.resize(n);
         auto* orientation = geometry::SurfaceOrientation::Builder().vertexCount(n)
@@ -1222,9 +1326,9 @@ void Renderer::setWeights(const float* weights, size_t count) {
     // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
     // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a
     // jaw opens them 33 mm per unit) and on how deep in the mouth a point is (mouthDepth):
-    //   the back of the mouth is dark while the lips are nearly shut and brightens slowly, full at about 19 mm;
+    //   the back of the mouth is dark while the lips are nearly shut and brightens slowly, to `inside` at about 10 mm;
     //   the front teeth are lit as soon as the lips part (full at 4 mm): a mouth opened a little shows white
-    //   teeth before a dark mouth, not grey teeth; the gums and the tongue's tip follow more slowly (full at 12 mm).
+    //   teeth before a dark mouth, not grey teeth; the gums and the tongue's tip follow more slowly (to `inside` at 12 mm).
     float jaw = s.job.jawIndex >= 0 && (size_t) s.job.jawIndex < w.size() ? w[(size_t) s.job.jawIndex] : 0.0f;
     float apart = 33.0f * std::fmax(jaw, 0.0f);
     if (!s.lipPerShape.empty()) {
@@ -1236,10 +1340,14 @@ void Renderer::setWeights(const float* weights, size_t count) {
         float t = std::fmin(std::fmax((x - from) / (to - from), 0.0f), 1.0f);
         return t * t * (3 - 2 * t);
     };
-    const float dark = 0.22f, lit = 0.85f;
-    float deep = std::fmin(lit, dark + 0.0335f * apart);
+    // The gums and the inside of the mouth get at most `inside` (14 Dec 2026): lit as fully as the teeth, the gum
+    // between the upper teeth showed as bright red points over a bared smile, and the tongue as a lit red floor with
+    // the jaw a little open, where a person's mouth is in the lips' and the teeth's shade (in the user's own
+    // pictures no gum shows and the mouth's inside is dark).
+    const float dark = 0.22f, lit = 0.85f, inside = 0.55f;
+    float deep = std::fmin(inside, dark + 0.0335f * apart);
     float teeth = std::fmax(deep, dark + (lit - dark) * rise(apart, 0.5f, 4.0f));
-    float gums = std::fmax(deep, dark + (lit - dark) * rise(apart, 2.0f, 12.0f));
+    float gums = std::fmax(deep, dark + (inside - dark) * rise(apart, 2.0f, 12.0f));
     for (size_t i = 0; i < s.mouthInstances.size(); i++) {
         s.mouthInstances[i]->setParameter("shade", deep);
         s.mouthInstances[i]->setParameter("front", i < s.mouthIsTeeth.size() && s.mouthIsTeeth[i] ? teeth : gums);
@@ -1306,6 +1414,14 @@ void Renderer::setLighting(const Lighting& l) {
 void Renderer::lipSeal(float& gapMM, float& dose) const {
     gapMM = impl->lipGapMM;
     dose = impl->lipDose;
+}
+
+size_t Renderer::lipOpening(float* out, size_t shapes) const {
+    const Impl& s = *impl;
+    if (!out) return 0;
+    const size_t n = std::min(shapes, s.lipPerShape.size());
+    for (size_t k = 0; k < n; k++) out[k] = s.lipPerShape[k];
+    return n;
 }
 
 size_t Renderer::anchors(float* out, size_t shapes) const {

@@ -342,6 +342,45 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "SELF-CHECK FAILED: the live layer's lip seal is not as expected (%.3g)\n", seal_off);
                     ++failures;
                 }
+                // Lips bared over shut teeth: the picture's opening (0.15 of the eyes' distance: 12.54 mm) against what the
+                // tracker's values part the avatar's lips (upper 0.8 per side at 3.9 mm, lower 0.1 at 3.7: 6.98 mm); the
+                // lower lip makes up the 5.56 mm, 0.1 + 5.56 / 7.4 per side. With the jaw open (0.2: 13.48 mm) and the
+                // picture's lips 0.3 apart (25.08 mm), the jaw makes up the 11.6 mm. A lower lip at 1 leaves the rest to the
+                // jaw. Over shut teeth what the lower lip cannot take goes to the upper one, never to the jaw. Nothing unseen.
+                double lips_off = 0;
+                {
+                    const char* shapes[] = {"jawOpen", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight"};
+                    c = avc_controller_create_face(shapes, 5, &speech);
+                    const float mm[] = {32.5f, 3.7f, 3.7f, 3.9f, 3.9f};
+                    avc_controller_set_live_lip_opening(c, AVC_FACE_LIVE, mm, 5);
+                    std::vector<float> row(5);
+                    auto run = [&](float jaw, float opening, int seen) {
+                        const float fed[] = {jaw, 0.1f, 0.1f, 0.8f, 0.8f};
+                        for (int i = 0; i < 90; ++i) {
+                            now += 1 / 60.0;
+                            avc_controller_set_live_lips(c, AVC_FACE_LIVE, opening, seen);
+                            avc_controller_set_live(c, AVC_FACE_LIVE, shapes, fed, 5, 0);
+                            avc_controller_evaluate(c, now, row.data());
+                        }
+                    };
+                    const float made_up = 0.1f + (0.15f * 83.6f - 6.98f) / 7.4f;
+                    run(0.0f, 0.15f, 1);
+                    lips_off = std::max({std::fabs(row[1] - made_up), std::fabs(row[2] - made_up), std::fabs(row[3] - 0.8f), std::fabs(row[0])});
+                    run(0.2f, 0.3f, 1);
+                    lips_off = std::max({lips_off, double(std::fabs(row[1] - 0.1f)), double(std::fabs(row[0] - (0.2f + (0.3f * 83.6f - 13.48f) / 32.5f)))});
+                    run(0.2f, 0.15f, 1);                    // the avatar's lips already further apart: nothing taken back
+                    lips_off = std::max({lips_off, double(std::fabs(row[1] - 0.1f)), double(std::fabs(row[0] - 0.2f))});
+                    run(0.0f, 0.15f, 0);
+                    lips_off = std::max({lips_off, double(std::fabs(row[1] - 0.1f)), double(std::fabs(row[0]))});
+                    run(0.0f, 0.4f, 1);                     // more than the lips can give over shut teeth: lower 1.4, upper stays at its 0.8, the jaw stays
+                    lips_off = std::max({lips_off, double(std::fabs(row[2] - 1.4f)), double(std::fabs(row[3] - 0.8f)), double(std::fabs(row[0]))});
+                    avc_controller_free(c);
+                }
+                std::printf("live layer's lips as far apart as the picture's (made up with the lips over shut teeth, the jaw when open): largest difference from the expected weights %.3g\n", lips_off);
+                if (lips_off > 1e-4) {
+                    std::fprintf(stderr, "SELF-CHECK FAILED: the live layer's lip opening is not as expected (%.3g)\n", lips_off);
+                    ++failures;
+                }
                 std::printf("live layer's brows from a picture: largest difference from the expected weights %.3g, "
                             "from the brows' heights on a turned face %.3g\n", worst, off);
                 // The lips' rounding from a picture: a made-up face whose eyes' outer corners are 90 apart, whose mouth is 54 wide and

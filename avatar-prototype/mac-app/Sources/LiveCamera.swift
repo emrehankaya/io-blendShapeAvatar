@@ -15,7 +15,16 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
                                                // The avatar's eyeLookDown lowers its upper lid far (at 0.7 the eye is
                                                // all but shut) and MediaPipe gives 0.7 for a look at a screen below
                                                // the camera: half of it looks down as far and leaves the eye open.
-                                               "eyeLookDown_L": 0.5, "eyeLookDown_R": 0.5]
+                                               "eyeLookDown_L": 0.5, "eyeLookDown_R": 0.5,
+                                               // MediaPipe raises the upper lip about twice as far as ARKit does when
+                                               // the lips are bared (three iPhone recordings with both, 23 pictures
+                                               // with mouthUpperUp over 0.15: ARKit ≈ 0.46 × MediaPipe), and the
+                                               // avatar's shape lifts the lip 3.9 mm per unit where ARKit's mesh
+                                               // lifts it 5.0: 0.46 × 5.0 / 3.9 ≈ 0.6. At MediaPipe's own value the
+                                               // avatar's lip rose past the gum line and the gum between the upper
+                                               // teeth showed (14 Dec 2026). The lips still part as far as the
+                                               // person's (FaceController.setLiveLips), with the lower lip.
+                                               "mouthUpperUp_L": 0.6, "mouthUpperUp_R": 0.6]
     static let avatarLipSeal: [String: Float] = ["mouthFunnel": 0.11, "noseSneer_L": 0.08, "noseSneer_R": 0.08,
                                                  "mouthRollUpper": 0.17, "jawForward": 0.04]
     static let avatarLipSealMost: Float = 0.04
@@ -29,6 +38,12 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     /// the look down (as until 14 Dec) left those lids at 0.17 to 0.40, the avatar's eyes half open; a quarter keeps
     /// what separates a shut eye from one looking down (lidGains).
     static let blinkPerLookDown: Float = 0.25
+    /// A smile pushes the lower lids up and MediaPipe reads that as a blink: in three iPhone recordings with ARKit
+    /// beside it (14 Dec 2026), eyes ARKit saw open (eyeBlink under 0.35) in a smile (mouthSmile over 0.5) gave
+    /// MediaPipe's lid (after blinkPerLookDown) 0.12 to 0.31, enough with lidGains to shut the avatar's eye, the one
+    /// MediaPipe read higher first. So a part of that side's smile comes off the lid too: with 0.3 those eyes give 0
+    /// to 0.08, while shut eyes (smile 0) and calm open ones are as before.
+    static let blinkPerSmile: Float = 0.3
     /// MediaPipe never reports a shut eye as 1, so the lids get a gain (as on Android, LiveFace.lidGains): such that a
     /// lid value of lidShut (after blinkPerLookDown) shuts the avatar's eye, whatever the eye's resting value. In
     /// IMG_1183 a quarter of the shut frames were under 0.32 (left eye) and 0.33 (right); with 0.33 half of the shut
@@ -51,8 +66,27 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         var out = values
         for side in ["Left", "Right"] {
             guard let blink = names.firstIndex(of: "eyeBlink" + side), let down = names.firstIndex(of: "eyeLookDown" + side) else { continue }
-            out[blink] = max(values[blink] - blinkPerLookDown * values[down], 0)
+            let smile = names.firstIndex(of: "mouthSmile" + side).map { values[$0] } ?? 0
+            out[blink] = max(values[blink] - blinkPerLookDown * values[down] - blinkPerSmile * smile, 0)
         }
+        return out
+    }
+
+    /// MediaPipe opens the jaw a little when the lips are bared over shut teeth: in the user's screen recording
+    /// (14 Dec 2026) every picture with the lips more than 0.12 of the eyes' distance apart showed the teeth edge to
+    /// edge, with mouthUpperUp 0.78 to 0.89 and jawOpen 0.08 to 0.21, and the avatar's teeth stood apart with the
+    /// mouth's red inside between them. So while the upper lip is raised that much the jaw loses up to
+    /// jawPerBaredLip (all of it from an upper lip of 0.8, none below 0.4): those jaws are then shut, while a mouth
+    /// opened wide (jawOpen 0.4 to 0.9 in the ARKit recordings) still opens, and what the picture shows of the lips'
+    /// opening is made up by FaceController.setLiveLips. In the three ARKit recordings this changed neither how far
+    /// apart the avatar's lips were nor its jaw (mean errors 2.2 mm and 4.0 mm, as without it).
+    static let jawPerBaredLip: Float = 0.25
+    static func jawApartFromBaredTeeth(names: [String], values: [Float]) -> [Float] {
+        guard let jaw = names.firstIndex(of: "jawOpen"), let upL = names.firstIndex(of: "mouthUpperUpLeft"),
+              let upR = names.firstIndex(of: "mouthUpperUpRight") else { return values }
+        var out = values
+        let t = min(max(((values[upL] + values[upR]) / 2 - 0.4) / 0.4, 0), 1)
+        out[jaw] = max(values[jaw] - jawPerBaredLip * t * t * (3 - 2 * t), 0)
         return out
     }
 
@@ -82,6 +116,18 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     var browRise: [Float]? {
         guard let brows, let restBrows else { return nil }
         return zip(brows, restBrows).map { $0 - $1 }
+    }
+    /// How far the lips are apart in the middle of the mouth in the picture (avc_mouth_measure's opening, a fraction of
+    /// the eyes' distance), smoothed a little, and the same on the resting face. MediaPipe reads lips bared over shut
+    /// teeth as the upper lip raised, and hardly the lower lip lowered; the opening says how far apart they really are
+    /// (FaceController.setLiveLips).
+    private(set) var lipGap: Float?
+    private(set) var restLipGap: Float?
+    private var restLipSamples: [Float] = []
+    /// How far the lips are apart above their resting opening; nil while the picture says nothing.
+    var lipOpening: Float? {
+        guard let lipGap, let restLipGap else { return nil }
+        return lipGap - restLipGap
     }
     private(set) var stamp = 0
     private(set) var rest: [Float] = []
@@ -132,6 +178,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         restSamples = []
         restHeads = []
         restBrowSamples = []
+        restLipSamples = []
         measuringRest = true
     }
 
@@ -226,6 +273,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         guard answer.ok == true, let names = answer.names, let values = answer.values, names.count == values.count else {
             if tracking { tracking = false }
             brows = nil
+            lipGap = nil
             return
         }
         var measured: [Float] = [0, 0, 0, 0]
@@ -234,8 +282,14 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         } else {
             brows = nil
         }
+        var mouth: [Float] = [0, 0]
+        if let points = answer.points, points.count == 478 * 3, avc_mouth_measure(points, &mouth) == 0 {
+            lipGap = lipGap.map { $0 + 0.6 * (mouth[1] - $0) } ?? mouth[1]
+        } else {
+            lipGap = nil
+        }
         self.names = names
-        self.values = LiveCamera.lidsApartFromGaze(names: names, values: values)
+        self.values = LiveCamera.jawApartFromBaredTeeth(names: names, values: LiveCamera.lidsApartFromGaze(names: names, values: values))
         yaw = answer.yaw ?? 0
         if let h = answer.head, h.count == 3 { head = h }
         stamp &+= 1
@@ -244,10 +298,12 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
             restSamples.append(self.values)
             restHeads.append(head)
             if let brows { restBrowSamples.append(brows) }
+            if let lipGap { restLipSamples.append(lipGap) }
             if restSamples.count >= 40 {                 // about a second and a half: the middle of each value
                 rest = (0..<values.count).map { k in restSamples.map { $0[k] }.sorted()[restSamples.count / 2] }
                 restHead = (0..<3).map { k in restHeads.map { $0[k] }.sorted()[restHeads.count / 2] }
                 restBrows = restBrowSamples.count >= 10 ? (0..<4).map { k in restBrowSamples.map { $0[k] }.sorted()[restBrowSamples.count / 2] } : nil
+                restLipGap = restLipSamples.count >= 10 ? restLipSamples.sorted()[restLipSamples.count / 2] : nil
                 restStamp &+= 1
                 measuringRest = false
             }

@@ -128,7 +128,11 @@ def load_ict_template(npz_path: str | Path) -> Template:
         # iris onto it, so the inner spheres are hidden along with the transparent helper shells.
         hidden=("M_IrisLeft", "M_IrisRight", "M_LacrimalFluid", "M_EyeBlend", "M_EyeOcclusion", "M_EyeLashes"),
         eyes=(("M_ScleraLeft",), ("M_ScleraRight",)),
-        flat_colors={"M_Face": skin_tone, "M_BackHead": skin_tone, "M_Teeth": (0.84, 0.80, 0.72),
+        # Teeth: a natural ivory between the dental shades VITA B1 and A1 (sRGB 242 232 212 and 240 226 200), 14 Dec 2026.
+        # (0.84, 0.80, 0.72) was a cool near-white the user found far too white. A dimmer colour with red and green alike
+        # (tried down to 0.52 0.43 0.28) drew olive-grey teeth under the scenes' cooler light; teeth keep red above
+        # green by about a seventh.
+        flat_colors={"M_Face": skin_tone, "M_BackHead": skin_tone, "M_Teeth": (0.88, 0.78, 0.61),
                      "M_GumsTongue": (0.72, 0.36, 0.36)},
         identity_modes=d["identity_modes"], known_missing=("tongueOut",),
     )

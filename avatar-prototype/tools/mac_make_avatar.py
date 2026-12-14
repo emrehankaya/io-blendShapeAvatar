@@ -6,7 +6,9 @@
 make: tools/video_frames.py (the sharpest frames, head masks), Object Capture (out/bin/object_capture, built from
 tools/object_capture.swift when missing), tools/avatar_from_video.py (the avatar), tools/hair_from_capture.py (the
 hair, --no-sheet), then the item is finished: the avatar's job draws the hair from the model (its `scan` line), a
-picture of the avatar for the library (thumbnail.png) and the hair alone as a 3D file (hair.usdz, hair.glb).
+picture of the avatar for the library (thumbnail.png) and the hair alone as a 3D file (hair.usdz, hair.glb). Last,
+tools/teeth_from_video.py reads from the same video how much of the person's teeth shows (a few seconds towards the
+camera with the teeth together and bared, in a broad grin); without such frames the avatar keeps typical gums.
 adopt: the finishing alone, for an avatar already made by the tools by hand (copies it into the item folder).
 
 The item folder, as the app reads it: avatar/ (what the renderer draws), info.json (name, when, from what video),
@@ -108,8 +110,21 @@ def main():
 
     work = item / "work"
     frames, capture = work / "frames", work / "oc"
+    work.mkdir(parents=True, exist_ok=True)
     say("STEP", 1, 5, STEPS[0])
-    run([PY, ROOT / "tools/video_frames.py", args.video, frames, "--count", 150, "--masks", "head"], STEPS[0])
+    # First the seconds in which the person bares the teeth towards the camera (tools/teeth_from_video.py): measured
+    # now, written into the avatar at the end, and kept out of the 3D model when they come at the video's end.
+    teeth_file = work / "teeth.json"
+    teeth = subprocess.run([str(PY), str(ROOT / "tools/teeth_from_video.py"), str(args.video), "--every", "2", "--save", str(teeth_file)],
+                           cwd=ROOT, capture_output=True, text=True)
+    end = []
+    if teeth_file.exists():
+        bared = json.loads(teeth_file.read_text())
+        say("LOG", f"teeth: {bared['frames']} frames with the teeth bared")
+        # Only when they are the video's last part (as the app asks): bared teeth in the middle stay in.
+        if bared.get("upper") is not None and bared["seconds"] and min(bared["seconds"]) > 0.6 * bared.get("video_seconds", 0):
+            end = ["--end", min(bared["seconds"]) - 0.5]
+    run([PY, ROOT / "tools/video_frames.py", args.video, frames, "--count", 150, "--masks", "head"] + end, STEPS[0])
     say("STEP", 2, 5, STEPS[1])
     tool = ROOT / "out/bin/object_capture"
     if not tool.exists():
@@ -122,6 +137,13 @@ def main():
     run([PY, ROOT / "tools/hair_from_capture.py", capture, "--frames", frames, "--avatar", item, "--name", "scan", "--texture", 2048, "--no-sheet"], STEPS[3])
     say("STEP", 5, 5, STEPS[4])
     finish(item, capture, args.name or args.video.stem, str(args.video))
+    # How much of the teeth the gums leave bare, from the frames in which the person bares them towards the camera
+    # (tools/teeth_from_video.py). A video without such frames keeps the renderer's typical gums: nothing stops here.
+    teeth = subprocess.run([str(PY), str(ROOT / "tools/teeth_from_video.py"), "--load", str(teeth_file), str(item / "avatar")],
+                           cwd=ROOT, capture_output=True, text=True)
+    for line in teeth.stdout.splitlines():
+        if line.startswith("teeth:"):
+            say("LOG", line)
     say("LOG", "toplam %.0f sn" % (time.time() - began))
     say("DONE", item)
 

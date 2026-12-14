@@ -105,4 +105,23 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - MediaPipe kapalı gözü 0,43–0,70 kırpma ve aşağı bakış olarak okuyor; Mac'te kapak kazancı yoktu.
   - Kapak kazancı eklendi; aşağı bakış indirimi yarıya düştü.
   - Kapak kapandıkça bakış sönüyor (ortak çizici).  - Kullanıcı canlı kipte denedi: gözler kapanıyor, düzgün çalışıyor.
-
+- Dişler gösterilince avatar alt dişleri göstermiyordu (Mac canlı kip).
+  - MediaPipe alt dudağın inişini üst dudağın kalkması olarak okuyor (ARKit'li iPhone kayıtlarıyla karşılaştırıldı).
+  - Dudak aralığı yüz noktalarından ölçülüyor; çene kapalıyken eksik kalan aralık alt dudağa veriliyor (ortak kontrol kodu).
+- Gülümserken üst dişlerin arasında kırmızı diş eti uçları görünüyordu.
+  - MediaPipe üst dudağı ARKit'in yaklaşık iki katı kaldırıyor; Mac canlı kipte üst dudak kazancı 0,6.
+  - Diş eti ve ağzın içi artık dişler kadar parlak çizilmiyor (ortak çizici).
+- Gülümserken avatarın gözü (çoğu kez sağ göz) kapanıyordu: MediaPipe gülümsemeyi kırpma okuyor; Mac'te kapaktan
+  gülümsemenin bir kısmı da düşülüyor.
+- Dişler kenetliyken avatarın dişleri ayrılıyordu: MediaPipe diş gösterirken çeneyi biraz açık okuyor.
+  - Mac: üst dudak çok kalkmışken küçük çene değeri düşülüyor.
+  - Ortak kod: dişler kapalıyken açıklık dudaklarla (önce alt, sonra en çok 0,8'e kadar üst), çene açıkken çeneyle tamamlanıyor.
+- Dişler: şablonun diş eti dişleri fazla örtüyordu. Önce dişler uzatıldı, kullanıcı fazla uzun buldu; geri alındı.
+  - Artık dişler olduğu gibi, diş eti geri çekiliyor; ne kadar çekileceği kişiden ölçülüyor (`tools/teeth_from_video.py`).
+  - Kullanıcının ekran kaydından: üst 10,0 mm, alt 9,7 mm açıkta; Mac kitaplığındaki iki avatara yazıldı.
+  - Mac'te videodan avatar yaparken: sondaki diş gösterme saniyeleri ölçülüyor ve 3B modele girmiyor.
+  - Dudak dolgusunda alt dudak 1,4'e kadar iniyor; kenetli dişlerde iki sıra da görünüyor, diş eti görünmüyor.
+  - Açık: ağız açıkken hiç diş görünmüyor; ağız köşesinde gri iç deri (önceden de vardı).
+- Dişler aşırı beyazdı: renk diş hekimliği skalasında B1 ile A1 arası bir fildişi oldu. Çizici sabit renkli
+  parçaların rengini şablondan alıyor; eski avatarlar da yeni rengi alıyor.
+  - Kullanıcı sonucu iyi buldu.

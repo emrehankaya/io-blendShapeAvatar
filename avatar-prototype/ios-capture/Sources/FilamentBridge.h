@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setLighting:(const float *)values;
 /// The opening between the avatar's inner lips at rest, in mm, and the dose of mouthClose the renderer adds to every pose to shut it.
 - (void)lipGap:(float *)gapMM dose:(float *)dose;
+/// mm each blendshape parts the inner lips per unit (avatar::Renderer::lipOpening); returns how many were written.
+- (int)lipOpeningInto:(float *)out shapes:(int)shapes;
 /// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the
 /// picture's width and height from its top left corner; 1 when the point faces the camera, else 0). Returns the shapes written.
 - (int)anchorsInto:(float *)out shapes:(int)shapes;
