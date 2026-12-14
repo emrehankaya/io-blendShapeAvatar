@@ -138,3 +138,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Kullanıcı dişleri canlı kipte hâlâ uzun buldu. Sebep diş eti değil, üst dudak: aralığı tamamlarken 0,8'e kadar
   kalkıyor ve 10 mm'lik dişin tamamını açıyordu. Sınır 0,5'e indi (ortak kontrol kodu).
   - Diş eti çizgisini indirmek dişlerin arasında kırmızı diş eti gösterdi; o yol seçilmedi.
+  - Kullanıcı denedi: oldu.
+- Burun yana kıvrılınca burun kanadının üstünde koyu bir leke çıkıyordu (Mac canlı kip). Şablonun `mouthLeft`/
+  `mouthRight` şekilleri burun deliğinin içini kanattan daha çok oynatıyor; iç yüzey kanadı delip geçiyordu.
+  Ortak çizici artık burun deliğinin içini her şekilde dışarıdaki deriyle birlikte oynatıyor. İki avatarda da
+  vardı, ikisinde de düzeldi. Önce/sonra videosu çizildi.

@@ -4111,8 +4111,25 @@ gösterdi; alt dudak alt dişleri örttü.
     - Dudakların aralığı bunlarla yetmezse eksik kalıyor. Çeneye verilmiyor; çene kapalıyken dişler ayrılmasın diye.
   - Kendi denetimine bir durum eklendi: üst dudak 0,2'den başlayınca 0,5'te duruyor.
   - Önce/sonra `out/live/teeth/ust_dudak_siniri_once_sonra.jpg` (0,35–0,8 arası da çizildi). Değişiklik yalnız
-    canlı kipte etkili. Konuşma videosu bu yoldan geçmediği için yeni video çizilmedi. Canlı kipte gerçek yüzle
-    henüz denenmedi.
+    canlı kipte etkili. Konuşma videosu bu yoldan geçmediği için yeni video çizilmedi. Kullanıcı canlı kipte
+    denedi: "oldu".
+- **Burun yana kıvrılınca kanadın üstünde koyu leke (aynı gün, kullanıcının Mac canlı kip ekran kaydı).**
+  - Burnu sağa ya da sola kıvırınca MediaPipe `mouthRight`/`mouthLeft` veriyor. Şablonun bu şekilleri burun
+    deliğinin içini, dışındaki kanat derisinden 1 mm'ye kadar daha çok yana oynatıyor (U2'de iç yüzey 3,6 mm,
+    kanat 2,4–3,4 mm). İçerideki koyu yüzey ince kanat duvarını geçip kanadın üstünde keskin kenarlı, kahverengi
+    bir leke olarak görünüyordu.
+  - Mac kitaplığındaki iki avatarda da çıkıyor; şablonun sorunu. Ekrandaki noktalar kameradan geriye
+    izlenerek bulundu. Saç ağının burun çevresinde noktası yok.
+  - **Ortak çizici (`Impl::nostrilsWithWings`, Mac + iPhone + Android).** Yüklemede, burun çevresinde ortam
+    gölgesi (`ao.u8`) koyu olan deri noktaları her şekilde dışarıdaki en yakın dört deri noktasıyla birlikte
+    hareket ediyor (uzaklıkla ağırlıklı). Gölge 160 ve üstüyse nokta dış deri sayılıyor, kendi hareketi kalıyor.
+    100 ve altında tamamen çevresininki, arada karışım. 538 iç, 508 dış nokta.
+  - **Denetim.** 55 şeklin her biri iki yandan çizildi (U2): değişen yalnız `mouthLeft`/`mouthRight`'ın lekesi;
+    öbürlerinde burun deliğinin içinde birkaç piksel.
+    - Dinlenme karesi aynı. C++ sürümü Python denemesiyle piksel piksel aynı.
+    - Testler 20/20; Mac, iPhone (imzasız) ve Android derlendi.
+  - Önce/sonra video `out/live/nose/burun_yana_once_sonra.mp4`: burun bir yandan öbürüne, kamera sağa-sola
+    dönüyor. Canlı kipte gerçek yüzle henüz denenmedi.
 - **Açık.**
   - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor.
   - Ağız açıkken (`jawOpen` 0,3–0,5) hiç diş görünmüyor; önceden de böyleydi. Gerçek bir "a"da üst dişlerin ucu

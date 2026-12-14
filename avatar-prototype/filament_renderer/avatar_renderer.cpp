@@ -901,6 +901,59 @@ struct Renderer::Impl {
         }
     }
 
+    // A nostril's inside moves, in every shape, as the nose's outer skin around it does. The template's mouthLeft and
+    // mouthRight move the inside of a nostril up to a millimetre further sideways than the wing outside it, and on both
+    // avatars of the Mac app the inside came through the wing as a dark patch above it when the person screwed their
+    // nose to one side (the user's screen recording, 14 Dec 2026). Which vertices are inside: those of the skin around
+    // the nose that the ambient occlusion darkens (ao.u8); from 160 up it is the outer skin, which keeps its own moves,
+    // from 100 down the inside takes the moves of the four nearest outer vertices (by distance), in between a blend.
+    void nostrilsWithWings(const std::vector<uint8_t>& ao) {
+        const size_t n = (size_t) job.vertexCount;
+        if (ao.size() != n || deltas.size() != shapeCount * n * 12) return;
+        const float* p = (const float*) positions.data();
+        float* d = (float*) deltas.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::vector<uint8_t> skin(n, 0);
+        for (const Part& part : job.parts)
+            if (part.material == "skin")
+                for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++) skin[index[i]] = 1;
+        int tip = -1;                                         // the nose's tip: the skin furthest forward on the midline
+        for (size_t v = 0; v < n; v++)
+            if (skin[v] && std::fabs(p[3 * v]) < 0.003f && (tip < 0 || p[3 * v + 2] > p[3 * (size_t) tip + 2])) tip = (int) v;
+        if (tip < 0) return;
+        const float* t = p + 3 * (size_t) tip;
+        const float OUTER = 160, INNER = 100;
+        std::vector<uint32_t> outer, inner;
+        for (size_t v = 0; v < n; v++) {
+            if (!skin[v] || std::fabs(p[3 * v]) > 0.022f || p[3 * v + 1] - t[1] < -0.014f || p[3 * v + 1] - t[1] > 0.015f ||
+                p[3 * v + 2] - t[2] < -0.030f) continue;
+            (ao[v] >= OUTER ? outer : inner).push_back((uint32_t) v);
+        }
+        if (outer.size() < 4) return;
+        for (uint32_t v : inner) {
+            const float w = std::fmin((OUTER - ao[v]) / (OUTER - INNER), 1.0f);
+            uint32_t near[4];
+            float far[4] = {1e9f, 1e9f, 1e9f, 1e9f};
+            for (uint32_t o : outer) {
+                const float dx = p[3 * o] - p[3 * v], dy = p[3 * o + 1] - p[3 * v + 1], dz = p[3 * o + 2] - p[3 * v + 2];
+                float f = std::sqrt(dx * dx + dy * dy + dz * dz);
+                uint32_t at = o;
+                for (int j = 0; j < 4; j++)
+                    if (f < far[j]) { std::swap(f, far[j]); std::swap(at, near[j]); }
+            }
+            float share[4], total = 0;
+            for (int j = 0; j < 4; j++) total += share[j] = 1.0f / (far[j] + 1e-4f);
+            for (size_t k = 0; k < shapeCount; k++) {
+                float* own = d + (k * n + v) * 3;
+                for (int c = 0; c < 3; c++) {
+                    float around = 0;
+                    for (int j = 0; j < 4; j++) around += share[j] / total * d[(k * n + near[j]) * 3 + c];
+                    own[c] = (1 - w) * own[c] + w * around;
+                }
+            }
+        }
+    }
+
     int closeIndex = -1;                    // the mouthClose shape, when the shapes' names are known
     std::vector<std::pair<size_t, float>> restDoses;     // the job's `rest` lines, by the shapes' numbers
     float lipGapMM = 0, lipDose = 0;
@@ -1206,6 +1259,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (s.positions.size() != n * 12 || s.normals.size() != n * 12 || s.uvs.size() != n * 8 || s.deltas.size() != s.shapeCount * n * 12)
             throw std::runtime_error("array sizes do not match the job");
         s.retractGums();
+        s.nostrilsWithWings(ao);
         // Filament wants the tangent frame as a quaternion per vertex.
         s.quats.resize(n);
         auto* orientation = geometry::SurfaceOrientation::Builder().vertexCount(n)
