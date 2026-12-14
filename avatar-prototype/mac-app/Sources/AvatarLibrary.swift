@@ -80,6 +80,8 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
     }
 
     var running: Bool { process != nil && finished == nil && failure == nil }
+    /// The making tool's process while it runs (for the performance card); its children are the steps' tools.
+    var pid: pid_t? { running ? process?.pid : nil }
 
     func start() {
         if let problem = Paths.problem { failure = problem; return }

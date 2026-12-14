@@ -80,6 +80,7 @@
 		B145D1497DB4559F5720DCF1 /* 04_Chirp3-HD-Erinome.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = EDC610864219DC020C86F281 /* 04_Chirp3-HD-Erinome.closures.json */; };
 		B3E0AB8CFFEA6C916A9AB22B /* FilamentBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 7B781DA34100E38310125DB9 /* FilamentBridge.mm */; };
 		B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31553DB72F29857AC988986 /* QALogger.swift */; };
+		BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */; };
 		BCD88E9167C2B2A26540F9DA /* 02_Chirp3-HD-Achernar.wav in Resources */ = {isa = PBXBuildFile; fileRef = 99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */; };
 		C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 84D0320553BBAA8C7825FD6A /* mouth.filamat */; };
 		CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FF634161E185F9719CE054BE /* uvs.f32 */; };
@@ -113,6 +114,7 @@
 		290CAB3CAA3BE24730D08076 /* 10_Wavenet-F.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "10_Wavenet-F.wav"; sourceTree = "<group>"; };
 		2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakeAvatarView.swift; sourceTree = "<group>"; };
 		2BDEE73A98717E7ABB234BB9 /* avatar_core_capture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_capture.h; sourceTree = "<group>"; };
+		2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessMeter.swift; sourceTree = "<group>"; };
 		2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		30BDDF27991BF7771E857273 /* lidshade.filamat */ = {isa = PBXFileReference; path = lidshade.filamat; sourceTree = "<group>"; };
 		3877D1A921DA2B51F59203E1 /* eye.filamat */ = {isa = PBXFileReference; path = eye.filamat; sourceTree = "<group>"; };
@@ -372,6 +374,7 @@
 				994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */,
 				B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */,
 				D7E13984D438FE5BEC9CB8DB /* Paths.swift */,
+				2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */,
 				8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */,
 				3EACEAE921BAA6CF841ECBD7 /* SpeechModel.swift */,
 				518EB205A9B848E78082ACE3 /* UI */,
@@ -587,6 +590,7 @@
 				E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */,
 				2ABB5E141757CD82602B233E /* MelSpectromConverter.swift in Sources */,
 				E3F07F618159EBD07A2571FE /* Paths.swift in Sources */,
+				BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */,
 				B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */,
 				7A383EEF7566A2C415A535DA /* SceneLight.swift in Sources */,
 				9786E915FE2386632AAE2C91 /* SpeechDriver.swift in Sources */,

@@ -3627,6 +3627,34 @@ oturumda açılmadı (kullanıcı deneyecek). Uygulama projeye bağlı: Python o
 Silicon (Filament'in Mac kitaplıkları arm64). `ios-capture/Sources/SpeechDriver.swift`'te yalnız iOS'a ait ses
 oturumu satırları `#if os(iOS)` içine alındı (iPhone'da değişiklik yok).
 
+### Performans kartı ve yan panel (14 Aralık 2026)
+
+Kullanıcı arayüzde süreçlerin ne kadar bellek tükettiğini görmek istedi; yan paneldeki tasarım sorununun da
+çözülmesini istedi.
+
+- **Yan panel.** Kartlar pencerenin sağ kenarını aşıyor ve kesiliyordu: "21° so…", "150 bin l…", "Sıfırla".
+  `LabeledContent` satırları etiket, kaydırıcı ve değeri kendi istedikleri genişlikte diziyordu.
+  - Artık her kaydırıcı ortak bir satır (`SliderRow`, `UI/Theme.swift`): etiket 92 pt, kaydırıcı kalan yer,
+    değer sağda 68 pt.
+  - Panel 360 pt. "Uzaklık" ve "Döndür" de değerlerini gösteriyor.
+  - "Sıfırla", "Açıları sıfırla" adıyla açı kaydırıcılarının altında.
+- **Performans kartı** (Sahne kartının altında, saniyede bir; `Sources/ProcessMeter.swift`):
+  - **Uygulama ve çizici:** bellek (son dakikanın çizgisiyle) ve işlemci.
+  - **Çizim:** kare hızı (çizgisiyle), kare başına işlemci süresi (denetleyici, ağırlıklar, çizicinin çizim
+    çağrısı), bir karenin istenmesinden GPU'nun bitirmesine (`avatar::Renderer::lateness`).
+  - **Yanında çalışanlar:** MediaPipe yardımcısı (canlı kipte, saniyedeki ölçüm sayısıyla), konuşma videosu
+    üretimi, videodan avatar yapımı. İkisinde alt süreçler de toplanıyor.
+  - **Son konuşma klibi:** kare sayısı, mel ve model süreleri, hangi yolla.
+- **Nasıl ölçülüyor.** Değerler sistemden okunuyor (`proc_pid_rusage`, Etkinlik Monitörü'nün okuduğu yer):
+  - Bellek fiziksel ayak izi; Apple silicon'da GPU'nun arabellek ve dokuları da içinde.
+  - İşlemci, son okumadan beri bir çekirdeğin yüzdesi. Süreler Apple silicon'da makine zaman birimiyle geliyor,
+    zaman tabanıyla çevriliyor.
+  - Avatarın ve konuşmanın kendi koduna ölçüm eklenmedi (8 Aralık'taki karar telefonlar içindi: ölçüm Xcode'un
+    araçlarıyla). Telefon uygulamaları değişmedi.
+- **İlk okumalar** (U2, Ofis sahnesi, bu Mac): uygulama 530–552 MB, işlemci bir çekirdeğin %32–52'si; 112–120
+  kare/sn (ekran 120 Hz); kare başına 0,3–0,6 ms işlemci; GPU'nun bitirmesi 6,4–10 ms. Konuşma videosu
+  üretilirken kart onu "2 süreç, 34 MB" olarak gösterdi.
+
 ### Baş ve boyun: başı boyun üstünde çevirmek (11 Aralık 2026)
 
 Önceden avatarın boynu hiç oynamıyordu: telefonlarda ve Mac'te "baş dönüşü" kameranın başın etrafında

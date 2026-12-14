@@ -22,6 +22,8 @@ final class FaceInputs {
     var lightingStamp = 0
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
+    /// How the avatar was drawn over the last second, for the performance card.
+    var frameStats = FrameStats()
     fileprivate func note(_ w: [Float]) { lastWeights = w }
 }
 
@@ -43,6 +45,9 @@ final class AvatarNSView: NSView {
     private var motionShown: Float = 0               // how much of the head's own motion is on (eases in and out)
     private var restStamp = -1
     private var lightingShown = -1
+    // The last second's frames, for inputs.frameStats.
+    private var framesCounted = 0, stepSeconds = 0.0, gpuSeconds = 0.0, gpuCounted = 0
+    private var countedSince = CACurrentMediaTime()
     var onProblem: ((String?) -> Void)?
     /// The scene's own light (SceneLight.values) each time the avatar is loaded, for the lighting panel.
     var onLighting: (([Float]) -> Void)?
@@ -133,6 +138,8 @@ final class AvatarNSView: NSView {
 
     @objc private func step() {
         guard let renderer else { return }
+        let began = CACurrentMediaTime()
+        defer { count(began, renderer) }
         let t = CACurrentMediaTime() - started
         if inputs.speech !== speechShown {
             speechShown = inputs.speech
@@ -192,6 +199,22 @@ final class AvatarNSView: NSView {
             renderer.setHeadYaw(own[0] + hand[0], pitch: own[1] + hand[1], roll: own[2] + hand[2])
         }
         _ = renderer.draw()
+    }
+
+    /// One frame drawn: how long the processor took for it, and how long the GPU took to finish the last one known.
+    private func count(_ began: CFTimeInterval, _ renderer: AvatarFilament) {
+        let now = CACurrentMediaTime()
+        framesCounted += 1
+        stepSeconds += now - began
+        var late = [Double](repeating: -1, count: 4)
+        renderer.lateness(into: &late)
+        if late[2] >= 0 { gpuSeconds += late[2]; gpuCounted += 1 }
+        guard now - countedSince >= 1 else { return }
+        inputs.frameStats = FrameStats(fps: Double(framesCounted) / (now - countedSince),
+                                       stepMS: stepSeconds / Double(framesCounted) * 1000,
+                                       gpuMS: gpuCounted > 0 ? gpuSeconds / Double(gpuCounted) * 1000 : 0)
+        framesCounted = 0; stepSeconds = 0; gpuSeconds = 0; gpuCounted = 0
+        countedSince = now
     }
 }
 

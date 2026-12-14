@@ -6,10 +6,12 @@ import UniformTypeIdentifiers
 struct AvatarStudioView: View {
     let item: AvatarItem
     @ObservedObject var library: AvatarLibrary
+    @ObservedObject var maker: Maker
     private let inputs: FaceInputs
     @StateObject private var speech: SpeechModel
     @StateObject private var live = LiveCamera()
     @StateObject private var export = ExportModel()
+    @StateObject private var performance = PerformanceModel()
     @State private var scene = "ofis"
     @State private var framing = 1.25
     @State private var sway = true
@@ -29,9 +31,10 @@ struct AvatarStudioView: View {
     @State private var sceneLightValues: [Float] = []
     @State private var copied = false
 
-    init(item: AvatarItem, library: AvatarLibrary) {
+    init(item: AvatarItem, library: AvatarLibrary, maker: Maker) {
         self.item = item
         self.library = library
+        self.maker = maker
         let inputs = FaceInputs()
         self.inputs = inputs
         _speech = StateObject(wrappedValue: SpeechModel(inputs: inputs))
@@ -44,6 +47,7 @@ struct AvatarStudioView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     sceneCard
+                    performanceCard
                     lightCard
                     headCard
                     speechCard
@@ -53,14 +57,16 @@ struct AvatarStudioView: View {
                 }
                 .padding(14)
             }
-            .frame(width: 340)
+            .frame(width: 360)
             .background(.background)
         }
+        .onAppear { startMeasuring() }
         .navigationTitle(item.name)
         .navigationSubtitle(item.created.map { Format.day.string(from: $0) } ?? "")
         .onDisappear {
             speech.stop()
             live.stop()
+            performance.stop()
         }
         .fileImporter(isPresented: $choosingSound, allowedContentTypes: [.wav, .audio]) { result in
             if case .success(let url) = result { speech.add(file: url) }
@@ -126,13 +132,11 @@ struct AvatarStudioView: View {
                 ForEach(AvatarScene.scenes, id: \.key) { Text($0.label).tag($0.key) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            LabeledContent("Uzaklık") {
-                Slider(value: $framing, in: 0.8...1.8) { Text("Uzaklık") }.labelsHidden()
-            }
-            LabeledContent("Döndür") {
-                Slider(value: $turn, in: -90...90) { Text("Döndür") }.labelsHidden()
-                    .onChange(of: turn) { inputs.manualYaw = Float(turn) }
-            }
+            SliderRow(label: "Uzaklık", value: $framing, range: 0.8...1.8, shown: String(format: "%.2f×", framing),
+                      tip: "Kameranın başa uzaklığı; 1 telefonun yakın görünüşü.")
+            SliderRow(label: "Döndür", value: $turn, range: -90...90, shown: "\(Int(turn.rounded()))°",
+                      tip: "Kamerayı başın çevresinde döndürür.")
+                .onChange(of: turn) { inputs.manualYaw = Float(turn) }
             Toggle("Kamera yavaşça salınsın", isOn: $sway).onChange(of: sway) { inputs.sway = sway }
         }
     }
@@ -211,13 +215,7 @@ struct AvatarStudioView: View {
     }
 
     private func lightSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, shown: String, tip: String) -> some View {
-        LabeledContent {
-            HStack(spacing: 8) {
-                Slider(value: value, in: range) { Text(label) }.labelsHidden()
-                Text(shown).monospacedDigit().foregroundStyle(.secondary).frame(width: 62, alignment: .trailing)
-            }
-        } label: { Text(label) }
-        .help(tip)
+        SliderRow(label: label, value: value, range: range, shown: shown, tip: tip)
     }
 
     private func copyLight() {
@@ -249,39 +247,89 @@ struct AvatarStudioView: View {
             headSlider("Sağa – sola", value: $headYaw, range: -80...80, tip: "Yüz avatarın soluna (resmin sağına) döner")
             headSlider("Aşağı – yukarı", value: $headPitch, range: -45...45, tip: "Artı: aşağı bakar")
             headSlider("Yana yatır", value: $headRoll, range: -40...40, tip: "Artı: sağ omzuna doğru")
+            HStack {
+                Spacer()
+                Button("Açıları sıfırla") { headYaw = 0; headPitch = 0; headRoll = 0 }
+                    .controlSize(.small)
+                    .disabled(headYaw == 0 && headPitch == 0 && headRoll == 0)
+            }
             Toggle("Konuşurken başını oynatsın", isOn: $headMotion)
                 .onChange(of: headMotion) { inputs.headMotion = headMotion }
                 .help("Videodaki gibi: konuşurken baş kendiliğinden sağa-sola döner, eğilir, yana yatar; susunca daha az. Kaydırıcılar bunun üstüne eklenir.")
-            LabeledContent("Hareket") {
-                HStack(spacing: 8) {
-                    Slider(value: $headMotionAmount, in: 0.2...1.5) { Text("Hareket") }.labelsHidden()
-                        .onChange(of: headMotionAmount) { inputs.headMotionAmount = Float(headMotionAmount) }
-                    Text("\(Int((headMotionAmount * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
-                }
-            }
-            .disabled(!headMotion)
-            HStack {
-                Toggle("Kamerada başımı izlesin", isOn: $followHead)
-                    .onChange(of: followHead) { inputs.followHead = followHead }
-                    .help("Açık: başınızı çevirince avatar da boynuyla başını çevirir. Kapalı: telefonlardaki gibi kamera avatarın etrafında döner.")
-                Spacer()
-                Button("Sıfırla") { headYaw = 0; headPitch = 0; headRoll = 0 }
-                    .disabled(headYaw == 0 && headPitch == 0 && headRoll == 0)
-            }
+            SliderRow(label: "Hareket", value: $headMotionAmount, range: 0.2...1.5, shown: "\(Int((headMotionAmount * 100).rounded()))%",
+                      tip: "Konuşurken başın kendi hareketinin ne kadarı oynasın.")
+                .onChange(of: headMotionAmount) { inputs.headMotionAmount = Float(headMotionAmount) }
+                .disabled(!headMotion)
+            Toggle("Kamerada başımı izlesin", isOn: $followHead)
+                .onChange(of: followHead) { inputs.followHead = followHead }
+                .help("Açık: başınızı çevirince avatar da boynuyla başını çevirir. Kapalı: telefonlardaki gibi kamera avatarın etrafında döner.")
         }
     }
 
     private func headSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, tip: String) -> some View {
-        LabeledContent {
-            HStack(spacing: 8) {
-                Slider(value: value, in: range) { Text(label) }.labelsHidden()
-                    .onChange(of: value.wrappedValue) {
-                        inputs.manualHead = [Float(headYaw), Float(headPitch), Float(headRoll)]
-                    }
-                Text("\(Int(value.wrappedValue.rounded()))°").monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
+        SliderRow(label: label, value: value, range: range, shown: "\(Int(value.wrappedValue.rounded()))°", tip: tip)
+            .onChange(of: value.wrappedValue) {
+                inputs.manualHead = [Float(headYaw), Float(headPitch), Float(headRoll)]
             }
-        } label: { Text(label) }
-        .help(tip)
+    }
+
+    // MARK: performance
+
+    /// What runs for this screen besides the app, asked for each second by the performance card.
+    private func startMeasuring() {
+        let live = self.live, export = self.export, maker = self.maker, inputs = self.inputs
+        performance.sources = {
+            var out: [(String, pid_t, Bool)] = []
+            if let pid = live.helperPID { out.append(("Yüz izleyici (MediaPipe)", pid, false)) }
+            if let pid = export.pid { out.append(("Konuşma videosu üretimi", pid, true)) }
+            if let pid = maker.job?.pid { out.append(("Videodan avatar yapımı", pid, true)) }
+            return out
+        }
+        performance.frameSource = { inputs.frameStats }
+        performance.start()
+    }
+
+    private var performanceCard: some View {
+        Card(title: "Performans", symbol: "gauge.with.dots.needle.33percent") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("UYGULAMA VE ÇİZİCİ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                MetricRow(label: "Bellek", value: PerformanceModel.megabytes(performance.app.memory))
+                Sparkline(values: performance.appHistory)
+                MetricRow(label: "İşlemci", value: String(format: "%.0f%%", performance.app.cpu), detail: "bir çekirdeğin")
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ÇİZİM").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                MetricRow(label: "Kare hızı", value: String(format: "%.0f kare/sn", performance.frames.fps),
+                          tint: performance.frames.fps >= 30 || performance.frames.fps == 0 ? .primary : Theme.warn)
+                Sparkline(values: performance.fpsHistory, tint: Theme.good)
+                MetricRow(label: "Kare başına işlemci", value: String(format: "%.1f ms", performance.frames.stepMS))
+                MetricRow(label: "İstekten GPU'nun bitirmesine", value: performance.frames.gpuMS > 0 ? String(format: "%.1f ms", performance.frames.gpuMS) : "—")
+            }
+            if live.state == .running || !performance.others.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("YANINDA ÇALIŞANLAR").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(performance.others) { row in
+                        MetricRow(label: row.id, value: PerformanceModel.megabytes(row.usage.memory),
+                                  detail: String(format: "%.0f%%", row.usage.cpu) + (row.usage.processes > 1 ? " · \(row.usage.processes) süreç" : ""))
+                    }
+                    if live.state == .running {
+                        MetricRow(label: "Yüz ölçümü", value: String(format: "%.0f /sn", live.rate))
+                    }
+                }
+            }
+            if let timing = speech.lastTiming {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("SON KONUŞMA KLİBİ (\(speech.engine.rawValue.uppercased(with: Locale(identifier: "tr_TR"))))")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(timing).font(.callout.monospacedDigit())
+                }
+            }
+            Text("Sistemin süreç başına okuduğu değerler, Etkinlik Monitörü'ndeki gibi: bellek fiziksel ayak izi (GPU belleği dahil), işlemci bir çekirdeğin yüzdesi. Saniyede bir güncellenir.")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var speechCard: some View {
@@ -422,6 +470,8 @@ final class ExportModel: ObservableObject {
     @Published private(set) var done: URL?
     @Published private(set) var problem: String?
     private var process: ToolProcess?
+    /// The video tool's process while it runs (for the performance card).
+    var pid: pid_t? { running ? process?.pid : nil }
 
     /// `light`: the light set by hand in the lighting panel; the video is drawn with the scene's file changed to it.
     func render(item: AvatarItem, scene: String, head: Bool = true, light: SceneLight? = nil) {

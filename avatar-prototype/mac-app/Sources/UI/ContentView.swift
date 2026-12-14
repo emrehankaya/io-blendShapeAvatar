@@ -12,7 +12,7 @@ struct ContentView: View {
             if maker.showing {
                 MakeAvatarView(library: library, maker: maker)
             } else if let item = library.item(library.selection) {
-                AvatarStudioView(item: item, library: library)
+                AvatarStudioView(item: item, library: library, maker: maker)
                     .id(item.id)
             } else {
                 EmptyLibrary(maker: maker)

@@ -136,6 +136,8 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "live.camera")
     private var helper: Process?
+    /// The MediaPipe helper's process while it runs (for the performance card).
+    var helperPID: pid_t? { helper?.isRunning == true ? helper?.processIdentifier : nil }
     private var toHelper: FileHandle?
     private var fromHelper = Data()
     private var busy = false                            // a picture is with the helper (touched on `queue`)

@@ -125,3 +125,7 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Dişler aşırı beyazdı: renk diş hekimliği skalasında B1 ile A1 arası bir fildişi oldu. Çizici sabit renkli
   parçaların rengini şablondan alıyor; eski avatarlar da yeni rengi alıyor.
   - Kullanıcı sonucu iyi buldu.
+- Mac uygulaması: yan paneldeki taşma giderildi (ortak kaydırıcı satırı, panel 360 pt). Yeni "Performans" kartı
+  uygulamanın, MediaPipe yardımcısının ve arka plan araçlarının bellek ve işlemcisini sistemden okuyor; kare hızı,
+  kare süresi ve konuşma klibinin süreleri de görünüyor.
+

@@ -62,6 +62,9 @@ final class ToolProcess {
 
     func start() throws { try process.run() }
 
+    /// The tool's process while it runs (for the performance card), else nil.
+    var pid: pid_t? { process.isRunning ? process.processIdentifier : nil }
+
     /// Stops the tool and everything it started (the pipeline runs other tools in turn).
     func stop() {
         guard process.isRunning else { return }
