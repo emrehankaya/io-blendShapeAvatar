@@ -122,7 +122,7 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Kullanıcının ekran kaydından: üst 10,0 mm, alt 9,7 mm açıkta; Mac kitaplığındaki iki avatara yazıldı.
   - Mac'te videodan avatar yaparken: sondaki diş gösterme saniyeleri ölçülüyor ve 3B modele girmiyor.
   - Dudak dolgusunda alt dudak 1,4'e kadar iniyor; kenetli dişlerde iki sıra da görünüyor, diş eti görünmüyor.
-  - Açık: ağız açıkken hiç diş görünmüyor; ağız köşesinde gri iç deri (önceden de vardı).
+  - Açık: ağız açıkken hiç diş görünmüyor (aşağıda düzeldi); ağız köşesinde gri iç deri (önceden de vardı).
 - Dişler aşırı beyazdı: renk diş hekimliği skalasında B1 ile A1 arası bir fildişi oldu. Çizici sabit renkli
   parçaların rengini şablondan alıyor; eski avatarlar da yeni rengi alıyor.
   - Kullanıcı sonucu iyi buldu.
@@ -165,3 +165,10 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Elle değer verilmişken tuvalde turuncu "Elle N blendshape" etiketi çıkıyor; listede o şekiller turuncu.
   - Ekranda denendi (`browInnerUp`, `jawOpen`, `mouthSmileLeft`). `jawOpen` 1'de ağzın içinde dişler hemen hiç
     görünmüyor (bilinen açık).
+- Ağız açıkken ön dişler görünmüyordu (kullanıcı "Elle dene" ile `jawOpen`'ı denedi). Şablonun `jawOpen`'ı üst
+  dudağı üst dişlerin önüne indiriyor; alt dişler alt dudağın hemen arkasında ve altında kalıyor. Şablonun kendi
+  yüzü de böyle.
+  - Ortak çizici artık yalnız `jawOpen`'da ağzın içini dudaklarla oynatıyor: 1'de üst kesiciler 2,5 mm, alt
+    kesiciler 3 mm görünüyor (miktar her avatarda ölçülüyor). Çene kapalıyken ve gülümsemede değişiklik yok.
+  - C++ Python denemesiyle piksel piksel aynı. Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi.
+    Önce/sonra videosu çizildi.

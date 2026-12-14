@@ -901,6 +901,78 @@ struct Renderer::Impl {
         }
     }
 
+    // ---- the teeth with the lips (teethWithLips) ---------------------------------------------------------------------
+    // With the mouth open the avatar showed no front teeth, only the tongue and a few side teeth at the corners (the
+    // user, in the Mac app's hand-set shapes, 14 Dec 2026). The template's jawOpen draws the upper lip down over the
+    // upper incisors (on U2 their edge goes from 1.5 mm below the lip at 0 to 1.1 mm above it at 1) and leaves the
+    // lower incisors just 1.1 mm above the lower lip and some 7 mm behind it, so that a face seen from a little above
+    // hides them; the template's own face is no different. A person's teeth show more as the mouth opens, not less
+    // (with relaxed lips apart a man's upper incisors show about 2 mm, a woman's 3.4: Vig and Brundo 1978).
+    // So in jawOpen alone the mouth's inside follows the lips: the upper teeth, gums and palate move down and the
+    // lower teeth, gums and tongue up, by what it takes for SHOW_UPPER and SHOW_LOWER mm of each row of incisors to
+    // show at the midline at 1 (measured on the avatar: from the incisors' edges to the lowest point of the upper lip
+    // in front of them, and to the highest of the lower lip). At rest, in a smile and with the jaw shut nothing moves.
+    // A vertex's share of the lower row's move grows with how far jawOpen moves it (as retractGums tells the arches
+    // apart), its share of the upper one's is the rest.
+    static constexpr float SHOW_UPPER = 0.0025f, SHOW_LOWER = 0.003f, MOST_MOVE = 0.006f;
+    void teethWithLips() {
+        if (job.jawIndex < 0 || (size_t) job.jawIndex >= shapeCount) return;
+        const size_t n = (size_t) job.vertexCount;
+        if (deltas.size() != shapeCount * n * 12) return;
+        const float* p = (const float*) positions.data();
+        float* jaw = (float*) deltas.data() + (size_t) job.jawIndex * n * 3;
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::vector<uint8_t> kind(n, 0);                 // 1: teeth, 2: gums or tongue, 3: skin
+        for (const Part& part : job.parts) {
+            const uint8_t k = part.material == "skin" ? 3 : part.material != "mouth" ? 0 : part.name.find("Teeth") != std::string::npos ? 1 : 2;
+            if (!k) continue;
+            for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++)
+                if (!kind[index[i]] || k < kind[index[i]]) kind[index[i]] = k;
+        }
+        auto travel = [&](size_t v) { return std::sqrt(jaw[3 * v] * jaw[3 * v] + jaw[3 * v + 1] * jaw[3 * v + 1] + jaw[3 * v + 2] * jaw[3 * v + 2]); };
+        float mouthMost = 0, skinMost = 0;
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] == 1 || kind[v] == 2) mouthMost = std::fmax(mouthMost, travel(v));
+            if (kind[v] == 3) skinMost = std::fmax(skinMost, travel(v));
+        }
+        if (mouthMost <= 0 || skinMost <= 0) return;
+        // The incisors at the midline with the jaw open at 1: the upper row's lowest point, the lower one's highest,
+        // and how far forward each comes.
+        float edge[2] = {1e9f, -1e9f}, front[2] = {-1e9f, -1e9f};
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 1 || std::fabs(p[3 * v]) > 0.004f) continue;
+            const int a = travel(v) > 0.3f * mouthMost ? 1 : 0;
+            const float y = p[3 * v + 1] + jaw[3 * v + 1], z = p[3 * v + 2] + jaw[3 * v + 2];
+            edge[a] = a == 0 ? std::fmin(edge[a], y) : std::fmax(edge[a], y);
+            front[a] = std::fmax(front[a], z);
+        }
+        if (edge[0] > 1e8f || edge[1] < -1e8f) return;
+        // The lips in front of them at 1: the upper lip (skin jawOpen hardly moves) at its lowest, the lower one at its
+        // highest, each within a few millimetres of its row's edge.
+        float upperLip = 1e9f, lowerLip = -1e9f;
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 3 || std::fabs(p[3 * v]) > 0.004f) continue;
+            const float y = p[3 * v + 1] + jaw[3 * v + 1], z = p[3 * v + 2] + jaw[3 * v + 2];
+            if (travel(v) < 0.35f * skinMost) {
+                if (z > front[0] && y > edge[0] - 0.010f && y < edge[0] + 0.015f) upperLip = std::fmin(upperLip, y);
+            } else if (z > front[1] && y > edge[1] - 0.015f && y < edge[1] + 0.010f) {
+                lowerLip = std::fmax(lowerLip, y);
+            }
+        }
+        if (upperLip > 1e8f || lowerLip < -1e8f) return;
+        const float down = std::fmin(std::fmax(SHOW_UPPER - (upperLip - edge[0]), 0.0f), MOST_MOVE);
+        const float up = std::fmin(std::fmax(SHOW_LOWER - (edge[1] - lowerLip), 0.0f), MOST_MOVE);
+        teethMoved[0] = down;
+        teethMoved[1] = up;
+        if (down <= 0 && up <= 0) return;
+        for (size_t v = 0; v < n; v++) {
+            if (kind[v] != 1 && kind[v] != 2) continue;
+            const float lower = smooth(0.1f, 0.6f, travel(v) / mouthMost);
+            jaw[3 * v + 1] += -down * (1 - lower) + up * lower;
+        }
+    }
+    float teethMoved[2] = {0, 0};           // m the upper row moves down and the lower one up at jawOpen 1 (teethWithLips)
+
     // A nostril's inside moves, in every shape, as the nose's outer skin around it does. The template's mouthLeft and
     // mouthRight move the inside of a nostril up to a millimetre further sideways than the wing outside it, and on both
     // avatars of the Mac app the inside came through the wing as a dark patch above it when the person screwed their
@@ -1259,6 +1331,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (s.positions.size() != n * 12 || s.normals.size() != n * 12 || s.uvs.size() != n * 8 || s.deltas.size() != s.shapeCount * n * 12)
             throw std::runtime_error("array sizes do not match the job");
         s.retractGums();
+        s.teethWithLips();
         s.nostrilsWithWings(ao);
         // Filament wants the tangent frame as a quaternion per vertex.
         s.quats.resize(n);

@@ -4239,6 +4239,35 @@ gösterdi; alt dudak alt dişleri örttü.
   - Yandan bakışta ağzın uzak köşesinde, ağız açılınca, sakal dokusuyla boyanmış gri bir iç deri parçası görünüyor;
     önceden de vardı.
 
+### Ağız açıkken dişler (14 Aralık 2026)
+
+Kullanıcı yan paneldeki "Elle dene" ile `jawOpen`'ı 1 yaptı: ağzın içinde ön dişler hiç görünmüyordu, yalnız dil ve
+köşelerde birkaç yan diş.
+
+- **Neden** (U2'nin orta çizgisinden kesitle ölçüldü):
+  - Şablonun `jawOpen`'ı üst dudağı da aşağı çekiyor. Üst kesicilerin ucu çene kapalıyken dudağın en alt
+    noktasının 1,5 mm altında, 0,3'te 0,7 mm, 1'de 1,1 mm üstünde (örtülü).
+  - Alt kesiciler her açıklıkta alt dudağın yalnız 1,1 mm üstünde ve dudağın yaklaşık 7 mm gerisinde. Biraz
+    yukarıdan bakan kamerada dudak bunu da örtüyor.
+  - Şablonun kendi yüzü de aynı (1,7 mm); kişiye uydurmadan gelmiyor. İkinci avatar (IMG_1183) da aynı.
+  - Gerçekte ağız açıldıkça dişler daha çok görünür. Dudaklar gevşek ve aralıkken üst kesiciler erkekte ortalama
+    1,9 mm, kadında 3,4 mm görünür (Vig ve Brundo 1978).
+- **Ne yapıldı** (ortak çizici, `teethWithLips`, Mac + iPhone + Android):
+  - Yalnız `jawOpen` şeklinde ağzın içi dudakları izliyor. Üst dişler, diş eti ve damak aşağı; alt dişler, diş
+    eti ve dil yukarı iniyor/çıkıyor.
+  - Miktar avatarın üstünde ölçülüyor: `jawOpen` 1'de orta çizgide üst kesicilerin 2,5 mm, alt kesicilerin 3 mm
+    görünmesi için ne gerekiyorsa (en çok 6 mm). U2: üst 3,6 mm aşağı, alt 1,9 mm yukarı; IMG_1183: 3,6 ve 1,7.
+  - Bir köşenin alt sıranın hareketindeki payı, `jawOpen`'ın onu ne kadar oynattığına göre (retractGums gibi);
+    üst sıranınki kalanı.
+  - Çene kapalıyken, gülümsemede ve öteki şekillerde hiçbir şey değişmiyor. `jawOpen` 0 olan pozlar eski
+    çiziciyle bayt bayt aynı. Gülümserken diş uzunluğu (üst dudak sınırı 0,5) bozulmuyor.
+- **Denetlenenler.**
+  - C++ çıktısı Python denemesiyle piksel piksel aynı.
+  - Testler 21/21. Mac uygulaması, iPhone (imzasız) ve Android derlendi; telefonlarda denenmedi.
+  - Önce/sonra: `out/live/teeth/agiz_acik_disler_once_sonra.mp4` ve `.jpg`.
+- **Açık.** Orta açıklıkta (0,5) alt dişler hâlâ az görünüyor: dil ve alt dudak önünde. Bu, gerçek yüzlerde de
+  çoğu kez böyle.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve
