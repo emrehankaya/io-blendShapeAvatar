@@ -121,6 +121,17 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
         if (avc_write_avatar(tpl, fit.points, texture.rgb, texture.size, texture.skin_tone, iris, static_dir, out_dir, error, error_size) != 0 ||
             avc_add_eyes(tpl, fit.points, photos.data(), count, out_dir, nullptr, error, error_size) != 0)
             throw std::runtime_error(error);
+        // The person's own skin grain where no photo reached (the neck, the shoulders, the back of the head). The avatar
+        // does not depend on it either: if it fails, that skin keeps its flat tone.
+        avc_skin_grain_options grain_options = avc_default_skin_grain_options();
+        if (in.count("skin_grain")) grain_options.strength = in.at("skin_grain").f32()[0];
+        avc_skin_grain_report grain = {};
+        int grain_status = 0;
+        if (grain_options.strength > 0) {
+            char grain_error[256] = "";
+            grain_status = avc_add_skin_grain(&texture, &grain_options, static_dir, out_dir, &grain, grain_error, sizeof(grain_error)) == 0 ? grain.laid : -1;
+            if (grain_status < 0) std::fprintf(stderr, "skin grain: %s\n", grain_error);
+        }
         // The person's own hair, from the same photos, masks and depth maps. The avatar does not depend on it: if it
         // fails, the avatar stays as it is, without hair.
         avc_hair_report hair = {};
@@ -168,7 +179,9 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
             report->seconds_fit = fit.seconds_fit;
             report->seconds_refine = fit.seconds_refine;
             report->seconds_texture = texture.seconds;
-            report->seconds_write = since(t1) - hair.seconds;
+            report->seconds_write = since(t1) - hair.seconds - grain.seconds;
+            report->skin_grain = grain_status;
+            report->seconds_grain = grain.seconds;
             report->hair = hair_status;
             report->hair_curtain = hair.curtain;
             report->hair_vertices = hair.hair_vertices;

@@ -422,6 +422,20 @@ final class AvatarPipeline {
             print("eyes: \(irisRead == 1 ? "iris read from the photo" : "too little of the eyes shows; an iris is painted")")
             lap("Avatar dosyalarını yazma")
 
+            // 8a. The person's own skin grain where no photo reached: the neck, the shoulders, the back of the head
+            // (avatar_core_avatar.h, avc_add_skin_grain). The avatar does not depend on it: when it fails, that skin
+            // keeps its flat tone.
+            var grainReport = avc_skin_grain_report()
+            if avc_add_skin_grain(&texture, nil, resources, avatarFolder.path, &grainReport, &error, error.count) == 0 {
+                print(grainReport.laid == 1
+                      ? String(format: "skin grain: from %d texels of plain forehead skin, %d patches, over %d + %d texels in %.2f s",
+                               grainReport.plain_texels, grainReport.patches, grainReport.face_texels, grainReport.back_texels, grainReport.seconds)
+                      : "skin grain: too little plain forehead skin; the flat tone stays")
+            } else {
+                print("skin grain: \(String(cString: error))")
+            }
+            lap("Deri dokusu")
+
             // 8b. The person's own hair, from the same photos, masks and depth maps (avatar_core_hair.h): a shell over
             // the scalp and, where the hair hangs down, a curtain round the neck. The avatar does not depend on it:
             // when it fails, the avatar stays as it is, without hair. `-hair 0` at launch leaves it out.

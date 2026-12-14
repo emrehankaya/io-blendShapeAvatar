@@ -905,6 +905,9 @@ def main():
     Image.fromarray(np.concatenate(marked, axis=1)).save(out / "views.jpg", quality=90)
 
     pack = capture_pack(shots)
+    # No skin grain from the shared code here: tone_by_place below finds the flat tone by its colour, and
+    # tools/skin_detail.py lays the grain afterwards, over the tone by place (the phones lay it in the shared code).
+    pack["skin_grain"] = np.array([0.0], np.float32)
     write_pack(out / "capture_input.pack", pack)
     run = subprocess.run([str(ROOT / "core/build/capture_cli"), str(ROOT / "assets/core/template_ict.pack"), str(out / "capture_input.pack"),
                           str(ROOT / "assets/core/render_ict"), str(avatar), str(out / "result.pack")], capture_output=True, text=True)

@@ -36,6 +36,39 @@ int avc_write_avatar(const avc_template* tpl, const float* points, const unsigne
                      const float skin_tone[3], const float iris_rgb[3], const char* static_dir, const char* out_dir,
                      char* error, size_t error_size);
 
+// The person's own skin grain where no photo reached (port of tools/skin_detail.py; README, "Boyun ve omuz derisi"),
+// added to an avatar that avc_write_avatar has written to out_dir. Past the photos' reach the skin is one smooth
+// tone (the neck, the throat, the shoulders; the back of the head is drawn in it), and a neck without a pore looks
+// like plastic. From the middle of the forehead's plain skin it takes the grain (the colour, in log, less its 3 mm
+// blur) and faint blotches (3 to 14 mm), makes random-phase tiles with their spectrum (the same in every direction),
+// their distribution of values and their colour, and lays these where the photos did not reach, at their true size
+// in mm (a texel's size along both of the picture's axes, from where the texels lie on the avatar), blended so that
+// they keep their strength (Heitz and Neyret). Rewrites out_dir/M_Face.rgba from texture->rgb, writes
+// out_dir/M_BackHead.rgba (the tone with the grain) and points the M_BackHead line of out_dir/avatar.job at it.
+// The drawing data (uvs.f32, indices.u32, parts.txt) is read from static_dir, the avatar's positions.f32 from out_dir.
+typedef struct {
+    double strength;      // 1.5: the grain's strength against the forehead's (whose calm middle is fainter than the face's skin overall)
+    double mottle_gain;   // 0.15: the blotches' (they also carry the forehead's light and lines; more read as stains)
+    int back_size;        // 1024: the side of the back of the head's picture
+    unsigned int seed;    // 0: the same avatar always gets the same grain
+} avc_skin_grain_options;
+
+typedef struct {
+    int laid;             // 1 the grain was laid; 0 too little plain skin on the forehead (nothing written)
+    int patches, left_out, blotches;  // patches of plain skin the grain came from, those left out as odd, blotch patches
+    int plain_texels;     // texels of plain forehead skin
+    double source_mm;     // the forehead's texel, mm
+    double grain_log;     // the grain's strength there (standard deviation, in log)
+    int face_texels, back_texels;     // texels the grain went over
+    double seconds;
+} avc_skin_grain_report;
+
+avc_skin_grain_options avc_default_skin_grain_options(void);
+
+// `options` may be NULL (the defaults), `report` too. Returns 0 on success, also when nothing was laid.
+int avc_add_skin_grain(const avc_texture* texture, const avc_skin_grain_options* options, const char* static_dir,
+                       const char* out_dir, avc_skin_grain_report* report, char* error, size_t error_size);
+
 #ifdef __cplusplus
 }
 #endif

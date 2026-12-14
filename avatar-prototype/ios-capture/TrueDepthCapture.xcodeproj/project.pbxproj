@@ -14,6 +14,7 @@
 		0AE43A12BE8859BC11674739 /* hair.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 277D627C43A17474D667484A /* hair.filamat */; };
 		0CA9A5A30050A549D73189A7 /* libimage.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 161D7F03649B7554C4140514 /* libimage.xcframework */; };
 		0D6A6842A3DF9168AF7A51EF /* quality.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3F06DB32AA74F48C89C461A8 /* quality.cpp */; };
+		B077B2F7B264140A97BBA9B6 /* skin_grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5644465810BDBC078ABD0CD1 /* skin_grain.cpp */; };
 		0DC6DCAB437965610A345455 /* Pods_TrueDepthCapture.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB10A85D9FA6D008DF0355EF /* Pods_TrueDepthCapture.framework */; };
 		0F22CE33F8B11ECFA3997622 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95C49FE43C2D285CDFAC7C9B /* Theme.swift */; };
 		1270BAC7C60EBCD34B986D3B /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FDF116DF280F13B85374F44E /* uvs.f32 */; };
@@ -149,6 +150,7 @@
 		375EA55CE9D4B7E91AC1C196 /* selfie_multiclass.tflite */ = {isa = PBXFileReference; path = selfie_multiclass.tflite; sourceTree = "<group>"; };
 		37E85B0513C3EFB2DC414AB6 /* avatar_core_fixture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_fixture.h; sourceTree = "<group>"; };
 		3F06DB32AA74F48C89C461A8 /* quality.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = quality.cpp; sourceTree = "<group>"; };
+		5644465810BDBC078ABD0CD1 /* skin_grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = skin_grain.cpp; sourceTree = "<group>"; };
 		4390FC4A51E2BD178FF639DA /* avatar_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core.h; sourceTree = "<group>"; };
 		4529BC8240D4671EEFD5244F /* speech.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = speech.cpp; sourceTree = "<group>"; };
 		45398FAC096241D4FD5BF4E7 /* libabseil.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libabseil.xcframework; path = "../assets/filament-ios/filament/lib/libabseil.xcframework"; sourceTree = "<group>"; };
@@ -496,6 +498,7 @@
 				1025129A5623707E9FC317D1 /* internal.h */,
 				7B797522883385C48BA6A9B6 /* pack.h */,
 				3F06DB32AA74F48C89C461A8 /* quality.cpp */,
+				5644465810BDBC078ABD0CD1 /* skin_grain.cpp */,
 				4529BC8240D4671EEFD5244F /* speech.cpp */,
 				8021EE6646838B50D76ABA6A /* texture.cpp */,
 			);
@@ -697,6 +700,7 @@
 				3843244F7B64B9125A43E581 /* hair.cpp in Sources */,
 				C37469E6919141189CFC5030 /* mel2blendshape.mlpackage in Sources */,
 				0D6A6842A3DF9168AF7A51EF /* quality.cpp in Sources */,
+				B077B2F7B264140A97BBA9B6 /* skin_grain.cpp in Sources */,
 				A597D4AECC36142E730D006A /* speech.cpp in Sources */,
 				075DA42C1B6D5128B9825088 /* texture.cpp in Sources */,
 			);

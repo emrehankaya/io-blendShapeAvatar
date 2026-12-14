@@ -55,6 +55,8 @@ typedef struct {
     float coverage;         // share of the skin's texels taken from the photos
     double seconds;
     float skin_tone[3];     // the person's median skin colour, 0..255
+    unsigned char* reached; // size x size, as rgb: the photos' share of each texel (255 all photo, 0 all skin tone);
+                            // avc_add_skin_grain lays the person's skin grain where it is low
 } avc_texture;
 
 avc_texture_options avc_default_texture_options(void);

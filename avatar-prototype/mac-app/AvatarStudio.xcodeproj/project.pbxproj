@@ -38,6 +38,7 @@
 		3E328084EA671E988204C62A /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7D9912A7DF02CE413C605853 /* CoreVideo.framework */; };
 		42A2AAD937765BABDFF18E4A /* avatar_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CBF5EAA7DE9BF2A3C755C2B0 /* avatar_renderer.cpp */; };
 		42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */; };
+		450FCA42BA81AAC9A052CBEF /* skin_grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8757E89BBC9FFC2167260851 /* skin_grain.cpp */; };
 		491ECDB630DAFFC130D9321F /* dis_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = DFFCA4F8EFDA7A11BE528AC3 /* dis_sky.ktx */; };
 		49B69AFC8A8C982B3C6F6E91 /* 09_Wavenet-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = C3AA700FE2EFEC1A0463CE96 /* 09_Wavenet-G.closures.json */; };
 		52E0EDCCA3A868652C3A2CC8 /* PlainPocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 47BEFD1501B7048665A12A67 /* PlainPocketFFT */; };
@@ -151,6 +152,7 @@
 		7D9912A7DF02CE413C605853 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
 		8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "10_Wavenet-F.closures.json"; sourceTree = "<group>"; };
 		84D0320553BBAA8C7825FD6A /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
+		8757E89BBC9FFC2167260851 /* skin_grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = skin_grain.cpp; sourceTree = "<group>"; };
 		8A04EA4287F774487AADACF0 /* ao.u8 */ = {isa = PBXFileReference; path = ao.u8; sourceTree = "<group>"; };
 		8BA48B0F71F82A64B337D3E7 /* mesh.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = mesh.txt; sourceTree = "<group>"; };
 		8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneLight.swift; sourceTree = "<group>"; };
@@ -324,6 +326,7 @@
 				F0936B9CFDA87539BF38DF1D /* internal.h */,
 				ED28ED0F6F04F62902C18406 /* pack.h */,
 				7058D330735219687FDBB55B /* quality.cpp */,
+				8757E89BBC9FFC2167260851 /* skin_grain.cpp */,
 				DAA8657E5A6A4B2AA2B62F4F /* speech.cpp */,
 				F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */,
 			);
@@ -605,6 +608,7 @@
 				9E70899E4D64F3CC51A26887 /* hair.cpp in Sources */,
 				2C3E8877FB8FD42132CA0D3B /* mel2blendshape.mlpackage in Sources */,
 				6F00A4331EF0878FE080718F /* quality.cpp in Sources */,
+				450FCA42BA81AAC9A052CBEF /* skin_grain.cpp in Sources */,
 				7E018D3E03AFC0C8CD8E9947 /* speech.cpp in Sources */,
 				8F5B88F04BD61759BBAC70C5 /* texture.cpp in Sources */,
 			);

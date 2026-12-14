@@ -19,6 +19,8 @@
 //   texture_detail_power    float32 [1]      optional: avc_texture_options.detail_power (8 when absent)
 //   hair                    int32 [1]        optional: 0 leaves the person's hair out (avatar_core_hair.h); it is made when
 //                                            every view has a hair mask and a skin mask
+//   skin_grain              float32 [1]      optional: avc_skin_grain_options.strength (1.5 when absent); 0 leaves the skin
+//                                            where no photo reached in its flat tone (avatar_core_avatar.h, avc_add_skin_grain)
 // The same file can be copied to the Mac and run there (core/tools/capture_cli) to check a phone's result.
 #pragma once
 
@@ -37,6 +39,10 @@ typedef struct {
     // was left out), -1 it failed (the avatar is still written, without hair).
     int hair, hair_curtain, hair_vertices;
     double seconds_hair;
+    // The skin grain where no photo reached (avc_add_skin_grain): 1 laid, 0 not (too little plain forehead skin, or
+    // left out), -1 it failed (the avatar keeps the flat tone there).
+    int skin_grain;
+    double seconds_grain;
 } avc_capture_report;
 
 // result_pack_path may be NULL; otherwise the fit's inputs (without the images) and results are

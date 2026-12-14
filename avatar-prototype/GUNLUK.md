@@ -152,3 +152,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Telefonlarda (ortak C++ pişirme) boyun hâlâ tek ton.
   - Kullanıcı ilk sürümü öncekinden iyi ama lekeli buldu. Doku alnın kaş ve saç çizgisine yakın kenarlarından kıl
     da taşıyordu. Artık alnın ortasından, en temiz parçalardan alınıyor; renk dalgalanması yarıya indi.
+- Aynı deri dokusu telefonlara taşındı (ortak C++, `core/src/skin_grain.cpp`): iPhone ve Android avatarı pişirdikten
+  sonra boyna, omuzlara ve başın arkasına kişinin alnındaki dokuyu seriyor. Başın arkası artık tek renk değil.
+  - Python'la aynı avatarda istatistik olarak karşılaştırıldı: güç, ince doku, renk dalgalanması, spektrum ve renk
+    payı birbirine çok yakın (güç oranı 1,00). Yeni test eklendi.
+  - Mac'te yaklaşık 1 saniye sürüyor. Uygulamalar derlendi; telefonlarda henüz denenmedi.

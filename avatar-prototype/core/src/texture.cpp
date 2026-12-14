@@ -821,6 +821,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         vector<float> alpha(px);
         for (size_t i = 0; i < px; ++i) alpha[i] = std::min(std::max((cover[i] - 0.1f) / 0.6f, 0.0f), 1.0f);
         gaussian_blur(alpha, S, S, 1, 28.0);                     // wide, soft edge
+        vector<uint8_t> share(px);                               // the photos' share of every texel (avc_texture.reached)
         for (size_t i = 0; i < px; ++i) {
             float covered = std::min(std::max(cover[i] / 0.05f, 0.0f), 1.0f);
             float a = std::min(alpha[i], covered);
@@ -829,6 +830,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
             // sure of all, counts least. (Elsewhere the edge is as it was: half photo, half tone at the border.)
             float in = std::min(std::max((alpha[i] - 0.5f) / 0.45f, 0.0f), 1.0f);
             a += (std::min(in * in * (3 - 2 * in), covered) - a) * by_hair[i];
+            share[i] = (uint8_t)std::nearbyint(255.0f * std::min(std::max(a, 0.0f), 1.0f));
             for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * (float(tone[c]) + beyond[3 * i + c]);
         }
         fill_invalid(photo, is_texel, S, 3.0);                   // bleed over UV seams
@@ -837,6 +839,8 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         out->size = S;
         out->rgb = static_cast<unsigned char*>(std::malloc(px * 3));
         for (size_t i = 0; i < px * 3; ++i) out->rgb[i] = (unsigned char)std::min(std::max(photo[i], 0.0f), 255.0f);
+        out->reached = static_cast<unsigned char*>(std::malloc(px));
+        std::memcpy(out->reached, share.data(), px);
         size_t taken = 0;
         for (size_t i = 0; i < M; ++i) taken += cover[size_t(texel_px[i])] > 0.5f;
         out->coverage = float(double(taken) / double(M));
@@ -852,5 +856,6 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
 void avc_texture_free(avc_texture* texture) {
     if (!texture) return;
     std::free(texture->rgb);
+    std::free(texture->reached);
     std::memset(texture, 0, sizeof(*texture));
 }

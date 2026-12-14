@@ -1,7 +1,12 @@
 // Bakes the texture for a fixture and writes the drawable avatar, as the phone does.
 //
-//   avatar_cli <template.pack> <texture_input.pack> <static render dir> <out dir>
+//   avatar_cli <template.pack> <texture_input.pack> <static render dir> <out dir> [grain strength]
+//
+// With a grain strength above 0 the person's skin grain is laid where no photo reached (avc_add_skin_grain), as the
+// phones do. Either way the photos' share of every texel is written beside the avatar as M_Face_reached.u8 (what
+// tools/skin_detail.py reads), so that the Python can be run on the same avatar.
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -56,6 +61,20 @@ int main(int argc, char** argv) {
         int picture = 0;
         if (avc_add_eyes(tpl, points, views.data(), count, argv[4], &picture, error, sizeof(error)) != 0) throw std::runtime_error(error);
         std::printf("eyes: %s\n", picture ? "the iris was read from the photo" : "too little of the eyes shows in the photo");
+        if (FILE* f = std::fopen((std::string(argv[4]) + "/M_Face_reached.u8").c_str(), "wb")) {
+            std::fwrite(tex.reached, 1, size_t(tex.size) * tex.size, f);
+            std::fclose(f);
+        }
+        avc_skin_grain_options grain_options = avc_default_skin_grain_options();
+        grain_options.strength = argc > 5 ? std::atof(argv[5]) : 0.0;
+        if (grain_options.strength > 0) {
+            avc_skin_grain_report g = {};
+            if (avc_add_skin_grain(&tex, &grain_options, argv[3], argv[4], &g, error, sizeof(error)) != 0) throw std::runtime_error(error);
+            std::printf("skin grain: %s; from %d texels of plain forehead skin (%.3f mm a texel), %d patches (%d left out), strength %.4f (log), "
+                        "%d blotch patches; over %d texels of the face and %d of the back of the head; %.2f s\n",
+                        g.laid ? "laid" : "none", g.plain_texels, g.source_mm, g.patches, g.left_out, g.grain_log, g.blotches, g.face_texels,
+                        g.back_texels, g.seconds);
+        }
         std::printf("wrote %s: skin tone %.0f %.0f %.0f, iris %.0f %.0f %.0f\n", argv[4], tex.skin_tone[0], tex.skin_tone[1], tex.skin_tone[2],
                     iris[0], iris[1], iris[2]);
         avc_texture_free(&tex);

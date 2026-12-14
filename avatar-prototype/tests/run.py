@@ -387,6 +387,54 @@ def texture(report: Report):
         report.at_most(f"{fixture.name}: photo part differs on average by", mean, 0.05, " of 255")
 
 
+@check("files", "skin grain: the phones' grain on the neck and shoulders against tools/skin_detail.py's, statistically")
+def skin_grain(report: Report):
+    """The same avatar three times (core/build/avatar_cli on the kisi2 texture fixture): without grain, with the shared
+    code's, with the Python's (run on a copy of the first). Their random numbers differ, so they are held to what the
+    grain is on the skin no photo reached (tools/compare_skin_grain.py): its strength, fine and coarse, its spectrum,
+    its distribution and its colour; and to leaving alone what the photos reached, and to giving the same grain twice."""
+    import shutil
+    import compare_skin_grain
+    if OTHER:
+        raise Skip("another writing is under test (AVC_CLI_DIR); the skin grain is the C++ core's")
+    need(CLI_DIR / "avatar_cli")
+    need(ROOT / "assets/core/template_ict.pack")
+    fixture = need(ROOT / "out/core_fixture/kisi2/texture_input.pack")
+    folder = WORK / "skin_grain"
+    shutil.rmtree(folder, ignore_errors=True)
+    made = {}
+    for name, strength in (("plain", []), ("cpp", ["1.5"]), ("again", ["1.5"])):
+        (folder / name).mkdir(parents=True)
+        done = run([CLI_DIR / "avatar_cli", ROOT / "assets/core/template_ict.pack", fixture, ROOT / "assets/core/render_ict", folder / name] + strength)
+        if done.returncode != 0:
+            raise Failure(f"avatar_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+        made[name] = done.stdout
+    report.note("  " + next((l for l in made["cpp"].splitlines() if l.startswith("skin grain")), "no grain line").strip())
+    shutil.copytree(folder / "plain", folder / "python")
+    job = folder / "python/avatar.job"
+    job.write_text(job.read_text().replace(str(folder / "plain"), str(folder / "python")))
+    done = run([sys.executable, ROOT / "tools/skin_detail.py", folder / "python"])
+    if done.returncode != 0 or not (folder / "python/M_Face_skin.rgba").exists():
+        raise Failure(f"skin_detail.py failed: {(done.stderr or done.stdout).strip()[-600:]}")
+    r = compare_skin_grain.compare(folder / "plain", folder / "cpp", folder / "python")
+    report.at_least("skin no photo reached, texels compared", r["texels"], 500000)
+    report.at_least("its windows of 128 texels for the spectrum", r["windows"], 50)
+    report.at_most("strength against the Python's, off by", abs(r["std_ratio"] - 1), 0.15)
+    report.at_most("fine grain (under 3 mm) off by", abs(r["fine_ratio"] - 1), 0.15)
+    report.at_most("blotches (3 to 14 mm) off by", abs(r["coarse_ratio"] - 1), 0.25)
+    report.at_least("spectra's correlation (log)", r["spectrum_correlation"], 0.99)
+    report.at_most("spectra's shapes apart by at most (natural log)", r["spectrum_log_difference"], 0.35)
+    report.at_most("distributions' percentiles apart by at most", r["percentile_difference"], 0.35, " sd")
+    report.at_most("colour shares apart by at most", r["colour_share_difference"], 0.05)
+    report.at_most("the tone's colour moved by at most (log)", r["mean_shift"], 0.01)
+    report.equal("texels the photos reached in full that changed:", r["unreached_changed"], 0)
+    report.true("the same grain twice (same seed)", all((folder / "cpp" / f).read_bytes() == (folder / "again" / f).read_bytes()
+                                                       for f in ("M_Face.rgba", "M_BackHead.rgba")))
+    back = [l.split() for l in (folder / "cpp/avatar.job").read_text().splitlines() if l.startswith("part M_BackHead ")]
+    report.true("the back of the head drawn from its own picture with the grain",
+                bool(back) and back[0][9].endswith("M_BackHead.rgba") and (folder / "cpp/M_BackHead.rgba").stat().st_size == int(back[0][10]) * int(back[0][11]) * 4)
+
+
 @check("files", "eyes: the iris picture and the white's colour read from the photos, C++ against the Python reference")
 def eyes(report: Report):
     import compare_eyes

@@ -4166,9 +4166,48 @@ gösterdi; alt dudak alt dişleri örttü.
     - Ortadaki alın dokusu daha zayıf (U2'de 0,011'e karşı 0,016), bu yüzden varsayılan güç 1,5.
     - İki avatara yeniden uygulandı. Üç aşama yan yana: `out/live/neck/boyun_derisi_once_ilk_yeni.jpg`.
       Video: `out/hair_video/U2_skin/avatar_neck_skin_alin_ortasi.mp4`.
+  - **Telefonlarda (aynı gün; `core/src/skin_grain.cpp`).** Aynı adım ortak C++ koduna taşındı; iPhone ve Android
+    avatarı pişirdikten sonra boyuna, omuzlara ve başın arkasına kişinin deri dokusunu seriyor.
+    - **Nerede.** `avc_add_skin_grain` (`core/include/avatar_core_avatar.h`), `avc_write_avatar`'dan sonra
+      çalışıyor. `M_Face.rgba`'yı yeniden yazıyor; başın arkası için `M_BackHead.rgba` (1024 × 1024, tonun
+      üstüne doku) yazıp iş dosyasındaki `M_BackHead` satırını ona yönlendiriyor. Önceden başın arkası tek renkti.
+    - **Fotoğrafların payı.** Doku pişirme (`avc_bake_texture`) artık her doku pikselinde fotoğrafların payını
+      da veriyor (`avc_texture.reached`, 0–255); Python'daki `M_Face_reached.u8`'in karşılığı. Doku pişirmenin
+      kendisi değişmedi (Python'la karşılaştırma testi aynı).
+    - **Kim çağırıyor.** `avc_avatar_from_capture` (Android ve Mac'teki `capture_cli`), iPhone'da
+      `AvatarPipeline.swift` (gözlerden sonra, saçtan önce; yeni süre satırı "Deri dokusu"). Başarısız olursa
+      avatar düz tonla kalır, işlem durmaz. Çekim paketinde `skin_grain` (float32) gücü verir; 0 kapatır.
+    - **Mac yolu.** `tools/avatar_from_video.py` `capture_cli`'ye `skin_grain 0` veriyor: orada düz ton rengiyle
+      bulunup yere göre tona çevriliyor, doku sonra `tools/skin_detail.py` ile seriliyor. İki kez serilmiyor.
+    - **Python'dan farkı.** Yöntem aynı, sayılar bit bit aynı değil: kendi rastgele sayıları (aynı tohumla her
+      seferinde aynı doku, iPhone ve Android'de aynı dağılım), alın parçalarının spektrumu ikinin kuvvetine
+      dolgulanarak ölçülüyor, geniş bulanıklıklar (çevre parlaklığı, renk dalgalanması) dört kat küçük resimde.
+    - **Python'la karşılaştırma** (`tools/compare_skin_grain.py`; kisi2 fikstürü, aynı avatar üç kez: dokusuz,
+      C++, Python). Alındaki temiz deri ikisinde de aynı: 98.446 doku pikseli (0,145 mm), dokunun gittiği yer
+      aynı: 3.156.543 piksel. Boyun ve omuzlarda (2,4 milyon piksel) serilen dokunun:
+
+      | | C++ / Python |
+      |---|---|
+      | Güç (log std) | 1,00 |
+      | İnce doku (3 mm altı) | 0,98 |
+      | Renk dalgalanması (3–14 mm) | 1,04 |
+      | Spektrum (311 pencere, log korelasyon) | 0,9998 |
+      | Değer dağılımı (yüzdelikler, en çok fark) | 0,16 std |
+      | Renk payı (en çok fark) | 0,009 |
+
+      Fotoğrafların tam ulaştığı hiçbir piksel değişmiyor. (Python bu piksellerin bir kısmını float→uint8 kesmesiyle
+      1 aşağı çekiyor; C++ yuvarlıyor.)
+    - **Süre.** Mac'te yaklaşık 1 sn (2048'lik yüz + 1024'lük başın arkası). Telefonda ölçülmedi.
+    - **Test.** `tests/run.py` yeni denetim "skin grain": yukarıdaki karşılaştırma sınırlarla (güç ±%15, ince doku
+      ±%15, dalgalanma ±%25, spektrum korelasyonu ≥ 0,99 …), ulaşılan piksellerin değişmemesi, aynı tohumla aynı
+      çıktı, başın arkası resminin iş dosyasında olması. `avatar_cli`'ye isteğe bağlı güç argümanı eklendi; her
+      çalışmada `M_Face_reached.u8` da yazıyor.
+    - **Sonuç.** K2'nin iPhone çekiminden, telefonun yaptığı gibi (`capture_cli`) önce/sonra:
+      `out/live/neck/telefon_K2_boyun_once_sonra.jpg` (önden, iki yandan, arkadan, baş yukarıda). Konuşma videosu
+      (baş dönüyor, kamera ±70°): `out/live/neck/telefon_K2_boyun_derisi.mp4`.
+    - Testler 21/21; Mac uygulaması, iPhone (imzasız) ve Android (`assembleDebug`) derlendi. Telefonlarda henüz
+      çalıştırılmadı.
   - **Açık.**
-    - Telefonlar avatarı ortak C++ kodunda pişiriyor; orada boyun hâlâ düz ton. Bu adım yalnız Mac yolunda
-      (Python).
     - Dokuda yalnız renk var; derinin ışığa göre kabarıp çöken pürüzü (normal haritası) yok.
     - Önceden de olan iki şey: çene altında sakalın koyu, keskin bitişi ve kulak hizasında yüz ile ense
       parçaları arasındaki yatay ton farkı.
