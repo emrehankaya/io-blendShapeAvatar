@@ -354,8 +354,8 @@ int main(int argc, char** argv) {
                     const float mm[] = {32.5f, 3.7f, 3.7f, 3.9f, 3.9f};
                     avc_controller_set_live_lip_opening(c, AVC_FACE_LIVE, mm, 5);
                     std::vector<float> row(5);
-                    auto run = [&](float jaw, float opening, int seen) {
-                        const float fed[] = {jaw, 0.1f, 0.1f, 0.8f, 0.8f};
+                    auto run = [&](float jaw, float opening, int seen, float up = 0.8f) {
+                        const float fed[] = {jaw, 0.1f, 0.1f, up, up};
                         for (int i = 0; i < 90; ++i) {
                             now += 1 / 60.0;
                             avc_controller_set_live_lips(c, AVC_FACE_LIVE, opening, seen);
@@ -374,6 +374,8 @@ int main(int argc, char** argv) {
                     lips_off = std::max({lips_off, double(std::fabs(row[1] - 0.1f)), double(std::fabs(row[0]))});
                     run(0.0f, 0.4f, 1);                     // more than the lips can give over shut teeth: lower 1.4, upper stays at its 0.8, the jaw stays
                     lips_off = std::max({lips_off, double(std::fabs(row[2] - 1.4f)), double(std::fabs(row[3] - 0.8f)), double(std::fabs(row[0]))});
+                    run(0.0f, 0.4f, 1, 0.2f);               // the same from an upper lip at 0.2: it is raised to 0.5, no further
+                    lips_off = std::max({lips_off, double(std::fabs(row[2] - 1.4f)), double(std::fabs(row[3] - 0.5f)), double(std::fabs(row[0]))});
                     avc_controller_free(c);
                 }
                 std::printf("live layer's lips as far apart as the picture's (made up with the lips over shut teeth, the jaw when open): largest difference from the expected weights %.3g\n", lips_off);

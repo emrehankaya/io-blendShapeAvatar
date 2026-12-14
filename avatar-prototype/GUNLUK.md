@@ -135,3 +135,6 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Görüntü bayt bayt aynı; telefonların kullandığı `anchors()` çıktısı da aynı.
   - Mac'te 533 → yaklaşık 490 MB. Kalan büyük pay GPU'da (Retina pencere, 4 kat kenar yumuşatma).
   - Telefonlarda derlendi, ölçülmedi.
+- Kullanıcı dişleri canlı kipte hâlâ uzun buldu. Sebep diş eti değil, üst dudak: aralığı tamamlarken 0,8'e kadar
+  kalkıyor ve 10 mm'lik dişin tamamını açıyordu. Sınır 0,5'e indi (ortak kontrol kodu).
+  - Diş eti çizgisini indirmek dişlerin arasında kırmızı diş eti gösterdi; o yol seçilmedi.

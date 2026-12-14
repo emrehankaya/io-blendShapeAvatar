@@ -68,13 +68,14 @@ const float BROW_NONE = 0.015f, BROW_FULL_OUTER = 0.115f, BROW_FULL_INNER = 0.16
 // the shortfall goes to the lips, none of it from LIP_JAW_OPEN, and the rest to the jaw. Less than LIP_MM_NONE is not
 // counted.
 const float LIP_MM_PER_EYES = 83.6f, LIP_JAW_SHUT = 0.05f, LIP_JAW_OPEN = 0.15f, LIP_MM_NONE = 0.5f;
-// The most the upper lip is raised to make up an opening: on the template the upper lip's inner edge sits 6.6 mm
-// below the front gum line at the midline and mouthUpperUp raises it 8.2 mm per unit (both sides), so from 0.8 the
-// gum showed (a person's lip seldom shows it: the user's own pictures never did; the renderer now also lengthens the
-// teeth, avatar::Renderer's lengthenTeeth, which moves the gum line 2.9 mm further up). The lower lip may go past its
+// The most the upper lip is raised to make up an opening: mouthUpperUp raises its inner edge 8.2 mm per unit (both
+// sides). At 0.8, the cap until 14 Dec 2026, the lip went up to the gum line the renderer now pulls back to the
+// person's (avatar::Renderer's retractGums, about 10 mm from the biting edge), and the whole of the upper teeth showed:
+// the user found them too long, where in the same grin their own lip covered part of theirs. At 0.5 the lip stays
+// some 4 mm under that line, as on the user's (drawn and compared, 14 Dec 2026). The lower lip may go past its
 // shape's 1, to LIP_LOWER_MOST: at 1 the lower teeth showed as a thin band under the upper ones where the user's showed
 // about as much as the upper ones; at 1.3 to 1.5 the shape still looks right (drawn and compared, 14 Dec 2026).
-const float LIP_UPPER_MOST = 0.8f, LIP_LOWER_MOST = 1.4f;
+const float LIP_UPPER_MOST = 0.5f, LIP_LOWER_MOST = 1.4f;
 
 float smoothstep(float x) {
     x = std::min(std::max(x, 0.0f), 1.0f);
@@ -339,7 +340,7 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
         const float short_by = wanted - apart;
         if (per_unit > 0.5f && short_by > LIP_MM_NONE) {
             // With the teeth together the lips part on their own: the lower lip first, then the upper one, each to at
-            // most 1 (MediaPipe gives the lower lip far too little over shut teeth). With the jaw open, the jaw: in the
+            // most its LIP_*_MOST (MediaPipe gives the lower lip far too little over shut teeth). With the jaw open, the jaw: in the
             // user's screen recording (14 Dec 2026) the lips were 21 mm apart where the avatar's were 11 mm. A pair of
             // shapes takes what it can of `mm` and returns what it could not.
             auto pair = [&](int left_shape, int right_shape, float mm, float most) {

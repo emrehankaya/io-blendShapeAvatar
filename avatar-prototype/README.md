@@ -4097,6 +4097,22 @@ gösterdi; alt dudak alt dişleri örttü.
     alıyor**: dişler, diş eti ve dil, göz bebekleri ve akları. Bu renkler zaten her avatarda şablonun kopyasıydı.
     Böylece eski avatarlar da yeniden yapılmadan yeni rengi alıyor.
   - Önce/sonra `out/live/teeth/dis_rengi_once_sonra.jpg`; video `out/hair_video/IMG_1183_teeth/avatar_teeth_ivory.mp4`.
+- **Dişler hâlâ uzun görünüyordu (aynı gün, kullanıcının Mac canlı kip ekran görüntüsü).**
+  - Ekran görüntüsünde avatarın üst dudağı diş eti çizgisine kadar kalkmış, üst dişler kesici uçtan diş etine
+    kadar (yaklaşık 10 mm) görünüyordu. Kullanıcının kendi dudağı aynı anda dişlerinin bir kısmını örtüyordu.
+  - **Diş eti çizgisi neden indirilmedi.** U2 aynı sırıtmayla dört diş eti değeriyle çizildi (üst 10,0 / 8,2 /
+    7,5 mm ve şablon). Üst dudak 0,8'de 8,2 mm ve altında dişlerin arasında kırmızı diş eti görünüyor.
+    Kullanıcı bunu daha önce istememişti.
+    - Videodaki kareler: üstte medyan 7,7 mm, %80'lik dilim 9,4 mm. Diş eti ölçümü değişmedi.
+  - **Ne değişti (ortak kontrol kodu, `core/src/control.cpp`).** Dudak aralığı tamamlanırken üst dudak en çok
+    0,8 yerine 0,5'e kaldırılıyor (`LIP_UPPER_MOST`). 0,8 diş eti geri çekilmeden önce konmuştu. Diş eti 10 mm'ye
+    çekildikten sonra dişin tamamını açıyordu. 0,5'te dudak diş eti çizgisinin yaklaşık 4 mm altında kalıyor.
+    - Alt dudak yine 1,4'e kadar iniyor.
+    - Dudakların aralığı bunlarla yetmezse eksik kalıyor. Çeneye verilmiyor; çene kapalıyken dişler ayrılmasın diye.
+  - Kendi denetimine bir durum eklendi: üst dudak 0,2'den başlayınca 0,5'te duruyor.
+  - Önce/sonra `out/live/teeth/ust_dudak_siniri_once_sonra.jpg` (0,35–0,8 arası da çizildi). Değişiklik yalnız
+    canlı kipte etkili. Konuşma videosu bu yoldan geçmediği için yeni video çizilmedi. Canlı kipte gerçek yüzle
+    henüz denenmedi.
 - **Açık.**
   - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor.
   - Ağız açıkken (`jawOpen` 0,3–0,5) hiç diş görünmüyor; önceden de böyleydi. Gerçek bir "a"da üst dişlerin ucu
