@@ -1,23 +1,45 @@
-// Eyelashes: the template's cards along the lids' edges, with hairs painted on them (tools/export_lashes.py).
-// The texture says how much of a point lashes cover (red; row 0 is the root), the vertex colour's red how
-// strongly this card shows (the lower lashes less). Not lit: lashes are nearly black in any light, and a card
-// has no normal that would light a hair properly.
+// Eyelashes: single hairs along the lids' edges (tools/export_lashes.py). Each is a strip of vertex pairs, both of a
+// pair on the hair's middle line; here they are spread across it to the hair's width, always facing the camera, so a
+// hair is as thick from the front as from the side. custom0: which way the hair runs there, as it is posed now (the
+// renderer works it out, lashDirections). uv0: x which side of the strip (-1, 1), y from root 0 to tip 1. Colour: red how
+// strongly it shows, green half its width in tenths of a millimetre. A hair is thinner than a pixel from most distances:
+// then it is drawn one pixel wide and as much more transparent, which keeps it an even line and not dots. Not lit: lashes
+// are nearly black in any light.
 material {
     name : lash,
     shadingModel : unlit,
     blending : transparent,
     doubleSided : true,
+    depthWrite : false,
     flipUV : false,
-    requires : [ uv0, color ],
+    requires : [ uv0, color, custom0 ],
+    variables : [ strand ],
     parameters : [
-        { type : sampler2d, name : strands },
         { type : float3, name : baseColor }
     ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 eye = getWorldFromViewMatrix()[3].xyz;
+        vec3 sight = eye - material.worldPosition.xyz;
+        float away = length(sight);
+        float width = material.color.g * 0.0001;
+        float pixel = 2.0 * away / (getClipFromViewMatrix()[1][1] * getResolution().y);
+        float drawn = max(width, 0.75 * pixel);
+        vec3 across = cross(getCustom0().xyz, sight / away);
+        float square = length(across);
+        if (square > 1e-4) material.worldPosition.xyz += across / square * (drawn * material.uv0.x);
+        // A little nearer the camera, along the line of sight, from the root on: on a shut eye the hairs lie along the cheek
+        // and would dip under it here and there. That changes what they are in front of, not where they are seen.
+        material.worldPosition.xyz += sight / away * (0.0012 * smoothstep(0.0, 0.3, material.uv0.y));
+        material.strand = vec4(material.uv0.x, material.uv0.y, width / drawn, 0.0);
+    }
 }
 fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        float cover = texture(materialParams_strands, getUV0()).r * getColor().r;
+        float side = 1.0 - smoothstep(0.55, 1.0, abs(variable_strand.x));
+        float cover = side * variable_strand.z * getColor().r * (1.0 - 0.45 * variable_strand.y * variable_strand.y);
         material.baseColor = vec4(materialParams.baseColor * cover, cover);
     }
 }

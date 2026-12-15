@@ -198,3 +198,10 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
     Dilin dış çizgisi şimdilik elle işaretleniyor.
   - Mac kitaplığında yeni avatar: "IMG_1183 (kendi dişleri)"; eskisi duruyor. Dokusu olmayan avatarlar bayt bayt aynı.
   - Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi. Önce/sonra ve konuşma videoları çizildi.
+- Kirpikler göz çevresine oturmuyordu (kullanıcının ekran görüntüsü). Kişiye oturtulan kapak derisi göz küresinin yer yer
+  2 mm içinde kalıyor, iris alt kapağın önüne taşıyordu; kirpikler de karta çizilmiş resimdi.
+  - Ortak çizicide kapak artık her bakışta ve göz kırpmada gözün üstünden kayıyor.
+  - Kirpikler tek tek tel (kapak başına 120), kapak kenarından çıkıyor. Kullanıcının kendi kirpiklerine göre yapılan düz ve
+    sık hali denendi; kullanıcı eski görünümü daha güzel buldu. Oturuş korundu, görünüm eski kirpiklerinki.
+  - Yedi avatarda bakıldı; yeniden yapmak gerekmiyor. Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi.
+    Önce/sonra videosu çizildi.

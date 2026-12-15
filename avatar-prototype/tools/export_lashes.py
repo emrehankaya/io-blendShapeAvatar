@@ -1,22 +1,23 @@
 """Writes the eyelashes and the lids' shadow for the renderer: assets/core/render_ict/lashes.txt and lashes.u8.
 
-    export_lashes.py [--check picture.png]
+    export_lashes.py
 
-Both come with the template (ICT-FaceKit, MIT) and were hidden until now:
+The lashes are single hairs, made here (hairs): 120 along each lid. Each grows from the lid's edge and runs on one of the
+template's own lash cards (ICT-FaceKit, MIT; M_EyeLashes, three along each lid, 19 places by 6), so it has their curve and
+length. The cards also say how a lash moves: for every blendshape the card's nearest part is taken as a stiff piece that
+moves and turns, and the hair goes with it (a blink takes the upper lashes down by 17 mm). Until 15 Dec 2026 the cards
+themselves were drawn, with hairs painted on them: seen edge on they were a comb over the eye, and the lower ones seemed to
+grow from the skin under the lid.
 
-  M_EyeLashes     twelve cards (three layers along each upper lid, three along each lower), 19 x 6 vertices
-                  each; the row at the root lies on vertices of the lid's edge.
   M_EyeOcclusion  a shell stretched over each eye's opening, a little in front of the eyeball; its rim lies on
-                  vertices of the lids' edges.
+                  vertices of the lids' edges. The shadow the lids throw on the eye.
 
-The template's blendshapes move them with the lids (a blink takes the upper lashes down by 17 mm), so the
-deltas are the template's own. What differs from person to person is where the lids are, and an avatar's
-files hold only the vertices that were drawn before. So every vertex here is tied to vertices the avatar
-does have:
+What differs from person to person is where the lids are, and an avatar's files hold only the vertices that were drawn
+before. So every vertex here is tied to vertices the avatar does have:
 
     place = sum over four anchors of weight * (the avatar's vertex) + scale * offset
 
-  a lash       its root's vertex on the lid's edge (weight 1); the offset is the lash itself, scaled by how wide
+  a hair       the two vertices of the lid's edge its root lies between; the offset is the hair itself, scaled by how wide
                this person's eye is against the template's;
   the shell    the nearest vertices of the lids and of the eyeball, the nearer the heavier; the rim's vertices
                lie on lid vertices and stay there.
@@ -26,23 +27,21 @@ before this, and avatars made on either phone, get their lashes without being ma
 
 lashes.txt
     mesh <vertices> <indices> <blendshapes> <anchors per vertex>
-    texture <width> <height>
     part lash|lidshade <first index> <index count>
+    hairs <first vertex> <hairs> <points per hair>     each point two vertices (the strip's two sides), root to tip
     scale <first vertex> <vertex count> <anchor a> <anchor b> <distance between them in the template, metres>
 lashes.u8, one array after the other, little-endian:
     offsets   float32  vertices x 3      renderer axes, metres
     anchors   int32    vertices x K      vertices of the avatar as drawn (uvs.f32's order)
     weights   float32  vertices x K
-    uvs       float32  vertices x 2      a lash: along the lid (inner corner 0, outer 1, plus a shift for each
-                                         layer), root 0 to tip 1; the shell: millimetres from the upper lid's
-                                         edge, millimetres from the lower lid's
-    colours   uint8    vertices x 4      a lash: red is how strongly it shows (the lower ones less); the shell: red
-                                         is how much of the shadow there is (none at the corners of the eye), green
-                                         how far inside the rim a point is (0 on the rim, 1 a millimetre in: that
-                                         much of it is drawn nearer the camera, clear of the eyeball)
+    uvs       float32  vertices x 2      a hair: which side of the strip (-1, 1), root 0 to tip 1; the shell:
+                                         millimetres from the upper lid's edge, millimetres from the lower lid's
+    colours   uint8    vertices x 4      a hair: red is how strongly it shows, green half its width in tenths of a
+                                         millimetre; the shell: red is how much of the shadow there is (none at the
+                                         corners of the eye), green how far inside the rim a point is (0 on the rim, 1 a
+                                         millimetre in: that much of it is drawn nearer the camera, clear of the eyeball)
     indices   uint32
     deltas    float32  blendshapes x vertices x 3
-    strands   uint8    height x width    how much of each texel lashes cover; row 0 is the root
 """
 from __future__ import annotations
 
@@ -50,7 +49,6 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import cv2
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
@@ -63,38 +61,78 @@ from avatarproto.pack import read_pack  # noqa: E402
 from avatarproto.templates import get_template  # noqa: E402
 
 K = 4
-LOWER_STRENGTH = 0.55           # the lower lashes are finer and fewer
 CORNER_REACH = 4.0              # millimetres from a corner of the eye over which the lids' shadow sets in
-TEX_W, TEX_H = 1024, 256
-STRANDS = 40                    # per card; three cards lie over each other along a lid
+STRANDS = 40                    # hairs per card of the template; three cards lie over each other along a lid
+POINTS = 8                      # along a hair
 
 
-def strand_texture(seed: int = 7) -> np.ndarray:
-    """Lashes as a card sees them: thin hairs from the root (row 0) to their tips, tapering, leaning a little,
-    some of them meeting at the tip; shorter towards the corners of the eye, longest two thirds of the way out."""
+def lid_line(roots: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """Points along a lid's edge (19 roots, inner corner first) at u in 0..1 of its length, on a smooth curve."""
+    from scipy.interpolate import CubicSpline
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(roots, axis=0), axis=1))]
+    return CubicSpline(s / s[-1], roots, axis=0)(u), s / s[-1]
+
+
+def hairs(cards: np.ndarray, upper: bool, seed: int):
+    """The hairs of one lid, in the renderer's axes (x to the avatar's left, y up, z forward), metres. cards: the lid's three
+    cards, 3 x 19 places along the lid (inner corner first) x 6 from root to tip x 3. Returns where the roots are along the
+    lid, and for every hair and point: where along the lid it is tied, its place, its half width (mm), how strongly it shows
+    and how far towards the tip it is.
+
+    Each hair runs on a card's surface, so it has the template's curve and length: the upper ones out over the eye with their
+    tips turned up, the lower ones down the cheek; thin, tapering, leaning a little, every third towards its neighbour;
+    each layer shorter at its ends, at another place of the lid in each. This is how the hairs painted on the cards
+    looked, which the user liked better than straighter, denser ones after the person's own (tried on 15 Dec 2026)."""
+    from scipy.ndimage import map_coordinates
     rng = np.random.default_rng(seed)
-    s = 4                                                   # drawn four times as large, then averaged
-    big = np.zeros((TEX_H * s, TEX_W * s), np.float32)
-    for k in range(STRANDS):
-        u = (k + rng.uniform(0.15, 0.85)) / STRANDS
-        along = np.interp(u, [0.0, 0.12, 0.65, 0.9, 1.0], [0.35, 0.6, 1.0, 0.8, 0.5])
-        length = along * rng.uniform(0.75, 1.0)
-        lean = rng.normal(0.0, 0.012) + (0.01 if k % 3 == 0 else -0.004)       # every third leans to its neighbour
-        bend = rng.normal(0.0, 0.01)
-        root = rng.uniform(3.2, 4.4) * s / 2                # half width at the root, in big pixels
-        t = np.linspace(0.0, 1.0, 40)
-        x = (u + lean * t + bend * t * t) * TEX_W * s
-        y = t * length * (TEX_H * s - 1)
-        shade = float(rng.uniform(0.8, 1.0))
-        for i in range(len(t) - 1):
-            half = max(root * (1.0 - t[i]) ** 0.7, 0.35 * s)
-            cv2.line(big, (int(round(x[i])) % (TEX_W * s), int(round(y[i]))), (int(round(x[i + 1])) % (TEX_W * s), int(round(y[i + 1]))),
-                     shade, int(max(round(2 * half), 1)), cv2.LINE_AA)
-    small = cv2.resize(big, (TEX_W, TEX_H), interpolation=cv2.INTER_AREA)
-    # The roots stand close together: a soft dark line along the lid's edge.
-    rows = np.arange(TEX_H)[:, None] / (TEX_H - 1)
-    small = np.maximum(small, 0.55 * np.exp(-rows / 0.035) * np.ones((1, TEX_W), np.float32))
-    return np.clip(small * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    roots = cards[0, :, 0]
+    _, at = lid_line(roots, np.array([0.0, 1.0]))
+    t = np.linspace(0, 1, POINTS)
+    ties, points, half = [], [], []
+    for layer in range(len(cards)):
+        for k in range(STRANDS):
+            u = 0.015 + 0.97 * (k + rng.uniform(0.15, 0.85)) / STRANDS
+            # The layers' short ends do not lie over each other: long hairs reach out at the corners too.
+            length = np.interp((u + 0.37 * layer) % 1.0, [0.0, 0.12, 0.65, 0.9, 1.0], [0.35, 0.6, 1.0, 0.8, 0.5]) * rng.uniform(0.75, 1.0)
+            lean = rng.normal(0.0, 0.012) + (0.01 if k % 3 == 0 else -0.004)
+            bend = rng.normal(0.0, 0.01)
+            over = np.clip(u + lean * t + bend * t * t, 0, 1)
+            where = np.array([np.interp(over, at, np.arange(19)), t * length * 5])
+            path = np.stack([map_coordinates(cards[layer, ..., d], where, order=2, mode="nearest") for d in range(3)], 1)
+            if upper:
+                # The cards hang down at the outer corner. There the hairs are turned up again, one layer more than the
+                # others, so that the corner ends in a small open fan.
+                turn = np.radians((62.0, 38.0, 22.0)[layer]) * np.interp(u, [0.62, 0.92], [0.0, 1.0])
+                away = path - path[0]
+                ahead = np.array([away[-1, 0], 0.0, away[-1, 2]])
+                ahead /= max(np.linalg.norm(ahead), 1e-9)
+                far, rise = away @ ahead, away[:, 1].copy()
+                path += np.outer(far * (np.cos(turn) - 1) - rise * np.sin(turn), ahead)
+                path[:, 1] += far * np.sin(turn) + rise * (np.cos(turn) - 1)
+            path += lid_line(roots, np.array([u]))[0][0] - path[0]                       # its root on the lid's edge
+            ties.append(np.full(POINTS, u)); points.append(path)
+            half.append(rng.uniform(0.050, 0.068) * np.maximum((1 - t) ** 0.7, 0.2))
+    ties, points, half = np.array(ties), np.array(points), np.array(half)
+    n = len(points)
+    strength = 1.0 if upper else 0.85                      # the lower lashes are finer
+    strengths = np.repeat((strength * rng.uniform(0.8, 1.0, n))[:, None], POINTS, 1)
+    tips = np.repeat(t[None], n, 0)
+    # Where the hairs stand close together they darken the lid's edge: a soft line along it, in strips end to end, gone
+    # towards the corners.
+    strips = 5
+    run = np.array([np.linspace(k / strips, (k + 1) / strips, POINTS) for k in range(strips)]) * (0.90 if upper else 0.74) + (0.07 if upper else 0.20)
+    line = lid_line(roots, run.reshape(-1))[0].reshape(strips, POINTS, 3) + np.array([0, 0, 0.00005])
+    fade = np.clip((run - run.min()) / 0.12, 0, 1) * np.clip((run.max() - run) / 0.08, 0, 1)
+    return (at, np.r_[ties, run], np.r_[points, line], np.r_[half, np.full(run.shape, 0.095 if upper else 0.05)],
+            np.r_[strengths, (0.85 if upper else 0.3) * fade], np.r_[tips, np.zeros_like(run)])
+
+
+def stiff(card: np.ndarray, moved: np.ndarray):
+    """The turn and shift that best carry the points of a piece of card to where a blendshape moves them."""
+    a, b = card.mean(0), moved.mean(0)
+    u, _, vt = np.linalg.svd((card - a).T @ (moved - b))
+    flip = np.diag([1.0, 1.0, np.sign(np.linalg.det(vt.T @ u.T))])
+    return vt.T @ flip @ u.T, a, b
 
 
 def components(tris: np.ndarray, count: int) -> np.ndarray:
@@ -127,6 +165,9 @@ def build(name: str = "ict") -> dict:
     vertices: list[int] = []            # template vertex of every vertex written here
     anchors, weights, uvs, colours, scales = [], [], [], [], []
     lash_tris, shell_tris = [], []
+    own_place: dict[int, np.ndarray] = {}                  # the hairs' vertices, which the template does not have
+    own_by: dict[int, np.ndarray] = {}
+    hair_runs: list[tuple[int, int, int]] = []
     local: dict[int, int] = {}
 
     def add(v: int, anchor: np.ndarray, weight: np.ndarray, uv, colour) -> int:
@@ -153,6 +194,7 @@ def build(name: str = "ict") -> dict:
         # ---- the lashes: one card after the other --------------------------------------------------------
         cards = [c for c in np.unique(label[np.unique(lash_all)]) if P[np.unique(lash_all)[label[np.unique(lash_all)] == c]][:, 0].mean() * side > 0]
         cards.sort(key=lambda c: -P[np.nonzero(label == c)[0]][:, 2].mean())      # upper cards first
+        lid_cards: list[np.ndarray] = []
         for layer, c in enumerate(cards):
             v = np.array([x for x in np.unique(lash_all) if label[x] == c])
             U = np.array([uv_of[int(x)] for x in v])
@@ -168,14 +210,44 @@ def build(name: str = "ict") -> dict:
             upper = P[v][:, 2].mean() > centre[2] - 0.003
             if upper and corner_pair is None:
                 corner_pair = (int(drawn_of[face[near[0]]]), int(drawn_of[face[near[-1]]]), float(np.linalg.norm(P[roots[0]] - P[roots[-1]])))
-            for col in range(19):
-                column = v[order[col]]
-                run = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(P[column], axis=0), axis=1))]
-                a = int(drawn_of[face[near[col]]])
-                for row in range(6):
-                    add(int(column[row]), np.array([a] * K), np.array([1.0] + [0.0] * (K - 1)),
-                        (col / 18.0 + 0.37 * (layer % 3), run[row] / run[-1]), (255 if upper else int(255 * LOWER_STRENGTH), 0, 0, 255))
-            lash_tris.append(np.array([[local[int(x)] for x in t] for t in lash_all if label[t[0]] == c]))
+            lid_cards.append(v[order])                                                       # 19 x 6 template vertices
+            if layer % 3 == 0:
+                edge = [int(drawn_of[face[k]]) for k in near]
+            if len(lid_cards) < 3:
+                continue
+            grids, lid_cards = lid_cards, []
+            grid = grids[0]                                                                  # the first says how all move
+            card = P[grid] @ TO_SCN.T
+            at, ties, points, half, strength, tips = hairs(np.stack([P[g] @ TO_SCN.T for g in grids]), upper, 11 + layer + (50 if side < 0 else 0))
+            # Per blendshape and place along the lid: how the card moves there, as a stiff piece (the column and its neighbours).
+            by = tpl.blend_offsets[:, grid].astype(np.float64) @ TO_SCN.T                   # shapes x 19 x 6 x 3
+            pieces = [[None if not np.abs(by[s, max(c - 1, 0):c + 2]).max() > 1e-7 else
+                       stiff(card[max(c - 1, 0):c + 2, :4].reshape(-1, 3), (card + by[s])[max(c - 1, 0):c + 2, :4].reshape(-1, 3))
+                       for c in range(19)] for s in range(len(by))]
+            first_hair = len(vertices)
+            for i in range(len(points)):
+                for q in range(POINTS):
+                    c = int(np.clip(np.searchsorted(at, ties[i, q]) - 1, 0, 17))
+                    f = float(np.clip((ties[i, q] - at[c]) / (at[c + 1] - at[c]), 0, 1))
+                    anchor, weight = np.array([edge[c], edge[c + 1], edge[c], edge[c]]), np.array([1 - f, f, 0.0, 0.0])
+                    shape_by = by[:, c, 0] * (1 - f) + by[:, c + 1, 0] * f                  # the root stays on the lid
+                    away = points[i, q] - (points[i, 0] if ties[i, 0] == ties[i, -1] else points[i, q])
+                    for s in range(len(by)):
+                        for k, part in ((c, 1 - f), (c + 1, f)):
+                            if pieces[s][k] is not None:
+                                shape_by[s] = shape_by[s] + part * ((pieces[s][k][0] - np.eye(3)) @ away)
+                    for sign in (-1.0, 1.0):
+                        local_count = len(vertices)
+                        vertices.append(-1)
+                        anchors.append(anchor); weights.append(weight); uvs.append((sign, tips[i, q]))
+                        colours.append((int(round(255 * strength[i, q])), int(np.clip(round(half[i, q] * 10 * 255), 1, 255)), 0, 255))
+                        own_place[local_count] = points[i, q]
+                        own_by[local_count] = shape_by
+                base = first_hair + i * POINTS * 2
+                for q in range(POINTS - 1):
+                    a = base + 2 * q
+                    lash_tris.append(np.array([[a, a + 1, a + 2], [a + 2, a + 1, a + 3]]))
+            hair_runs.append((first_hair, len(points), POINTS))
         assert corner_pair is not None
         scales.append((first, len(vertices) - first, *corner_pair))
 
@@ -225,19 +297,25 @@ def build(name: str = "ict") -> dict:
     weights_a = np.array(weights, np.float32)
     rest = P[src_v] @ TO_SCN.T                                           # the template as drawn
     place = P[vertices_a] @ TO_SCN.T
+    for i, at in own_place.items():
+        place[i] = at
     offsets = place - np.einsum("vk,vkd->vd", weights_a.astype(np.float64), rest[anchors_a])
     uv_a = np.array(uvs, np.float32)
     lash_i, shell_i = np.concatenate(lash_tris), np.concatenate(shell_tris)
     deltas = (tpl.blend_offsets[:, vertices_a].astype(np.float64) @ TO_SCN.T).astype("<f4")
+    for i, by in own_by.items():
+        deltas[:, i] = by
+    deltas[np.abs(deltas) < 1e-7] = 0
     return {"vertices": vertices_a, "offsets": offsets.astype("<f4"), "anchors": anchors_a.astype("<i4"), "weights": weights_a.astype("<f4"),
             "uvs": uv_a.astype("<f4"), "colours": np.array(colours, np.uint8), "lash": lash_i.astype("<u4"), "shell": shell_i.astype("<u4"),
-            "deltas": deltas, "scales": scales, "strands": strand_texture(), "shapes": len(tpl.blend_names)}
+            "deltas": deltas, "scales": scales, "hairs": hair_runs, "shapes": len(tpl.blend_names)}
 
 
 def write(data: dict, out: Path) -> None:
     n = len(data["vertices"])
-    lines = [f"mesh {n} {data['lash'].size + data['shell'].size} {data['shapes']} {K}", f"texture {TEX_W} {TEX_H}",
+    lines = [f"mesh {n} {data['lash'].size + data['shell'].size} {data['shapes']} {K}",
              f"part lash 0 {data['lash'].size}", f"part lidshade {data['lash'].size} {data['shell'].size}"]
+    lines += [f"hairs {first} {count} {points}" for first, count, points in data["hairs"]]
     for first, count, a, b, apart in data["scales"]:
         lines.append(f"scale {first} {count} {a} {b} {apart:.6f}")
     (out / "lashes.txt").write_text("\n".join(lines) + "\n")
@@ -246,7 +324,6 @@ def write(data: dict, out: Path) -> None:
             f.write(data[key].tobytes())
         f.write(np.concatenate([data["lash"].reshape(-1), data["shell"].reshape(-1)]).astype("<u4").tobytes())
         f.write(data["deltas"].tobytes())
-        f.write(data["strands"].tobytes())
 
 
 def main() -> None:
@@ -255,10 +332,8 @@ def main() -> None:
     write(data, out)
     n = len(data["vertices"])
     print(f"wrote {out / 'lashes.txt'} and lashes.u8 ({(out / 'lashes.u8').stat().st_size / 1e6:.2f} MB): {n} vertices, "
-          f"{data['lash'].shape[0]} lash triangles, {data['shell'].shape[0]} shell triangles; eye widths in the template "
+          f"{sum(h[1] for h in data['hairs'])} lashes, {data['shell'].shape[0]} shell triangles; eye widths in the template "
           + ", ".join(f"{s[4] * 1000:.1f} mm" for s in data["scales"]))
-    if "--check" in sys.argv:
-        cv2.imwrite(sys.argv[sys.argv.index("--check") + 1], data["strands"])
 
 
 if __name__ == "__main__":

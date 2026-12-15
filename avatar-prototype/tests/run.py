@@ -551,7 +551,8 @@ def lashes(report: Report):
     from avatarproto.export_scn import TO_SCN
     from avatarproto.pack import read_pack
     from avatarproto.templates import get_template
-    head = {line.split()[0]: line.split()[1:] for line in (static / "lashes.txt").read_text().splitlines() if not line.startswith(("part", "scale"))}
+    head = {line.split()[0]: line.split()[1:] for line in (static / "lashes.txt").read_text().splitlines() if not line.startswith(("part", "scale", "hairs"))}
+    runs = [tuple(int(x) for x in line.split()[1:]) for line in (static / "lashes.txt").read_text().splitlines() if line.startswith("hairs")]
     n, index_count, shapes, k = (int(x) for x in head["mesh"])
     blob = (static / "lashes.u8").read_bytes()
     offsets = np.frombuffer(blob, "<f4", n * 3, 0).reshape(n, 3)
@@ -562,14 +563,26 @@ def lashes(report: Report):
     src_v = read_pack(ROOT / "assets/core/template_ict.pack")["render_src_v"]
     rest = tpl.points[src_v] @ TO_SCN.T
     placed = offsets + np.einsum("vk,vkd->vd", weights.astype(np.float64), rest[anchors])
-    # Every vertex written is a vertex of the template's lashes or lid shell, each once.
-    parts = np.isin(tpl.tri_subset, [tpl.subset_id("M_EyeLashes"), tpl.subset_id("M_EyeOcclusion")])
-    wanted = tpl.points[np.unique(tpl.tris[parts])] @ TO_SCN.T
-    report.equal("vertices:", n, len(wanted))
-    report.equal("triangles:", index_count // 3, int(parts.sum()))
-    report.equal("blendshapes:", shapes, len(tpl.blend_names))
+    # The shadow's shell is the template's, each vertex once; the hairs' roots stand on the edges of the template's lids
+    # (the roots of its lash cards), and no hair is longer than a lash.
     from scipy.spatial import cKDTree
-    report.at_most("tied to the template itself, furthest from the template's own lashes and shell:", float(cKDTree(wanted).query(placed)[0].max()) * 1000, 0.01, " mm")
+    hair = np.zeros(n, bool)
+    for first, count, points in runs:
+        hair[first:first + count * points * 2] = True
+    of = lambda name: tpl.tri_subset == tpl.subset_id(name)
+    shell = tpl.points[np.unique(tpl.tris[of("M_EyeOcclusion")])] @ TO_SCN.T
+    report.equal("vertices of the lids' shadow:", int((~hair).sum()), len(shell))
+    report.equal("blendshapes:", shapes, len(tpl.blend_names))
+    report.at_most("the shadow tied to the template itself, furthest from the template's own shell:", float(cKDTree(shell).query(placed[~hair])[0].max()) * 1000, 0.01, " mm")
+    skin = tpl.points[tpl.subset_vertices(tpl.skin)] @ TO_SCN.T
+    roots, lengths = [], []
+    for first, count, points in runs:
+        at = placed[first:first + count * points * 2].reshape(count, points, 2, 3)
+        report.at_most("a hair's two sides start from one line, furthest apart:", float(np.abs(at[:, :, 0] - at[:, :, 1]).max()) * 1000, 1e-3, " mm")
+        roots.append(at[:, 0, 0]); lengths.append(np.linalg.norm(np.diff(at[:, :, 0], axis=1), axis=2).sum(1))
+    report.at_least("lashes of both eyes:", sum(r[1] for r in runs), 300)
+    report.at_most("a root, furthest from the lids' edges (the skin's vertices are up to 2 mm apart):", float(cKDTree(skin).query(np.concatenate(roots))[0].max()) * 1000, 1.6, " mm")
+    report.at_most("the longest lash (the template's lash cards are up to 10.7 mm from root to tip):", float(np.concatenate(lengths).max()) * 1000, 10.8, " mm")
     report.at_most("largest index:", int(indices.max()), n - 1)
     report.at_most("weights of a vertex, furthest from summing to 1:", float(np.abs(weights.sum(1) - 1).max()), 1e-5)
 

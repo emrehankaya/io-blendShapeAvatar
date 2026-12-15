@@ -563,6 +563,9 @@ Telefondaki avatarın Mac'tekinden bilinen farkları:
 
 ### Kirpikler ve kapak gölgesi (7 Aralık 2026)
 
+> **15 Aralık 2026:** Kirpik kartlarının yerini tek tek teller aldı, göz kapağı artık gözün üstünden kayıyor
+> ("Kirpik telleri ve gözün üstünden kayan kapak"). Aşağıda kartlar için yazılanlar eski hali anlatıyor; kapak gölgesi aynı.
+
 Avatarın gözleri çıplaktı: kapak kenarı keskin bir çizgiyle bitiyor, göz akı kapağın altına kadar aynı
 parlaklıkta kalıyordu. İkisi de şablonun (ICT-FaceKit, MIT) içinde hazır duruyordu ve o güne dek
 gizliydi; yeni bir model, indirme ya da dış hizmet yok.
@@ -4296,6 +4299,34 @@ ten rengindeydi.
 - **`skin.mat` değişti:** `skin.filamat` iOS ve Android için yeniden derlenmeli (komutlar yukarıda); eski dosyada
   `lipColor` yok ve yeni çizici onunla açılmaz.
 - **Açık.** Sol köşenin dış kıyısında, ağız çok açıkken, dokudan gelen çok küçük kahverengi bir kırışık kalıyor.
+
+### Kirpik telleri ve gözün üstünden kayan kapak (15 Aralık 2026)
+
+Kullanıcı kirpiklerin göz çevresine oturmadığını söyledi. İki ayrı neden vardı.
+
+**Kapak gözün içindeydi.** Korneanın tepesi göz merkezinden 17,0 mm, kişiye oturtulan kapağın derisi yer yer 14,4 mm
+uzakta. İris alt kapağın önüne taşıyordu: dinlenirken siyah bir tırtık, aşağı bakışta ve yarı kapalı gözde belirgin.
+Çizici (`slideLids`) artık her pozda, şekiller ve bakıştan sonra, göz küresinin içinde kalan kapak derisini göz
+merkezinden dışarı doğru kürenin 0,35 mm önüne taşıyor; kornea bakışla döndüğü için çıkıntı da kapakta onunla geziyor.
+Kirpikler ve kapak gölgesi bağlı oldukları deriyle birlikte kayıyor. Göz açıklığının genişliği değişmiyor.
+
+**Kirpikler karta çizilmiş resimdi.** Önden bakınca üst kartlar kenarından görünüyor, göze inen bir tarak gibi duruyordu;
+kapalı gözde ikinci bir çizgi çıkıyordu. Yerine `tools/export_lashes.py` her kapakta 120 ayrı tel üretiyor. Her tel kapağın
+kenarından çıkıyor ve şablonun kartlarından birinin üstünde ilerliyor: eğrisi, boyu ve sıklığı eski kirpiklerinki. Göz
+kuyruğunda kartlar aşağı sarkıyor; oradaki teller kat kat farklı açıyla yukarı açılıyor. Kapak kenarında yumuşak koyu bir
+çizgi var. Tel kapakla birlikte iner ve döner; hareketi de kartlardan alır. `lash.mat` teli her açıdan kameraya dönük çizer;
+pikselden ince olanı bir piksel genişliğinde ve o kadar saydam çizer.
+
+**Denenip bırakılan:** kullanıcının yakın çekim videosundaki kendi kirpiklerine göre daha düz, sık ve koyu teller (üstte 165,
+altta 64). Kullanıcı eski görünümü daha güzel, kapağa oturuşu ise çok iyi buldu: oturuş kaldı, görünüm eskiye döndü.
+
+**Bakılanlar.** Yedi avatar; dinlenen, yarı ve tam kapalı, açılmış, aşağı bakan göz, gülümseme, 35° ve 60° yandan
+(`out/lashes/once_sonra.mp4`). Hazır avatarları yeniden yapmak gerekmiyor. Testler 21/21; üç uygulama derlendi. Mac'te kare
+başına yaklaşık 0,2–1,8 ms ek süre (ölçüm dalgalı). `lashes.u8` 1,5 → 6,0 MB.
+
+Sınırlar: teller herkeste aynı; kişinin kendi kirpiği ölçülmüyor. Tam kapalı gözün iç yarısında iki kapak arasında ince bir
+aralık kalıyor (önceden de vardı). Telefonlarda çalıştırılmadı, hızı ölçülmedi. Dosyalar değişince telefonların kaynak
+klasörlerine de kopyalanmalı (yukarıdaki `cp` satırları); eski `lashes.u8` ile yeni çizici avatarı açmaz.
 
 ### Yarı açık ağızda kenetli dişler, Mac canlı kip (15 Aralık 2026)
 

@@ -151,6 +151,11 @@ struct Renderer::Impl {
     std::vector<uint8_t> lashData;
     std::map<std::string, Material*> lashMaterials;
     std::vector<float> lashPositions;
+    std::vector<int32_t> lashAnchors;       // per lash vertex: the avatar's vertices it is tied to (lashTies each), and
+    std::vector<float> lashWeights;         // how much: where the lids slide over the eyeball, their lashes go with them
+    size_t lashTies = 0;
+    struct Hairs { size_t first, hairs, points; };      // lashes: `points` pairs of vertices each, root to tip
+    std::vector<Hairs> lashHairs;
     // Blendshapes are applied here, on the processor, and the moved vertices handed to the graphics chip each time
     // the weights change. Filament can apply them itself (a morph target buffer), but then every shape with a weight
     // is looked up once per vertex in every pass, shadows included, and a face tracker or the speech model gives
@@ -196,7 +201,7 @@ struct Renderer::Impl {
     // head's turn (see prepareTurn), turned with the head, and its tangent frames (frames, the rest ones, into buffer
     // frameBuffer) with it.
     void move(VertexBuffer* vertices, const float* rest, size_t n, const std::vector<Moves>& moves, const std::vector<float>& weights,
-              const std::vector<uint8_t>* share = nullptr, const quatf* frames = nullptr, int frameBuffer = -1, bool eyes = false) {
+              const std::vector<uint8_t>* share = nullptr, const quatf* frames = nullptr, int frameBuffer = -1, bool eyes = false, bool lash = false) {
         auto* moved = new std::vector<float>(rest, rest + n * 3);
         float* p = moved->data();
         for (size_t k = 0; k < moves.size() && k < weights.size(); k++) {
@@ -218,6 +223,8 @@ struct Renderer::Impl {
                 const float3 v = eyeCentre[e] + eyeTurn[e] * (float3{p[3 * i], p[3 * i + 1], p[3 * i + 2]} - eyeCentre[e]);
                 p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
             }
+        if (eyes) slideLids(p);
+        if (lash) lashesWithLids(p, n);
         const std::vector<quatf> folds = eyes ? foldTurns(p) : std::vector<quatf>();     // before the head's turn
         const bool turning = turned && share && share->size() == 2 * n;
         if (turning) {
@@ -231,6 +238,7 @@ struct Renderer::Impl {
                 p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
             }
         }
+        if (lash) vertices->setBufferAt(*engine, 3, lashDirections(p, n));
         vertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(moved->data(), moved->size() * sizeof(float),
             [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, moved));
         const bool headFrames = share && share->size() == 2 * n && (turning || turnShown);
@@ -257,6 +265,121 @@ struct Renderer::Impl {
             vertices->setBufferAt(*engine, (uint8_t) frameBuffer, VertexBuffer::BufferDescriptor(q->data(), q->size() * sizeof(quatf),
                 [](void*, size_t, void* user) { delete (std::vector<quatf>*) user; }, q));
         }
+    }
+
+    // ---- the lids on the eyeballs (slideLids) ------------------------------------------------------------------------
+    // A lid lies on the eyeball and slides over the cornea, which bulges 1.7 mm out of the globe. Fitted to a person the
+    // lids come to lie up to 2 mm inside it, and the iris stood out in front of the lower lid: a dark jagged edge at rest,
+    // the whole lower part of the iris when the eye looked down or was half shut (15 Dec 2026). So in every pose, after the
+    // shapes and the gaze, the skin about the eye's opening that is nearer to the globe's centre than the eyeball's surface
+    // in that direction is moved straight out to LID_OVER in front of it (softly: skin a little further out gives way too).
+    // Straight out from the centre, so the opening stays as wide as the shapes make it. The eyeball's surface is its
+    // furthest vertex by angle from the cornea's top, which turns with the gaze.
+    static constexpr float LID_OVER = 0.00035f, LID_SOFT = 0.00025f, LID_STEP = 2.5f;
+    static constexpr int LID_STEPS = 40;
+    std::vector<uint32_t> lidVertex[2];     // per eye: the skin near its front
+    std::vector<int32_t> lidPlace;          // per avatar vertex: its place in lidPush, or -1
+    std::vector<float3> lidPush;            // how far each was moved in the pose last drawn
+    float3 eyeAxis[2] = {{0, 0, 1}, {0, 0, 1}};
+    float eyeSurface[2][LID_STEPS + 1] = {};
+
+    void findLids() {
+        const float* rest = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const size_t n = (size_t) job.vertexCount;
+        lidPlace.assign(n, -1);
+        lidPush.clear();
+        for (int e = 0; e < 2; e++) lidVertex[e].clear();
+        if (eyeOf.size() != n) return;
+        std::vector<uint8_t> skin(n, 0);
+        for (const Part& part : job.parts)
+            if (part.material == "skin")
+                for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++) skin[index[i]] = 1;
+        auto at = [&](size_t v) { return float3{rest[3 * v], rest[3 * v + 1], rest[3 * v + 2]}; };
+        for (int e = 0; e < 2; e++) {
+            if (!eyeFound[e]) continue;
+            float far = 0;
+            for (size_t v = 0; v < n; v++) if (eyeOf[v] == e) far = std::fmax(far, length(at(v) - eyeCentre[e]));
+            float3 top{0, 0, 0};
+            for (size_t v = 0; v < n; v++)
+                if (eyeOf[v] == e && length(at(v) - eyeCentre[e]) > far - 0.0003f) top += at(v) - eyeCentre[e];
+            if (length(top) < 1e-6f) continue;
+            eyeAxis[e] = normalize(top);
+            std::fill(eyeSurface[e], eyeSurface[e] + LID_STEPS + 1, 0.0f);
+            for (size_t v = 0; v < n; v++) {
+                if (eyeOf[v] != e) continue;
+                const float3 d = at(v) - eyeCentre[e];
+                const float r = length(d), angle = std::acos(std::fmin(std::fmax(dot(d, eyeAxis[e]) / r, -1.0f), 1.0f)) * 180.0f / (float) M_PI;
+                const int k = (int) std::lround(angle / LID_STEP);
+                if (k <= LID_STEPS) eyeSurface[e][k] = std::fmax(eyeSurface[e][k], r);
+            }
+            for (int k = 1; k <= LID_STEPS; k++)            // steps no vertex falls in take the one before
+                if (eyeSurface[e][k] <= 0) eyeSurface[e][k] = eyeSurface[e][k - 1];
+            for (int k = LID_STEPS - 1; k >= 0; k--)
+                if (eyeSurface[e][k] <= 0) eyeSurface[e][k] = eyeSurface[e][k + 1];
+            for (size_t v = 0; v < n; v++) {
+                if (!skin[v]) continue;
+                const float3 d = at(v) - eyeCentre[e];
+                if (length(d) > far + 0.012f || d.z < 0 || lidPlace[v] >= 0) continue;
+                lidPlace[v] = (int32_t) lidPush.size();
+                lidPush.push_back(float3{0, 0, 0});
+                lidVertex[e].push_back((uint32_t) v);
+            }
+        }
+    }
+
+    void slideLids(float* p) {
+        for (int e = 0; e < 2; e++) {
+            const float3 axis = eyesTurned ? eyeTurn[e] * eyeAxis[e] : eyeAxis[e];
+            for (uint32_t v : lidVertex[e]) {
+                float3& push = lidPush[(size_t) lidPlace[v]];
+                push = float3{0, 0, 0};
+                const float3 d = float3{p[3 * v], p[3 * v + 1], p[3 * v + 2]} - eyeCentre[e];
+                const float r = length(d);
+                if (r < 1e-5f) continue;
+                const float angle = std::acos(std::fmin(std::fmax(dot(d, axis) / r, -1.0f), 1.0f)) * 180.0f / (float) M_PI / LID_STEP;
+                const int k = std::min((int) angle, LID_STEPS - 1);
+                const float f = std::fmin(angle - (float) k, 1.0f);
+                const float surface = eyeSurface[e][k] * (1 - f) + eyeSurface[e][k + 1] * f + LID_OVER;
+                const float over = (r - surface) / LID_SOFT;
+                if (over > 12) continue;
+                const float out = over < -12 ? surface : surface + LID_SOFT * std::log(1.0f + std::exp(over));
+                // Only the skin in front: not what goes back into the socket round the globe.
+                const float front = smooth(0.10f, 0.30f, d.z / r);
+                push = d / r * ((out - r) * front);
+                p[3 * v] += push.x; p[3 * v + 1] += push.y; p[3 * v + 2] += push.z;
+            }
+        }
+    }
+
+    // The lashes and the lids' shadow go where the skin they are tied to was moved.
+    void lashesWithLids(float* p, size_t n) const {
+        if (lidPush.empty() || lashAnchors.size() != n * lashTies) return;
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = 0; j < lashTies; j++) {
+                const int32_t at = lidPlace[(size_t) lashAnchors[i * lashTies + j]];
+                if (at < 0) continue;
+                const float3 by = lidPush[(size_t) at] * lashWeights[i * lashTies + j];
+                p[3 * i] += by.x; p[3 * i + 1] += by.y; p[3 * i + 2] += by.z;
+            }
+    }
+
+    // Which way each lash runs at each of its points, as it is posed now: lash.mat spreads the hair to its width across
+    // that and the line of sight.
+    VertexBuffer::BufferDescriptor lashDirections(const float* p, size_t n) const {
+        auto* out = new std::vector<float3>(n, float3{0, 0, 1});
+        for (const Hairs& h : lashHairs)
+            for (size_t i = 0; i < h.hairs; i++) {
+                const size_t root = h.first + i * h.points * 2;
+                for (size_t k = 0; k < h.points; k++) {
+                    const size_t a = root + 2 * (k ? k - 1 : 0), b = root + 2 * std::min(k + 1, h.points - 1);
+                    if (b >= n) return VertexBuffer::BufferDescriptor(out->data(), n * sizeof(float3), [](void*, size_t, void* u) { delete (std::vector<float3>*) u; }, out);
+                    const float3 d{p[3 * b] - p[3 * a], p[3 * b + 1] - p[3 * a + 1], p[3 * b + 2] - p[3 * a + 2]};
+                    const float len = length(d);
+                    (*out)[root + 2 * k] = (*out)[root + 2 * k + 1] = len > 1e-9f ? d / len : float3{0, 0, 1};
+                }
+            }
+        return VertexBuffer::BufferDescriptor(out->data(), n * sizeof(float3), [](void*, size_t, void* u) { delete (std::vector<float3>*) u; }, out);
     }
 
     // ---- the lips' frames as the mouth opens (foldTurns) -------------------------------------------------------------
@@ -476,7 +599,7 @@ struct Renderer::Impl {
         gazed(w);
         move(avatarVertices, (const float*) positions.data(), (size_t) job.vertexCount, avatarMoves, w, &avatarShare, quats.data(), 1, true);
         eyesShown = eyesTurned;
-        if (hasLashes) move(lashVertices, lashPositions.data(), lashPositions.size() / 3, lashMoves, w, &lashShare);
+        if (hasLashes) move(lashVertices, lashPositions.data(), lashPositions.size() / 3, lashMoves, w, &lashShare, nullptr, -1, false, true);
         for (auto& piece : hairPieces)
             if (piece->moving || turned || turnShown)
                 move(piece->vertices, piece->rest.data(), piece->rest.size() / 3, piece->moves, w, &piece->share, piece->quats.data(), 1);
@@ -640,15 +763,16 @@ struct Renderer::Impl {
     }
 
     // The eyelashes and the lids' shadow (tools/export_lashes.py; lashes.txt and lashes.u8 beside the other
-    // drawing data, lash.filamat and lidshade.filamat beside the other materials). They are the template's own
-    // cards and shell with the template's own blendshapes; what is worked out here is where they stand on this
+    // drawing data, lash.filamat and lidshade.filamat beside the other materials). The lashes are single hairs along the
+    // lids' edges, the shadow the template's own shell, both with the template's blendshapes; what is worked out here is where they stand on this
     // avatar: every vertex is a weighted sum of vertices of this avatar's lids and eyeballs plus an offset, the
     // lashes' offsets scaled by the width of this eye. Without the files the avatar is drawn as before.
     void lashes(const std::string& shared, const std::string& materialDir) {
         std::ifstream text(shared + "/lashes.txt");
         std::ifstream lashMat(materialDir + "/lash.filamat"), shadeMat(materialDir + "/lidshade.filamat");
         if (!text || !lashMat || !shadeMat) return;
-        size_t n = 0, indexCount = 0, shapes = 0, k = 0, texW = 0, texH = 0;
+        size_t n = 0, indexCount = 0, shapes = 0, k = 0;
+        lashHairs.clear();
         struct Range { std::string material; size_t offset, count; };
         struct Scale { size_t first, count; int a, b; float apart; };
         std::vector<Range> ranges;
@@ -659,15 +783,15 @@ struct Renderer::Impl {
             std::string key;
             in >> key;
             if (key == "mesh") in >> n >> indexCount >> shapes >> k;
-            else if (key == "texture") in >> texW >> texH;
+            else if (key == "hairs") { Hairs h{0, 0, 0}; in >> h.first >> h.hairs >> h.points; if (h.points > 1) lashHairs.push_back(h); }
             else if (key == "part") { Range r; in >> r.material >> r.offset >> r.count; ranges.push_back(r); }
             else if (key == "scale") { Scale c; in >> c.first >> c.count >> c.a >> c.b >> c.apart; scales.push_back(c); }
         }
         lashData = readFile(shared + "/lashes.u8");
         const size_t offsetsAt = 0, anchorsAt = offsetsAt + n * 12, weightsAt = anchorsAt + n * k * 4, uvsAt = weightsAt + n * k * 4,
                      coloursAt = uvsAt + n * 8, indicesAt = coloursAt + n * 4, deltasAt = indicesAt + indexCount * 4,
-                     strandsAt = deltasAt + shapes * n * 12;
-        if (!n || shapes != shapeCount || lashData.size() != strandsAt + texW * texH)
+                     endAt = deltasAt + shapes * n * 12;
+        if (!n || shapes != shapeCount || lashData.size() != endAt)
             throw std::runtime_error("lashes.u8 does not match lashes.txt or the avatar's blendshapes");
         const float* offsets = (const float*) (lashData.data() + offsetsAt);
         const int32_t* anchors = (const int32_t*) (lashData.data() + anchorsAt);
@@ -692,11 +816,16 @@ struct Renderer::Impl {
             }
         }
 
-        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(3)
+        lashTies = k;
+        lashAnchors.assign(anchors, anchors + n * k);
+        lashWeights.assign(weights, weights + n * k);
+        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
                 .attribute(VertexAttribute::UV0, 1, VertexBuffer::AttributeType::FLOAT2)
                 .attribute(VertexAttribute::COLOR, 2, VertexBuffer::AttributeType::UBYTE4).normalized(VertexAttribute::COLOR)
+                .attribute(VertexAttribute::CUSTOM0, 3, VertexBuffer::AttributeType::FLOAT3)
                 .build(*engine);
+        vb->setBufferAt(*engine, 3, lashDirections(lashPositions.data(), n));
         vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(lashPositions.data(), lashPositions.size() * sizeof(float)));
         vb->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(lashData.data() + uvsAt, n * 8));
         vb->setBufferAt(*engine, 2, VertexBuffer::BufferDescriptor(lashData.data() + coloursAt, n * 4));
@@ -704,16 +833,6 @@ struct Renderer::Impl {
         ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(lashData.data() + indicesAt, indexCount * 4));
         lashVertices = vb;
         lashMoves = movesOf((const float*) (lashData.data() + deltasAt), shapes, n);
-
-        Texture* strands = Texture::Builder().width((uint32_t) texW).height((uint32_t) texH).levels(0xff)
-                .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::R8)
-                .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
-        strands->setImage(*engine, 0, Texture::PixelBufferDescriptor(lashData.data() + strandsAt, texW * texH, Texture::Format::R, Texture::Type::UBYTE));
-        strands->generateMipmaps(*engine);
-        TextureSampler along(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR);
-        along.setWrapModeS(TextureSampler::WrapMode::REPEAT);                 // the layers are shifted along the lid
-        along.setWrapModeT(TextureSampler::WrapMode::CLAMP_TO_EDGE);
-        along.setAnisotropy(8);
 
         std::vector<MaterialInstance*> made;
         for (const Range& r : ranges) {
@@ -727,7 +846,6 @@ struct Renderer::Impl {
             }
             MaterialInstance* mi = lashMaterials[name]->createInstance(name);
             if (r.material == "lash") {
-                mi->setParameter("strands", strands, along);
                 mi->setParameter("baseColor", RgbType::sRGB, float3{0.06f, 0.042f, 0.035f});
             } else {
                 mi->setParameter("upper", 0.42f);
@@ -1520,6 +1638,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (ao.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4] = s.colors[i * 4 + 1] = s.colors[i * 4 + 2] = ao[i];
         if (thick.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4 + 3] = thick[i];
         s.eyeCoordinates();
+        s.findLids();
         s.mouthDepth();
         s.mouthLining(ao);
 
