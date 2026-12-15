@@ -4268,6 +4268,35 @@ köşelerde birkaç yan diş.
 - **Açık.** Orta açıklıkta (0,5) alt dişler hâlâ az görünüyor: dil ve alt dudak önünde. Bu, gerçek yüzlerde de
   çoğu kez böyle.
 
+### Ağız köşesindeki gri iç deri (15 Aralık 2026)
+
+Ağız açıkken yandan bakınca uzak köşede gri, soğuk parlayan küçük bir deri parçası görünüyordu; dudakların iç yüzü de
+ten rengindeydi.
+
+- **Neden** (köşe yakından çizilip pikselin altındaki üçgenler bulundu):
+  - Yüzün meshi dudaklardan ağzın içine devam ediyor ve rengini yüz dokusundan alıyor. Doku ağız kapalıyken çekilen
+    karelerden yapıldığı için köşedeki gölge ve sakal oraya gri-kahve bir leke olarak işlenmiş. Hiçbir karenin
+    görmediği yer düz ten rengiyle dolu.
+  - Çizici yüzü dinlenme hâlinin normalleriyle aydınlatıyor. Köşedeki kıvrım ağız açılınca 100 dereceden fazla
+    dönüyor; eski normalle kameraya arkası dönük sayılıyor ve bu açıda yüzey odayı en çok yansıtıyor. Gri parlama bu.
+- **Ne yapıldı** (ortak çizici, Mac + iPhone + Android; avatarı yeniden yapmak gerekmiyor):
+  - `mouthLining`: ağzın iç yüzü, şablonun kapanma değerlerinden (`ao.u8`, 100 ve altı tam, 200'de 0) ve ön dişlerin
+    arkasından başlayan komşulukla bulunuyor. Burun delikleri ve göz kapakları ayrı kalıyor.
+  - Bu yüzey kişinin kendi dudak rengini alıyor (`lipColor`: dokuda dudakların orta bölümünün ortanca rengi).
+    `skin.mat`'a `lipColor` parametresi eklendi; derinde yansıma ve doğrudan ışık kısılıyor.
+  - `foldTurns`: yalnız bu yüzeyin normalleri ifade her değiştiğinde oynamış meshten yeniden hesaplanıyor.
+- **Denenip bırakılan.** Normal düzeltmesini dudağın dışına taşırmak: dudaklar içeri çekilince (`mouthRoll`) köşede
+  beyaz bir parıltı çıkardı. Düzeltme bu yüzden iç yüzde bitiyor.
+- **Denetlenenler.**
+  - İki avatar, sekiz ağız şekli, önden ve başı dönükken yandan. Yüzde değişen pikseller yalnız ağızda.
+  - Testler 21/21. Mac uygulaması, iPhone (imzasız) ve Android derlendi; telefonlarda denenmedi.
+  - Süre: Mac'te çok küçük bir resimde kare başına 0,71 → 0,94 ms (yüzün çerçeveleri artık her ifadede yeniden
+    gönderiliyor). Telefonda ölçülmedi.
+  - Önce/sonra: `out/live/corner/agiz_kosesi_once_sonra.mp4` ve `.jpg`.
+- **`skin.mat` değişti:** `skin.filamat` iOS ve Android için yeniden derlenmeli (komutlar yukarıda); eski dosyada
+  `lipColor` yok ve yeni çizici onunla açılmaz.
+- **Açık.** Sol köşenin dış kıyısında, ağız çok açıkken, dokudan gelen çok küçük kahverengi bir kırışık kalıyor.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

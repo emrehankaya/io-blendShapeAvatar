@@ -122,7 +122,7 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Kullanıcının ekran kaydından: üst 10,0 mm, alt 9,7 mm açıkta; Mac kitaplığındaki iki avatara yazıldı.
   - Mac'te videodan avatar yaparken: sondaki diş gösterme saniyeleri ölçülüyor ve 3B modele girmiyor.
   - Dudak dolgusunda alt dudak 1,4'e kadar iniyor; kenetli dişlerde iki sıra da görünüyor, diş eti görünmüyor.
-  - Açık: ağız açıkken hiç diş görünmüyor (aşağıda düzeldi); ağız köşesinde gri iç deri (önceden de vardı).
+  - Açık: ağız açıkken hiç diş görünmüyor (aşağıda düzeldi); ağız köşesinde gri iç deri (önceden de vardı; 15 Aralık'ta düzeldi).
 - Dişler aşırı beyazdı: renk diş hekimliği skalasında B1 ile A1 arası bir fildişi oldu. Çizici sabit renkli
   parçaların rengini şablondan alıyor; eski avatarlar da yeni rengi alıyor.
   - Kullanıcı sonucu iyi buldu.
@@ -172,3 +172,12 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
     kesiciler 3 mm görünüyor (miktar her avatarda ölçülüyor). Çene kapalıyken ve gülümsemede değişiklik yok.
   - C++ Python denemesiyle piksel piksel aynı. Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi.
     Önce/sonra videosu çizildi.
+
+## 15 Aralık 2026
+
+- Ağız açıkken yandan bakınca köşede gri bir iç deri parçası görünüyordu. İki nedeni vardı: ağız kapalıyken çekilen
+  fotoğraflardaki gölge ve sakal iç yüze boyanmıştı; çizici de ağız açılınca dönen kıvrımı eski yönüyle aydınlatıyordu.
+  - Ortak çizici artık dudakların iç yüzünü kişinin kendi dudak rengiyle boyuyor ve yalnız orada yüzeyin yönünü
+    her ifadede yeniden hesaplıyor. Avatarı yeniden yapmak gerekmiyor.
+  - İki avatarda, sekiz ağız şeklinde denendi; yüzün geri kalanı değişmedi. Testler 21/21; üç uygulama derlendi;
+    telefonlarda denenmedi. Önce/sonra videosu çizildi.

@@ -218,6 +218,7 @@ struct Renderer::Impl {
                 const float3 v = eyeCentre[e] + eyeTurn[e] * (float3{p[3 * i], p[3 * i + 1], p[3 * i + 2]} - eyeCentre[e]);
                 p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
             }
+        const std::vector<quatf> folds = eyes ? foldTurns(p) : std::vector<quatf>();     // before the head's turn
         const bool turning = turned && share && share->size() == 2 * n;
         if (turning) {
             const uint8_t* sh = share->data();
@@ -233,8 +234,13 @@ struct Renderer::Impl {
         vertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(moved->data(), moved->size() * sizeof(float),
             [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, moved));
         const bool headFrames = share && share->size() == 2 * n && (turning || turnShown);
-        if (frames && frameBuffer >= 0 && (headFrames || (eyes && (gazing || eyesShown)))) {
+        if (frames && frameBuffer >= 0 && (headFrames || !folds.empty() || (eyes && (gazing || eyesShown)))) {
             auto* q = new std::vector<quatf>(frames, frames + n);
+            for (size_t j = 0; j < folds.size(); j++) {
+                quatf& at = (*q)[foldVertex[j]];
+                const quatf t = folds[j] * at;
+                at = (t.w < 0) == (at.w < 0) ? t : -t;                  // the sign of w: see below
+            }
             if (turning || gazing) {
                 const uint8_t* sh = turning ? share->data() : nullptr;
                 for (size_t i = 0; i < n; i++) {
@@ -251,6 +257,65 @@ struct Renderer::Impl {
             vertices->setBufferAt(*engine, (uint8_t) frameBuffer, VertexBuffer::BufferDescriptor(q->data(), q->size() * sizeof(quatf),
                 [](void*, size_t, void* user) { delete (std::vector<quatf>*) user; }, q));
         }
+    }
+
+    // ---- the lips' frames as the mouth opens (foldTurns) -------------------------------------------------------------
+    // The face is lit with the normals of its rest shape, which the blendshapes do not turn. On most of the face they
+    // would turn little, but the lips' lining unrolls as the mouth opens: in the corners its normals turn by more than
+    // a hundred degrees, and lit by the rest ones it counted as facing away from the camera, where a surface reflects
+    // the most: a grey gleam in the corner (15 Dec 2026). So for the lining (foldVertex, found by mouthLining) the
+    // normals are worked out anew from the moved mesh, and each frame is turned as its normal has turned since the rest
+    // shape, by how much of the lining the vertex is. Not further out: with the lips rolled in, the corner's outside
+    // folds so sharply that its own normals showed a white glint there.
+    std::vector<uint32_t> foldVertex;
+    std::vector<uint32_t> foldTriangles;    // the triangles around them: per corner the avatar's vertex
+    std::vector<int32_t> foldCorner;        // and its place in foldVertex (-1: not one of them)
+    std::vector<float> foldShare;
+    std::vector<float3> foldRest;           // their normals at rest, worked out alike
+
+    std::vector<float3> foldNormals(const float* p) const {
+        std::vector<float3> out(foldVertex.size(), float3{0, 0, 0});
+        auto at = [p](uint32_t v) { return float3{p[3 * (size_t) v], p[3 * (size_t) v + 1], p[3 * (size_t) v + 2]}; };
+        for (size_t t = 0; t + 2 < foldTriangles.size(); t += 3) {
+            const float3 a = at(foldTriangles[t]);
+            const float3 face = cross(at(foldTriangles[t + 1]) - a, at(foldTriangles[t + 2]) - a);
+            for (size_t k = t; k < t + 3; k++) if (foldCorner[k] >= 0) out[(size_t) foldCorner[k]] += face;
+        }
+        for (float3& v : out) { const float len = length(v); v = len > 1e-12f ? v / len : float3{0, 0, 0}; }
+        return out;
+    }
+    std::vector<quatf> foldTurns(const float* p) const {
+        std::vector<quatf> out(foldVertex.size(), quatf{1, 0, 0, 0});
+        if (out.empty()) return out;
+        const std::vector<float3> now = foldNormals(p);
+        for (size_t j = 0; j < out.size(); j++) {
+            const float along = dot(foldRest[j], now[j]);
+            const float3 axis = cross(foldRest[j], now[j]);
+            const float len = length(axis);
+            if (len < 1e-5f) continue;                                // not turned (or no normal to go by)
+            out[j] = quatf::fromAxisAngle(axis / len, foldShare[j] * std::atan2(len, along));
+        }
+        return out;
+    }
+    // lining: how much of the mouth's lining each vertex of the avatar is (0..1).
+    void findFolds(const std::vector<float>& lining) {
+        const uint32_t* index = (const uint32_t*) indices.data();
+        std::vector<int32_t> place(lining.size(), -1);
+        for (size_t v = 0; v < lining.size(); v++) {
+            if (lining[v] <= 0) continue;
+            place[v] = (int32_t) foldVertex.size();
+            foldVertex.push_back((uint32_t) v);
+            foldShare.push_back(lining[v]);
+        }
+        for (const Part& part : job.parts) {
+            if (part.material != "skin") continue;
+            for (size_t i = part.offset; i + 2 < part.offset + part.count && i + 2 < indices.size() / 4; i += 3) {
+                const uint32_t* c = index + i;
+                if (place[c[0]] < 0 && place[c[1]] < 0 && place[c[2]] < 0) continue;
+                for (int k = 0; k < 3; k++) { foldTriangles.push_back(c[k]); foldCorner.push_back(place[c[k]]); }
+            }
+        }
+        foldRest = foldNormals((const float*) positions.data());
     }
 
     // ---- the head on the neck (Renderer::setHeadPose) ----------------------------------------------------------------
@@ -815,6 +880,95 @@ struct Renderer::Impl {
                 }
     }
 
+    // ---- the mouth's lining (mouthLining) ---------------------------------------------------------------------------
+    // The skin's mesh goes on past the lips into the mouth, and it took its colour from the face's texture, which is
+    // made from pictures with the mouth shut: at the corners the shadow between the lips and the beard beside them were
+    // painted on it as a grey brown patch, and what no picture saw was filled with the colour of the skin (seen from
+    // the side with the mouth open, 15 Dec 2026). The lining is the lips' own tissue, so it takes the person's own lip
+    // colour. Which vertices: the skin joined to the one behind the front teeth through vertices that the template's
+    // ambient occlusion (ao.u8) puts under LINING_NONE; the lips' outside is above it, and so is the skin between the
+    // mouth and the nostrils. How much of the lining a vertex is goes into its colour's green (0 for all other skin).
+    static constexpr float LINING_FULL = 100, LINING_NONE = 200;
+    std::vector<uint32_t> lipVertices;      // on the lips' front, about the midline: where the person's lip colour is read
+
+    void mouthLining(const std::vector<uint8_t>& ao) {
+        const size_t n = (size_t) job.vertexCount;
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const size_t indexCount = indices.size() / 4;
+        lipVertices.clear(); foldVertex.clear(); foldTriangles.clear(); foldCorner.clear(); foldShare.clear(); foldRest.clear();
+        const float* p = (const float*) positions.data();
+        for (const Part& part : job.parts)
+            if (part.material == "skin")
+                for (size_t i = part.offset; i < part.offset + part.count && i < indexCount; i++) colors[4 * (size_t) index[i] + 1] = 0;
+        if (ao.size() != n) return;
+        int tooth = -1;                                       // the tooth furthest forward
+        for (const Part& part : job.parts)
+            if (part.material == "mouth" && part.name.find("Teeth") != std::string::npos)
+                for (size_t i = part.offset; i < part.offset + part.count && i < indexCount; i++)
+                    if (tooth < 0 || p[3 * (size_t) index[i] + 2] > p[3 * (size_t) tooth + 2]) tooth = (int) index[i];
+        if (tooth < 0) return;
+        std::vector<uint32_t> triangles;                      // of the skin, with a corner that may be lining
+        int seed = -1;
+        float nearest = 0.020f;                               // m: nothing further from the teeth starts the search
+        for (const Part& part : job.parts) {
+            if (part.material != "skin") continue;
+            for (size_t i = part.offset; i + 2 < part.offset + part.count && i + 2 < indexCount; i += 3) {
+                if (ao[index[i]] >= LINING_NONE && ao[index[i + 1]] >= LINING_NONE && ao[index[i + 2]] >= LINING_NONE) continue;
+                for (size_t k = i; k < i + 3; k++) {
+                    const uint32_t v = index[k];
+                    triangles.push_back(v);
+                    if (ao[v] > 8) continue;
+                    const float far = std::hypot(p[3 * (size_t) v] - p[3 * (size_t) tooth], p[3 * (size_t) v + 1] - p[3 * (size_t) tooth + 1],
+                                                 p[3 * (size_t) v + 2] - p[3 * (size_t) tooth + 2]);
+                    if (far < nearest) { nearest = far; seed = (int) v; }
+                }
+            }
+        }
+        if (seed < 0) return;
+        std::vector<uint8_t> in(n, 0);
+        in[(size_t) seed] = 1;
+        for (bool grew = true; grew;) {                       // some twenty rounds
+            grew = false;
+            for (size_t t = 0; t < triangles.size(); t += 3) {
+                const uint32_t* c = &triangles[t];
+                if (!in[c[0]] && !in[c[1]] && !in[c[2]]) continue;
+                for (int k = 0; k < 3; k++)
+                    if (!in[c[k]] && ao[c[k]] < LINING_NONE) { in[c[k]] = 1; grew = true; }
+            }
+        }
+        std::vector<float> lining(n, 0.0f);
+        for (size_t v = 0; v < n; v++) {
+            if (!in[v]) continue;
+            lining[v] = 1.0f - smooth(LINING_FULL, LINING_NONE, ao[v]);
+            colors[4 * v + 1] = (uint8_t) std::lround(255 * lining[v]);
+            if (ao[v] >= 150 && std::fabs(p[3 * v]) < 0.010f) lipVertices.push_back((uint32_t) v);
+        }
+        findFolds(lining);
+    }
+
+    // The person's lip colour (linear): the middle value, channel by channel, of the texture at lipVertices. Below 0
+    // (the lining keeps the texture's colour) where the part has no picture or does not hold those vertices.
+    float3 lipColor(const Part& part, const std::vector<uint8_t>& picture) const {
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const float* uv = (const float*) uvs.data();
+        std::vector<uint8_t> held((size_t) job.vertexCount, 0);
+        for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++) held[index[i]] = 1;
+        std::vector<uint8_t> seen[3];
+        for (uint32_t v : lipVertices) {
+            if (!held[v]) continue;
+            const int x = std::min(std::max((int) (uv[2 * (size_t) v] * part.texW), 0), part.texW - 1);
+            const int y = std::min(std::max((int) (uv[2 * (size_t) v + 1] * part.texH), 0), part.texH - 1);
+            for (int c = 0; c < 3; c++) seen[c].push_back(picture[((size_t) y * part.texW + x) * 4 + c]);
+        }
+        if (seen[0].size() < 8) return float3{-1.0f};
+        float middle[3];
+        for (int c = 0; c < 3; c++) {
+            std::nth_element(seen[c].begin(), seen[c].begin() + seen[c].size() / 2, seen[c].end());
+            middle[c] = seen[c][seen[c].size() / 2] / 255.0f;
+        }
+        return Color::toLinear<ACCURATE>(sRGBColor(middle[0], middle[1], middle[2]));
+    }
+
     // ---- the gums (retractGums) ---------------------------------------------------------------------------------------
     // The template's teeth are whole, crown and root (the upper central incisor 27.6 mm, its crown about 10 mm: the
     // tooth narrows past that), but its gums come far down them: at the midline they leave 5.8 mm of the upper
@@ -1348,6 +1502,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (thick.size() == n) for (size_t i = 0; i < n; i++) s.colors[i * 4 + 3] = thick[i];
         s.eyeCoordinates();
         s.mouthDepth();
+        s.mouthLining(ao);
 
         VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
@@ -1387,6 +1542,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             float3 color{p.color[0], p.color[1], p.color[2]};
             if (p.material == "skin") {
                 Texture* tex;
+                float3 lips{-1.0f};
                 if (p.texture != "-") {
                     s.pixels.push_back(readFile(p.texture));
                     if (s.pixels.back().size() != (size_t) p.texW * p.texH * 4) throw std::runtime_error("texture size does not match the job: " + p.texture);
@@ -1396,6 +1552,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                     tex->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), s.pixels.back().size(),
                             Texture::Format::RGBA, Texture::Type::UBYTE));
                     tex->generateMipmaps(*engine);
+                    lips = s.lipColor(p, s.pixels.back());
                 } else {            // a part of the skin without a photo texture: one flat texel
                     s.pixels.push_back({(uint8_t) (p.color[0] * 255), (uint8_t) (p.color[1] * 255), (uint8_t) (p.color[2] * 255), 255});
                     tex = Texture::Builder().width(1).height(1).levels(1).sampler(Texture::Sampler::SAMPLER_2D)
@@ -1403,6 +1560,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                     tex->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), 4, Texture::Format::RGBA, Texture::Type::UBYTE));
                 }
                 mi->setParameter("albedo", tex, sampler);
+                mi->setParameter("lipColor", lips);
                 mi->setParameter("roughness", job.skinRoughness);
                 mi->setParameter("thickness", job.thickness);
                 mi->setParameter("subsurfaceColor", RgbType::sRGB, sssColor);

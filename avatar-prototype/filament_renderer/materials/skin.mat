@@ -17,6 +17,11 @@
 //    red most. Added to what Filament computes (postLightingColor).
 // 3. Thin places (the ears, the nose's wings: vertex colour alpha, 0 thin, 255 thick; baked for the template) let
 //    light through from behind: from the room (Filament's diffuseTransmission) and from the sun (in 1).
+//
+// The mouth's lining (vertex colour green, 1 inside the lips; Renderer's mouthLining) is not in any picture of a shut
+// mouth: it takes the person's lip colour instead of the texture's. Deep between the lips it reflects little of the
+// room, which it does not see (with almost no diffuse light left there, the reflection alone showed as a grey gleam),
+// and the sun reaches it less (a hard warm light made the corner glow red).
 material {
     name : skin,
     shadingModel : lit,
@@ -25,6 +30,7 @@ material {
     postLightingBlending : add,
     parameters : [
         { type : sampler2d, name : albedo },
+        { type : float3, name : lipColor },
         { type : float, name : roughness },
         { type : float, name : thickness },
         { type : float3, name : subsurfaceColor },
@@ -39,6 +45,7 @@ fragment {
     float skinThin;      // 1 where the light passes through (ears), 0 where the head is thick
     float skinShare;     // 1 skin, 0 hair painted on it
     vec3 skinAlbedo;
+    float skinOpen;      // how much of the sun reaches the mouth's lining between the lips (1 on all other skin)
 
     // The room's light on a surface facing n, with its changes over directions kept by `k1` (the first band, how the
     // light differs from one side to the other) and `k2` (the second): Filament's Irradiance_SphericalHarmonics, with
@@ -56,6 +63,8 @@ fragment {
         vec2 uv = getUV0();
         uv.y = 1.0 - uv.y;                           // image rows are stored top first
         vec4 picture = texture(materialParams_albedo, uv);
+        float lining = materialParams.lipColor.r < 0.0 ? 0.0 : getColor().g;
+        picture = mix(picture, vec4(materialParams.lipColor, 1.0), lining);
         float skin = picture.a;
         const float HAIR_OWN_LIGHT = 0.6;
         material.baseColor.rgb = picture.rgb * (1.0 - HAIR_OWN_LIGHT * (1.0 - skin));
@@ -63,6 +72,8 @@ fragment {
         material.reflectance = mix(0.3, 0.42, skin);  // F0 = 0.028, the usual value for skin
         float ao = mix(1.0, getColor().r, materialParams.aoStrength);
         material.ambientOcclusion = ao;
+        material.reflectance *= mix(1.0, ao, lining);
+        skinOpen = mix(1.0, 0.45 + 0.55 * ao, lining);
 
         float scatter = (1.0 - materialParams.thickness) * skin;
         // The colours' reach under the skin, relative to red's (subsurfaceColor: red the largest).
@@ -139,6 +150,6 @@ fragment {
         vec3 through = skinAlbedo * materialParams.subsurfaceColor * skinThin * (1.0 - materialParams.thickness)
                      * (0.6 * forward + 0.4 * behind) * 1.5;
 
-        return (diffuse + specular + through) * lightData.colorIntensity.rgb * (lightData.colorIntensity.w * lightData.attenuation);
+        return (diffuse + specular + through) * skinOpen * lightData.colorIntensity.rgb * (lightData.colorIntensity.w * lightData.attenuation);
     }
 }
