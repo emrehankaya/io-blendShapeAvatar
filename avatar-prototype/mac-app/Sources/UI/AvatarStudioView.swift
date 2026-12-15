@@ -107,6 +107,9 @@ struct AvatarStudioView: View {
                 if live.state == .running {
                     Chip(text: live.tracking ? (live.measuringRest ? "Dinlenme yüzü ölçülüyor…" : "Yüz takip ediliyor") : "Yüz aranıyor",
                          symbol: "camera.fill", tint: live.tracking ? Theme.good : Theme.warn)
+                    if live.tracking && !live.measuringRest && !live.restIsCalm {
+                        Chip(text: "Dinlenme yüzü için bir saniye gevşeyin", symbol: "face.dashed", tint: Theme.warn)
+                    }
                 }
                 if let playing = speech.playing { Chip(text: playing, symbol: "waveform", tint: Theme.accent) }
                 if !manual.order.isEmpty {
@@ -378,7 +381,7 @@ struct AvatarStudioView: View {
                 if live.state == .running || live.state == .starting {
                     Button(role: .destructive) { live.stop() } label: { Label("Kamerayı kapat", systemImage: "stop.circle") }
                     Button { live.measureRest() } label: { Label("Dinlenme yüzü", systemImage: "face.smiling") }
-                        .help("Yüzünüzü gevşek tutun ve kameraya bakın: avatar bu hali sıfır sayar.")
+                        .help("Yüzünüzü gevşek tutun, ağzınız kapalı kameraya bakın: avatar bu hali sıfır sayar. Gülümserken ölçülürse sayılmaz; yüzünüz gevşeyince kendiliğinden ölçülür.")
                         .disabled(live.measuringRest)
                 } else {
                     Button { live.start() } label: { Label("Kamerayı aç", systemImage: "camera.fill") }.buttonStyle(.borderedProminent)

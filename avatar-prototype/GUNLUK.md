@@ -189,6 +189,9 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   onu yaklaşık 3 mm fazla kaldırıyordu.
   - Görünen üst dişin boyu artık kameradan ölçülüyor, avatar o kadar diş gösteriyor. Fazlalık iki kayıtta ortalama 4,0 →
     1,2 mm ve 2,8 → 0,3 mm. Dişler kısaltılmadı.
+- Avatar dişlerini göstermekte çekiniyordu (kullanıcının ikinci kaydı, Mac canlı kip). Kamera açılırken gülümsenirse o yüz
+  "dinlenme" sayılıyor ve sonraki her gülümsemeden düşülüyordu.
+  - Artık yalnız sakin yüz sıfır sayılıyor; gülümseyerek başlanırsa ölçüm yüz gevşeyince kendiliğinden yenileniyor.
 - Kişinin kendi dişleri ve dili (kullanıcının önerisi, yakın çekim video).
   - Object Capture denendi: görüntü iyi, biçim kullanılamadı (kamera açısı 8–16°; üst diş, alt diş ve dudak tek parça).
   - Yerine şablonun dişleri kişininkine göre biçimlendi, üstüne videodaki görüntüleri kaplandı (`tools/own_teeth.py`).

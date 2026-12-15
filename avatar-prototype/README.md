@@ -4328,6 +4328,18 @@ avatar kişi kadar diş gösterecek yere geliyor. Yalnız üst sıra görünüyo
 
 Kalan fark ağız çok açıkken: üst dudak şablonun gülümsemesinden aşağı indirilmiyor.
 
+**Avatar dişlerini göstermekte çekiniyordu (aynı gün, kullanıcının ikinci kaydı).** Kamera açılınca ilk 1,5 saniyedeki yüz
+sıfır sayılıyor; kişi o sırada dişleri görünerek gülümsüyorsa her gülümseme o kadar eksik çıkıyordu. Kayıttaki avatarın
+dudak aralığını en iyi bu açıklıyor (dinlenirken dudaklar 6–8 mm açık), ve bu başlangıçla oynatınca aynı görüntü çıkıyor.
+Artık yalnız sakin yüz sıfır sayılıyor (`LiveCamera.calmMost`, dudaklar en çok 3 mm açık). Baştan gülümseyen birinde ölçüm
+sınırlı kullanılıyor ve bir saniyelik sakin yüz görülünce kendiliğinden yenileniyor; o ana kadar tuvalde bir uyarı duruyor.
+
+| Dudak aralığı, mm (kayıttan altı an) | 2,4 sn | 3,2 | 4,8 | 8,0 | 9,6 | 11,2 |
+|---|---|---|---|---|---|---|
+| Sakin başlangıç | 5,4 | 6,5 | 16,7 | 15,6 | 8,6 | 6,6 |
+| Gülümseyen başlangıç, önce | 2,0 | 2,2 | 9,3 | 8,7 | 2,7 | 3,1 |
+| Gülümseyen başlangıç, sonra | 5,1 | 6,0 | 14,1 | 13,0 | 6,1 | 6,1 |
+
 Sınırlar: tek kişi, iki kayıt. Dışarı çıkarılan açık renkli dil diş sanılabiliyor (çeneyi o an izleyicinin kendi değeri
 açıyor). Telefonların canlı kipi bu ölçümü kullanmıyor.
 

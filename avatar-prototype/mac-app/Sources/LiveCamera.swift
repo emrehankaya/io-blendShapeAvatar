@@ -96,10 +96,34 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         return out
     }
 
+    /// The resting face is what the avatar counts every value from, so it must be one: in the recording of 15 Dec 2026 the
+    /// person was smiling with the teeth bared as the camera came on, that became the rest, and every later smile came out
+    /// smaller by as much (the lips 6 to 8 mm less apart): the avatar would hardly show its teeth. These are the most a
+    /// value may be in a picture that counts as rest, with the lips no more than calmLips apart (of the eyes' distance,
+    /// about 3 mm). In that person's three recordings the calm face's
+    /// mouthSmile was under 0.3 and its lips under 2 mm apart.
+    static let calmMost: [String: Float] = ["mouthSmileLeft": 0.35, "mouthSmileRight": 0.35, "mouthUpperUpLeft": 0.25, "mouthUpperUpRight": 0.25,
+                                            "mouthLowerDownLeft": 0.25, "mouthLowerDownRight": 0.25, "jawOpen": 0.12]
+    static let calmLips: Float = 0.036
+
+    private struct RestSample { let values: [Float], head: [Float], brows: [Float]?, lips: Float?, calm: Bool }
+    private static func middle(_ rows: [[Float]]) -> [Float] {
+        guard let first = rows.first else { return [] }
+        return first.indices.map { k in rows.map { $0[k] }.sorted()[rows.count / 2] }
+    }
+    static func isCalm(names: [String], values: [Float], lips: Float?) -> Bool {
+        if let lips, lips > calmLips { return false }
+        for (name, most) in calmMost { if let k = names.firstIndex(of: name), values[k] > most { return false } }
+        return true
+    }
+
     enum State: Equatable { case off, starting, running, failed(String) }
     @Published private(set) var state = State.off
     @Published private(set) var tracking = false
     @Published private(set) var measuringRest = false
+    /// Whether the resting face the avatar counts from was measured on a calm face. Until then a second's worth of calm face,
+    /// whenever it comes, takes its place.
+    @Published private(set) var restIsCalm = false
     @Published private(set) var rate = 0.0              // measurements a second
 
     // The latest measurement, read on the main thread by the view that draws.
@@ -110,14 +134,12 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     /// and the same at rest: the avatar turns its head by the difference (the camera need not be straight in front).
     private(set) var head: [Float] = [0, 0, 0]
     private(set) var restHead: [Float] = [0, 0, 0]
-    private var restHeads: [[Float]] = []
     /// Each brow's height above its own eye in the picture (avc_brow_heights: the person's left outer, left inner,
     /// right outer, right inner half), smoothed a little, and the same on the resting face. MediaPipe's own brow values
     /// do not rise alike on both sides: one person raising both brows got the avatar's right brow up far less than
     /// its left. The picture's heights say which brow is up and how far, as on the phones.
     private(set) var brows: [Float]?
     private(set) var restBrows: [Float]?
-    private var restBrowSamples: [[Float]] = []
     /// How far each half of each brow is above where it rests; nil while the picture says nothing.
     var browRise: [Float]? {
         guard let brows, let restBrows else { return nil }
@@ -129,7 +151,6 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     /// (FaceController.setLiveLips).
     private(set) var lipGap: Float?
     private(set) var restLipGap: Float?
-    private var restLipSamples: [Float] = []
     /// How far the lips are apart above their resting opening; nil while the picture says nothing.
     var lipOpening: Float? {
         guard let lipGap, let restLipGap else { return nil }
@@ -151,7 +172,8 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     private var fromHelper = Data()
     private var busy = false                            // a picture is with the helper (touched on `queue`)
     private var asked = Data()                          // that picture: 8 bytes of size, then RGB (touched on `queue`)
-    private var restSamples: [[Float]] = []
+    private var restSamples: [RestSample] = []
+    private var calmRun: [RestSample] = []              // the calm pictures since the last that was not
     private var counted = 0
     private var countedSince = CACurrentMediaTime()
     private static let width = 640, height = 360
@@ -163,7 +185,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard granted else { self.state = .failed("Kamera izni verilmedi (Sistem Ayarları › Gizlilik › Kamera)."); return }
-                do { try self.startHelper(); try self.startCamera(); self.measureRest() } catch {
+                do { try self.startHelper(); try self.startCamera(); self.restIsCalm = false; self.measureRest() } catch {
                     self.stop()
                     self.state = .failed(error.localizedDescription)
                 }
@@ -186,12 +208,23 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     }
 
     /// The next second and a half is taken as the person's face at rest: the avatar counts every value from there.
+    /// Where most of it is not calm (a smile, an open mouth), an earlier calm rest stays; without one it is used as far as
+    /// calmMost allows until the face is calm for a second.
     func measureRest() {
         restSamples = []
-        restHeads = []
-        restBrowSamples = []
-        restLipSamples = []
+        calmRun = []
         measuringRest = true
+    }
+
+    private func setRest(_ samples: [RestSample], head: Bool) {
+        var values = LiveCamera.middle(samples.map(\.values))
+        for (name, most) in LiveCamera.calmMost { if let k = names.firstIndex(of: name) { values[k] = min(values[k], most) } }
+        rest = values
+        if head { restHead = LiveCamera.middle(samples.map(\.head)) }
+        let brows = samples.compactMap(\.brows), lips = samples.compactMap(\.lips).sorted()
+        restBrows = brows.count >= 10 ? LiveCamera.middle(brows) : nil
+        restLipGap = lips.count >= 10 ? min(lips[lips.count / 2], LiveCamera.calmLips) : nil
+        restStamp &+= 1
     }
 
     private func startHelper() throws {
@@ -328,18 +361,26 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         if let h = answer.head, h.count == 3 { head = h }
         stamp &+= 1
         if !tracking { tracking = true }
+        let sample = RestSample(values: self.values, head: head, brows: brows, lips: lipGap,
+                                calm: LiveCamera.isCalm(names: names, values: self.values, lips: lipGap))
         if measuringRest {
-            restSamples.append(self.values)
-            restHeads.append(head)
-            if let brows { restBrowSamples.append(brows) }
-            if let lipGap { restLipSamples.append(lipGap) }
+            restSamples.append(sample)
             if restSamples.count >= 40 {                 // about a second and a half: the middle of each value
-                rest = (0..<values.count).map { k in restSamples.map { $0[k] }.sorted()[restSamples.count / 2] }
-                restHead = (0..<3).map { k in restHeads.map { $0[k] }.sorted()[restHeads.count / 2] }
-                restBrows = restBrowSamples.count >= 10 ? (0..<4).map { k in restBrowSamples.map { $0[k] }.sorted()[restBrowSamples.count / 2] } : nil
-                restLipGap = restLipSamples.count >= 10 ? restLipSamples.sorted()[restLipSamples.count / 2] : nil
-                restStamp &+= 1
+                let calm = restSamples.filter(\.calm)
+                if calm.count >= 25 {
+                    setRest(calm, head: true)
+                    restIsCalm = true
+                } else if !restIsCalm {
+                    setRest(restSamples, head: true)
+                }
                 measuringRest = false
+            }
+        } else if !restIsCalm {
+            calmRun = sample.calm ? calmRun + [sample] : []
+            if calmRun.count >= 25 {                     // the head stays where it was taken to rest: it would jump
+                setRest(calmRun, head: false)
+                restIsCalm = true
+                calmRun = []
             }
         }
     }
