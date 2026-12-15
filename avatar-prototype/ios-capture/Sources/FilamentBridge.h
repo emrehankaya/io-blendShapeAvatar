@@ -28,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)lipGap:(float *)gapMM dose:(float *)dose;
 /// mm each blendshape parts the inner lips per unit (avatar::Renderer::lipOpening); returns how many were written.
 - (int)lipOpeningInto:(float *)out shapes:(int)shapes;
+/// mm of the upper incisors each blendshape uncovers per unit, and how much the resting lip leaves bare (avatar::Renderer::upperTeeth).
+- (int)upperTeethInto:(float *)out shapes:(int)shapes rest:(float *)restMM;
 /// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the
 /// picture's width and height from its top left corner; 1 when the point faces the camera, else 0). Returns the shapes written.
 - (int)anchorsInto:(float *)out shapes:(int)shapes;

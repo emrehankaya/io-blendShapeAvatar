@@ -67,6 +67,10 @@
     return (int)_renderer->lipOpening(out, (size_t)shapes);
 }
 
+- (int)upperTeethInto:(float *)out shapes:(int)shapes rest:(float *)restMM {
+    return (int)_renderer->upperTeeth(out, (size_t)shapes, *restMM);
+}
+
 - (int)anchorsInto:(float *)out shapes:(int)shapes {
     return (int)_renderer->anchors(out, (size_t)shapes);
 }

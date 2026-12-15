@@ -181,3 +181,17 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
     her ifadede yeniden hesaplıyor. Avatarı yeniden yapmak gerekmiyor.
   - İki avatarda, sekiz ağız şeklinde denendi; yüzün geri kalanı değişmedi. Testler 21/21; üç uygulama derlendi;
     telefonlarda denenmedi. Önce/sonra videosu çizildi.
+- Mac canlı kipte ağız yarı açıkken avatar dişlerini kenetliyordu (kullanıcının ekran kaydı). MediaPipe yarı açık ağzı da
+  kenetli dişleri de kapalı çene okuyor; 14 Aralık'taki düzeltme ikisini ayıramıyordu.
+  - Ortak kod artık dişlerin ayrık olup olmadığını kamera resminin renginden ölçüyor ve çeneyi ona göre açıyor. Kenetli
+    dişler kenetli kalıyor. Kullanıcının iki kaydıyla denendi.
+- Canlı kipte üst dişler uzun görünüyordu (kullanıcının ekran görüntüsü). Dişin eni ve yeri doğru, sebep üst dudak: avatar
+  onu yaklaşık 3 mm fazla kaldırıyordu.
+  - Görünen üst dişin boyu artık kameradan ölçülüyor, avatar o kadar diş gösteriyor. Fazlalık iki kayıtta ortalama 4,0 →
+    1,2 mm ve 2,8 → 0,3 mm. Dişler kısaltılmadı.
+- Kişinin kendi dişleri ve dili (kullanıcının önerisi, yakın çekim video).
+  - Object Capture denendi: görüntü iyi, biçim kullanılamadı (kamera açısı 8–16°; üst diş, alt diş ve dudak tek parça).
+  - Yerine şablonun dişleri kişininkine göre biçimlendi, üstüne videodaki görüntüleri kaplandı (`tools/own_teeth.py`).
+    Dilin dış çizgisi şimdilik elle işaretleniyor.
+  - Mac kitaplığında yeni avatar: "IMG_1183 (kendi dişleri)"; eskisi duruyor. Dokusu olmayan avatarlar bayt bayt aynı.
+  - Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi. Önce/sonra ve konuşma videoları çizildi.

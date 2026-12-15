@@ -1,11 +1,13 @@
 // Teeth, gums and tongue. `shade` is how much light the back of the mouth gets in this pose, `front` how much
 // the front of it gets (the teeth right behind the lips); the vertex colour's green says where between the two
-// a point is (1 = front). The renderer sets all three (avatar_renderer.cpp, mouthDepth and setWeights).
+// a point is (1 = front). `picture`: the person's own teeth where the avatar has them, else one white texel. The renderer sets all three (avatar_renderer.cpp, mouthDepth and setWeights).
 material {
     name : mouth,
     shadingModel : lit,
-    requires : [ color ],
+    requires : [ color, uv0 ],
+    flipUV : false,
     parameters : [
+        { type : sampler2d, name : picture },
         { type : float3, name : baseColor },
         { type : float, name : roughness },
         { type : float, name : shade },
@@ -16,7 +18,7 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         float shade = mix(materialParams.shade, materialParams.front, getColor().g);
-        material.baseColor.rgb = materialParams.baseColor * shade;
+        material.baseColor.rgb = materialParams.baseColor * texture(materialParams_picture, getUV0()).rgb * shade;
         material.roughness = materialParams.roughness;
         material.reflectance = 0.5;
         material.ambientOcclusion = shade;                       // baked AO is for a shut mouth; ignore it here

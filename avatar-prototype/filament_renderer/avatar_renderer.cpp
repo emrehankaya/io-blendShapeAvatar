@@ -1184,6 +1184,8 @@ struct Renderer::Impl {
     std::vector<std::pair<size_t, float>> restDoses;     // the job's `rest` lines, by the shapes' numbers
     float lipGapMM = 0, lipDose = 0;
     std::vector<float> lipPerShape;         // mm each blendshape opens the inner lips per unit (empty when not measured)
+    std::vector<float> upperPerShape;       // mm of the upper incisors each blendshape uncovers per unit (upperTeeth)
+    float upperRestMM = 0;                  // and how much the resting lip leaves bare
 
     // How far the inner lips are apart at rest, and how much mouthClose shuts them (see lipSeal in the header).
     // The two vertices are found as avatarproto/lips.py finds them: on the midline at the front of the
@@ -1193,6 +1195,8 @@ struct Renderer::Impl {
         closeIndex = -1;
         lipGapMM = lipDose = 0;
         lipPerShape.clear();
+        upperPerShape.clear();
+        upperRestMM = 0;
         std::vector<std::string> names = blendshapeNames(shared);
         restDoses.clear();
         for (const auto& held : job.rest)
@@ -1243,6 +1247,21 @@ struct Renderer::Impl {
         for (size_t k = 0; k < shapeCount; k++) {
             const float* d = (const float*) deltas.data() + k * n * 3;
             lipPerShape[k] = (d[3 * upper + 1] - d[3 * lower + 1]) * 1000.0f;
+        }
+        // The upper incisors' edge: the lowest point of the teeth the jaw does not carry, at the midline.
+        int edge = -1;
+        for (const Part& p : job.parts)
+            if (p.material == "mouth" && p.name.find("Teeth") != std::string::npos)
+                for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) {
+                    const int v = (int) index[i];
+                    if (std::fabs(rest[3 * v]) < 0.008f && travel(v) < 0.4f * most && (edge < 0 || rest[3 * v + 1] < rest[3 * edge + 1])) edge = v;
+                }
+        if (edge < 0) return;
+        upperRestMM = (rest[3 * upper + 1] - rest[3 * edge + 1]) * 1000.0f;
+        upperPerShape.resize(shapeCount);
+        for (size_t k = 0; k < shapeCount; k++) {
+            const float* d = (const float*) deltas.data() + k * n * 3;
+            upperPerShape[k] = (d[3 * upper + 1] - d[3 * edge + 1]) * 1000.0f;
         }
     }
 
@@ -1596,7 +1615,24 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("aoStrength", job.aoStrength);
             } else {
-                mi->setParameter("baseColor", RgbType::sRGB, color);
+                // The person's own teeth (tools/own_teeth.py): a picture over the part, in its place of the one colour.
+                Texture* picture;
+                const bool own = p.texture != "-";
+                if (own) {
+                    s.pixels.push_back(readFile(p.texture));
+                    if (s.pixels.back().size() != (size_t) p.texW * p.texH * 4) throw std::runtime_error("texture size does not match the job: " + p.texture);
+                } else {
+                    s.pixels.push_back({255, 255, 255, 255});
+                }
+                picture = Texture::Builder().width(own ? (uint32_t) p.texW : 1).height(own ? (uint32_t) p.texH : 1).levels(own ? 0xff : 1)
+                        .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::SRGB8_A8)
+                        .usage(own ? Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE : Texture::Usage::DEFAULT).build(*engine);
+                picture->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), s.pixels.back().size(),
+                        Texture::Format::RGBA, Texture::Type::UBYTE));
+                if (own) picture->generateMipmaps(*engine);
+                mi->setParameter("picture", picture, own ? sampler : TextureSampler(TextureSampler::MinFilter::NEAREST, TextureSampler::MagFilter::NEAREST));
+                if (own) mi->setParameter("baseColor", float3{1.0f});
+                else mi->setParameter("baseColor", RgbType::sRGB, color);
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("shade", 1.0f);
                 mi->setParameter("front", 1.0f);
@@ -1738,6 +1774,15 @@ size_t Renderer::lipOpening(float* out, size_t shapes) const {
     if (!out) return 0;
     const size_t n = std::min(shapes, s.lipPerShape.size());
     for (size_t k = 0; k < n; k++) out[k] = s.lipPerShape[k];
+    return n;
+}
+
+size_t Renderer::upperTeeth(float* out, size_t shapes, float& restMM) const {
+    const Impl& s = *impl;
+    restMM = s.upperRestMM;
+    if (!out) return 0;
+    const size_t n = std::min(shapes, s.upperPerShape.size());
+    for (size_t k = 0; k < n; k++) out[k] = s.upperPerShape[k];
     return n;
 }
 

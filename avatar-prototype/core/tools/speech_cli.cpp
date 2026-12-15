@@ -376,7 +376,65 @@ int main(int argc, char** argv) {
                     lips_off = std::max({lips_off, double(std::fabs(row[2] - 1.4f)), double(std::fabs(row[3] - 0.8f)), double(std::fabs(row[0]))});
                     run(0.0f, 0.4f, 1, 0.2f);               // the same from an upper lip at 0.2: it is raised to 0.5, no further
                     lips_off = std::max({lips_off, double(std::fabs(row[2] - 1.4f)), double(std::fabs(row[3] - 0.5f)), double(std::fabs(row[0]))});
+                    // Teeth the picture shows apart (0.1: 8.36 mm) under a jaw the tracker calls shut: the jaw opens by
+                    // 8.36 / 29, and by what the lips still miss (0.2: 16.72 mm). Teeth together (0) change nothing; nor does a jaw already open further.
+                    auto teeth = [&](float apart, int seen) { avc_controller_set_live_teeth(c, AVC_FACE_LIVE, apart, 0, seen); };
+                    teeth(0.1f, 1);
+                    run(0.0f, 0.2f, 1, 0.2f);
+                    const float held = 0.1f * 83.6f / 29.0f, parted = held * 32.5f + 2 * 0.1f * 3.7f + 2 * 0.2f * 3.9f;
+                    lips_off = std::max({lips_off, double(std::fabs(row[0] - (held + std::max(0.2f * 83.6f - parted, 0.0f) / 32.5f))),
+                                         double(std::fabs(row[1] - 0.1f)), double(std::fabs(row[3] - 0.2f))});
+                    teeth(0.0f, 1);
+                    run(0.0f, 0.15f, 1);
+                    lips_off = std::max({lips_off, double(std::fabs(row[1] - made_up)), double(std::fabs(row[0]))});
+                    teeth(0.1f, 1);
+                    run(0.6f, 0.1f, 1);
+                    lips_off = std::max({lips_off, double(std::fabs(row[0] - 0.6f)), double(std::fabs(row[1] - 0.1f))});
+                    // As much of the upper teeth as the person shows: at 0.5 the avatar's upper lip uncovers 1.8 + 0.5 * 7 =
+                    // 5.3 mm; the picture shows 0.05 (4.18 mm): the lip comes down to (4.18 - 1.8) / 7. Of 0.15 (12.54 mm) it
+                    // goes up to 0.7 and no further; with the lips shut in the picture it stays as tracked.
+                    const float upper_mm[] = {0, 0, 0, 3.5f, 3.5f};
+                    avc_controller_set_live_upper_teeth(c, AVC_FACE_LIVE, upper_mm, 5, 1.8f);
+                    avc_controller_set_live_teeth(c, AVC_FACE_LIVE, 0, 0.05f, 1);
+                    run(0.0f, 0.15f, 1, 0.5f);
+                    lips_off = std::max({lips_off, double(std::fabs(row[3] - (0.05f * 83.6f - 1.8f) / 7)), double(std::fabs(row[4] - row[3]))});
+                    // The upper row alone (the lips 0.09 apart: 7.52 mm): the lower lip goes to its edge and half a mm, no further.
+                    run(0.0f, 0.09f, 1, 0.5f);
+                    const float to_edge = 0.05f * 83.6f + 0.5f - 2 * 3.9f * row[3] - 0.2f * 3.7f;
+                    lips_off = std::max(lips_off, double(std::fabs(row[1] - (0.1f + (to_edge > 0.5f ? to_edge / 7.4f : 0.0f)))));
+                    avc_controller_set_live_teeth(c, AVC_FACE_LIVE, 0, 0.15f, 1);
+                    run(0.0f, 0.15f, 1, 0.5f);
+                    lips_off = std::max(lips_off, double(std::fabs(row[3] - 0.7f)));
+                    avc_controller_set_live_teeth(c, AVC_FACE_LIVE, 0, 0, 1);
+                    run(0.0f, 0.01f, 1, 0.5f);
+                    lips_off = std::max(lips_off, double(std::fabs(row[3] - 0.5f)));
                     avc_controller_free(c);
+                    // The teeth in a made-up picture: a grey-brown face, lips 60 px apart with eyes 200 px apart; teeth (pale) from
+                    // both edges, a red dark band of 24 px between them; then the teeth together; then a picture too dark.
+                    const int W = 400, H = 400;
+                    std::vector<unsigned char> picture(size_t(W * H * 3));
+                    std::vector<float> at(478 * 3, 0.0f);
+                    auto point = [&](int i, float x, float y) { at[size_t(3 * i)] = x; at[size_t(3 * i + 1)] = y; };
+                    point(33, 100, 100); point(263, 300, 100); point(13, 200, 250); point(14, 200, 310);
+                    for (int i : {50, 280, 205, 425, 151}) point(i, i == 151 ? 200.0f : i % 2 ? 320.0f : 80.0f, i == 151 ? 60.0f : 180.0f);
+                    auto paint = [&](int from, int to, float dim) {
+                        for (int y = 0; y < H; ++y)
+                            for (int x = 0; x < W; ++x) {
+                                const bool mouth = y >= 250 && y < 310 && x > 130 && x < 270, inside = mouth && y >= from && y < to;
+                                const int c[3] = {inside ? 90 : mouth ? 215 : 190, inside ? 30 : mouth ? 160 : 125, inside ? 30 : mouth ? 110 : 95};
+                                for (int k = 0; k < 3; ++k) picture[size_t((y * W + x) * 3 + k)] = (unsigned char) (float(c[k]) * dim);
+                            }
+                    };
+                    float apart[2] = {-1, -1};
+                    paint(270, 294, 1);
+                    int wrong = avc_mouth_teeth(picture.data(), W, H, W * 3, at.data(), apart);
+                    const double band = 24.0 / 200 - 0.036;
+                    lips_off = std::max(lips_off, wrong || std::fabs(apart[0] - band) > 0.02 || std::fabs(apart[1] - 0.1) > 0.02 ? 1.0 : 0.0);
+                    paint(0, 0, 1);
+                    wrong = avc_mouth_teeth(picture.data(), W, H, W * 3, at.data(), apart);
+                    lips_off = std::max(lips_off, wrong || apart[0] != 0 || std::fabs(apart[1] - 0.15) > 0.02 ? 1.0 : 0.0);
+                    paint(270, 294, 0.05f);
+                    if (avc_mouth_teeth(picture.data(), W, H, W * 3, at.data(), apart) == 0) lips_off = 1;
                 }
                 std::printf("live layer's lips as far apart as the picture's (made up with the lips over shut teeth, the jaw when open): largest difference from the expected weights %.3g\n", lips_off);
                 if (lips_off > 1e-4) {

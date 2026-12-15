@@ -39,6 +39,11 @@ struct Layer {
     std::vector<float> lip_mm;          // Live: mm each avatar shape parts the inner lips per unit (avc_controller_set_live_lip_opening)
     bool lips_seen = false;             // Live: a picture of the face says how far the lips are apart
     float lip_open = 0;                 // that opening above the person's resting one, a fraction of the eyes' distance
+    bool teeth_seen = false;            // Live: the picture says how far the two rows of teeth are apart
+    float teeth_apart = 0;              // that distance, a fraction of the eyes' distance
+    float upper_shown = 0;              // how much of the upper teeth shows in the picture, likewise
+    std::vector<float> upper_mm;        // Live: mm of the upper incisors each avatar shape uncovers per unit
+    float upper_rest = 0;               // and how much of them the avatar's lip leaves bare at rest
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
 };
 
@@ -76,6 +81,23 @@ const float LIP_MM_PER_EYES = 83.6f, LIP_JAW_SHUT = 0.05f, LIP_JAW_OPEN = 0.15f,
 // shape's 1, to LIP_LOWER_MOST: at 1 the lower teeth showed as a thin band under the upper ones where the user's showed
 // about as much as the upper ones; at 1.3 to 1.5 the shape still looks right (drawn and compared, 14 Dec 2026).
 const float LIP_UPPER_MOST = 0.5f, LIP_LOWER_MOST = 1.4f;
+
+// The teeth in the picture (avc_mouth_teeth). Teeth are less red than everything else between the lips: in two
+// recordings of one person (15 Dec 2026; a laptop's camera in an office, a phone's at arm's length) the share of red
+// over green, (R - G) / R, was 0.25 to 0.40 on the teeth and 0.45 to 1 on the tongue, in the dark behind the teeth and
+// on the lips; their skin was 0.31 to 0.37 in both. So a tooth is at most TOOTH_REDDER redder than the skin, which holds
+// in a redder light too. Darker than INSIDE_DARK of the skin is never a tooth. The line where shut teeth meet and the lower
+// lip's own edge look like the inside too, so INSIDE_MARGIN of the eyes' distance (about 3 mm) does not count.
+const float TOOTH_REDDER = 0.08f, INSIDE_DARK = 0.35f, INSIDE_MARGIN = 0.036f;
+// The upper teeth that show, as fractions of the eyes' distance: how far above the lip's found edge the search starts
+// (2.5 mm), and, with the teeth together, up to which length a stretch of teeth is the upper row alone (6 mm) and from
+// which it is both (9 mm).
+const float UPPER_ABOVE = 0.03f, UPPER_ALONE = 0.072f, UPPER_BOTH = 0.108f;
+// The most the upper lip is raised for the teeth the picture shows.
+const float UPPER_SHOW_MOST = 0.7f;
+// mm between the avatar's upper and lower incisors at jawOpen 1: the lower row comes down 34.4 mm, and the renderer
+// brings the two rows some 5.5 mm nearer (avatar::Renderer's teethWithLips).
+const float JAW_TEETH_MM = 29.0f;
 
 float smoothstep(float x) {
     x = std::min(std::max(x, 0.0f), 1.0f);
@@ -332,11 +354,49 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
     if (l->lips_seen && l->lip_mm.size() == l->values.size() && controller->lower_down_left >= 0 && controller->lower_down_right >= 0) {
         // Part the avatar's lips as far as the person's (see avc_controller_set_live_lips).
         const float per_unit = l->lip_mm[size_t(controller->lower_down_left)] + l->lip_mm[size_t(controller->lower_down_right)];
+        // Teeth the picture shows apart part the avatar's: the tracker reads a half open mouth whose upper lip is up as
+        // a jaw all but shut (jawOpen 0.03 to 0.1 with the teeth 8 to 11 mm apart, 15 Dec 2026), and the avatar then
+        // stood there with its teeth clenched.
+        const float teeth_mm = l->teeth_seen ? l->teeth_apart * LIP_MM_PER_EYES : 0.0f;
+        if (controller->jaw_open >= 0 && teeth_mm > 0) {
+            float& jaw_weight = l->values[size_t(controller->jaw_open)];
+            jaw_weight = std::max(jaw_weight, std::min(teeth_mm / JAW_TEETH_MM, 1.0f));
+        }
         const float jaw = controller->jaw_open >= 0 ? l->values[size_t(controller->jaw_open)] : 0.0f;
         const float shut = 1 - smoothstep((jaw - LIP_JAW_SHUT) / (LIP_JAW_OPEN - LIP_JAW_SHUT));
+        // As much of the avatar's upper teeth as of the person's: the template's smile raises the upper lip itself (3.5 mm
+        // at 1), and with the tracker's mouthUpperUp on top the avatar showed 8 to 9 mm of them in every smile and open
+        // mouth where the person showed 5 (two recordings, 15 Dec 2026): they looked too long. So the picture says how much
+        // shows, and mouthUpperUp gives way or helps. Not while the lips are shut or all but shut: nothing shows then.
+        bool upper_set = false;
+        if (l->teeth_seen && l->lips_seen && l->upper_mm.size() == l->values.size() && controller->upper_up_left >= 0 && controller->upper_up_right >= 0) {
+            float& left = l->values[size_t(controller->upper_up_left)];
+            float& right = l->values[size_t(controller->upper_up_right)];
+            const float per = l->upper_mm[size_t(controller->upper_up_left)] + l->upper_mm[size_t(controller->upper_up_right)];
+            const float sure = smoothstep((l->lip_open * LIP_MM_PER_EYES - 2.0f) / 3.0f);
+            if (per > 0.5f && sure > 0) {
+                float shown = l->upper_rest;
+                for (size_t k = 0; k < l->values.size(); ++k) shown += l->values[k] * l->upper_mm[k];
+                const float before = (left + right) / 2;
+                const float both = std::min(std::max(before + (l->upper_shown * LIP_MM_PER_EYES - shown) / per, 0.0f), std::max(UPPER_SHOW_MOST, before));
+                const float after = before + sure * (both - before);
+                // What one side is raised more than the other stays in proportion.
+                left = before > 0.01f ? left * after / before : after;
+                right = before > 0.01f ? right * after / before : after;
+                upper_set = sure > 0.5f;
+            }
+        }
         float apart = 0;
         for (size_t k = 0; k < l->values.size(); ++k) apart += l->values[k] * l->lip_mm[k];
-        const float wanted = std::max(l->lip_open, 0.0f) * LIP_MM_PER_EYES;
+        float wanted = std::max(l->lip_open, 0.0f) * LIP_MM_PER_EYES;
+        if (upper_set) {
+            // A smile that shows the upper row alone: the lower lip lies at its edge, and what the lips are further apart is
+            // that lip's own inside. Lowered by it too, the avatar's lip showed lower teeth the person's does not. With both
+            // rows bared (the lips 9 mm and more apart) or the teeth apart the opening counts in full.
+            const float both_rows = std::max(smoothstep((wanted - 8.5f) / 2.5f), std::min(teeth_mm / 3.0f, 1.0f));
+            const float upper_alone = std::min(l->upper_shown * LIP_MM_PER_EYES + LIP_MM_NONE, wanted);
+            wanted = upper_alone + both_rows * (wanted - upper_alone);
+        }
         const float short_by = wanted - apart;
         if (per_unit > 0.5f && short_by > LIP_MM_NONE) {
             // With the teeth together the lips part on their own: the lower lip first, then the upper one, each to at
@@ -357,7 +417,7 @@ void avc_controller_set_live(avc_controller* controller, int layer, const char* 
             };
             float lips = short_by * shut;
             lips = pair(controller->lower_down_left, controller->lower_down_right, lips, LIP_LOWER_MOST);
-            pair(controller->upper_up_left, controller->upper_up_right, lips, LIP_UPPER_MOST);
+            if (!upper_set) pair(controller->upper_up_left, controller->upper_up_right, lips, LIP_UPPER_MOST);
             // In the three ARKit recordings this put the avatar's lips within 4.5 mm of ARKit's on average where they
             // were more than 8 mm apart (9.6 mm with the lower lip alone).
             const float to_jaw = short_by * (1 - shut);
@@ -391,6 +451,23 @@ void avc_controller_set_live_lips(avc_controller* controller, int layer, float o
     if (!l) return;
     l->lips_seen = seen != 0 && std::isfinite(opening);
     l->lip_open = l->lips_seen ? opening : 0;
+}
+
+void avc_controller_set_live_upper_teeth(avc_controller* controller, int layer, const float* mm_per_unit, int count, float rest_mm) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    l->upper_mm.clear();
+    l->upper_rest = rest_mm;
+    if (!mm_per_unit || count != controller->count() || !std::isfinite(rest_mm)) return;
+    l->upper_mm.assign(mm_per_unit, mm_per_unit + count);
+}
+
+void avc_controller_set_live_teeth(avc_controller* controller, int layer, float apart, float upper, int seen) {
+    Layer* l = controller ? controller->layer(layer, Layer::Live) : nullptr;
+    if (!l) return;
+    l->teeth_seen = seen != 0 && std::isfinite(apart) && std::isfinite(upper);
+    l->teeth_apart = l->teeth_seen ? std::max(apart, 0.0f) : 0;
+    l->upper_shown = l->teeth_seen ? std::max(upper, 0.0f) : 0;
 }
 
 float avc_resting_value(const float* values, int count) {
@@ -459,6 +536,84 @@ int avc_mouth_measure(const float* p, float measure[2]) {
     measure[0] = float(apart(61, 291) / eyes);
     measure[1] = float(apart(13, 14) / eyes);
     return std::isfinite(measure[0]) && std::isfinite(measure[1]) && measure[0] > 0 ? 0 : 1;
+}
+
+int avc_mouth_teeth(const unsigned char* rgb, int width, int height, int row_bytes, const float* p, float measure[2]) {
+    if (!rgb || !p || !measure || width < 2 || height < 2) return 1;
+    auto at = [&](int i) { return std::array<double, 2>{double(p[3 * i]), double(p[3 * i + 1])}; };
+    const auto left = at(33), right = at(263), top = at(13), bottom = at(14);
+    const double eyes = std::hypot(right[0] - left[0], right[1] - left[1]);
+    if (!(eyes >= 20) || !std::isfinite(eyes)) return 1;
+    const double gap = std::hypot(bottom[0] - top[0], bottom[1] - top[1]);
+    // The mean colour of a small square about a point; false off the picture.
+    const int half = std::max(int(eyes * 0.008), 0);
+    auto colour = [&](double x, double y, std::array<double, 3>& c) {
+        const int cx = int(std::lround(x)), cy = int(std::lround(y));
+        if (cx - half < 0 || cy - half < 0 || cx + half >= width || cy + half >= height) return false;
+        c = {0, 0, 0};
+        for (int v = cy - half; v <= cy + half; ++v)
+            for (int u = cx - half; u <= cx + half; ++u)
+                for (int k = 0; k < 3; ++k) c[size_t(k)] += rgb[size_t(v) * size_t(row_bytes) + size_t(u) * 3 + size_t(k)];
+        for (double& k : c) k /= (2 * half + 1) * (2 * half + 1);
+        return true;
+    };
+    auto light = [](const std::array<double, 3>& c) { return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
+    auto red = [](const std::array<double, 3>& c) { return (c[0] - c[1]) / std::max(c[0], 1.0); };
+    std::vector<double> skin, skin_reds;                    // the cheeks and the forehead
+    for (int i : {50, 280, 205, 425, 151}) {
+        std::array<double, 3> c;
+        const auto q = at(i);
+        if (colour(q[0], q[1], c)) { skin.push_back(light(c)); skin_reds.push_back(red(c)); }
+    }
+    if (skin.size() < 3) return 1;
+    std::nth_element(skin.begin(), skin.begin() + long(skin.size() / 2), skin.end());
+    std::nth_element(skin_reds.begin(), skin_reds.begin() + long(skin_reds.size() / 2), skin_reds.end());
+    const double skin_light = skin[skin.size() / 2], tooth_red = skin_reds[skin_reds.size() / 2] + TOOTH_REDDER;
+    if (skin_light < 15) return 1;                          // too dark a picture to tell
+    measure[0] = measure[1] = 0;
+    if (gap / eyes < INSIDE_MARGIN) return 0;
+    // Nine lines from the upper lip's inner edge to the lower one's, about the middle of the mouth: on each the longest
+    // stretch that is not teeth. The middle one of the nine counts (a gap between two teeth is on one or two).
+    const int steps = std::max(std::min(int(gap), 64), 12);
+    // The upper teeth: on the same lines the first stretch of teeth from the upper lip down. The lip's edge is found a
+    // little too low or too high, so the line starts above it, in the lip.
+    std::vector<double> runs, uppers;
+    const double above = std::min(0.25 * gap, UPPER_ABOVE * eyes), step = std::max(gap / 64, 0.5);
+    for (int line = -4; line <= 4; ++line) {
+        const double aside = line * 0.025, ox = (right[0] - left[0]) * aside, oy = (right[1] - left[1]) * aside;
+        int run = 0, longest = 0;
+        for (int s = 0; s < steps; ++s) {
+            const double t = (s + 0.5) / steps;
+            std::array<double, 3> c;
+            if (!colour(top[0] + (bottom[0] - top[0]) * t + ox, top[1] + (bottom[1] - top[1]) * t + oy, c)) return 1;
+            const bool tooth = red(c) < tooth_red && light(c) > INSIDE_DARK * skin_light;
+            run = tooth ? 0 : run + 1;
+            longest = std::max(longest, run);
+        }
+        runs.push_back(gap * longest / steps);
+        double first = -1, last = -1;
+        for (double s = -above; s < gap * 1.05; s += step) {
+            std::array<double, 3> c;
+            if (!colour(top[0] + (bottom[0] - top[0]) * s / gap + ox, top[1] + (bottom[1] - top[1]) * s / gap + oy, c)) break;
+            const bool tooth = red(c) < tooth_red && light(c) > INSIDE_DARK * skin_light;
+            if (tooth && first < 0) first = s;
+            if (tooth) last = s + step;
+            if (!tooth && first >= 0) break;
+        }
+        uppers.push_back(first < 0 ? 0 : last - first);
+    }
+    std::nth_element(runs.begin(), runs.begin() + 4, runs.end());
+    measure[0] = float(std::max(runs[4] / eyes - INSIDE_MARGIN, 0.0));
+    std::nth_element(uppers.begin(), uppers.begin() + 4, uppers.end());
+    double upper = uppers[4] / eyes;
+    if (measure[0] <= 0 && upper > UPPER_ALONE) {
+        // Teeth together: the line where the rows meet is too faint to find, and a long stretch is both rows, each about
+        // half of it. In between, from one reading to the other without a jump.
+        const double both = std::min((upper - UPPER_ALONE) / (UPPER_BOTH - UPPER_ALONE), 1.0);
+        upper = upper * (1 - 0.5 * both);
+    }
+    measure[1] = float(upper);
+    return 0;
 }
 
 void avc_lip_rounding(float width, float opening, float rest_width, float mouth_left, float mouth_right, float tracker_pucker, float rounding[2]) {

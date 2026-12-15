@@ -171,6 +171,11 @@ public:
     // in the avatar's order. Returns the number written: 0 when the lips could not be measured.
     size_t lipOpening(float* out, size_t shapes) const;
 
+    // How much of the upper incisors each blendshape uncovers at the midline, in mm per unit (from the upper lip's inner
+    // edge to the teeth's biting edge), and restMM, how much the resting lip leaves above that edge (behind the shut lower
+    // lip none of it is seen). Written and returned as lipOpening.
+    size_t upperTeeth(float* out, size_t shapes, float& restMM) const;
+
     // Where each blendshape acts, in the picture as it is drawn now: for every shape, the point of the
     // skin it moves most (its "anchor", found once when the avatar is loaded), carried along by the
     // weights last set and seen through the camera as it stands. out receives 3 numbers per shape:

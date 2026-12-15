@@ -99,6 +99,19 @@ final class FaceController {
         avc_controller_set_live_lips(handle, Int32(AVC_FACE_LIVE), opening ?? 0, opening == nil ? 0 : 1)
     }
 
+    /// The person's teeth in the camera's picture (avc_mouth_teeth, fractions of the eyes' distance): how far the two rows
+    /// are apart and how much of the upper one shows; nil while the picture says nothing. The avatar's jaw opens at least as
+    /// far, and its upper lip shows as much (with setLiveUpperTeeth).
+    func setLiveTeeth(_ teeth: (apart: Float, upper: Float)?) {
+        avc_controller_set_live_teeth(handle, Int32(AVC_FACE_LIVE), teeth?.apart ?? 0, teeth?.upper ?? 0, teeth == nil ? 0 : 1)
+    }
+
+    /// How much of its upper incisors each of the avatar's shapes uncovers, mm per unit, in the avatar's order, and how much
+    /// the resting lip leaves bare (the renderer's upperTeeth); empty forgets it.
+    func setLiveUpperTeeth(_ mmPerUnit: [Float], rest: Float) {
+        avc_controller_set_live_upper_teeth(handle, Int32(AVC_FACE_LIVE), mmPerUnit, Int32(mmPerUnit.count), rest)
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

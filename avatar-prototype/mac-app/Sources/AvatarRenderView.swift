@@ -120,6 +120,10 @@ final class AvatarNSView: NSView {
         let shapes = AvatarScene.blendshapeNames.count
         var lipOpening = [Float](repeating: 0, count: shapes)
         controller.setLiveLipOpening(Int(fresh.lipOpening(into: &lipOpening, shapes: Int32(shapes))) == shapes ? lipOpening : [])
+        // And how much of its upper teeth each shape uncovers, to show as much of them as the person does.
+        var upperTeeth = [Float](repeating: 0, count: shapes), upperRest: Float = 0
+        let measured = Int(fresh.upperTeeth(into: &upperTeeth, shapes: Int32(shapes), rest: &upperRest)) == shapes
+        controller.setLiveUpperTeeth(measured ? upperTeeth : [], rest: upperRest)
         started = CACurrentMediaTime()
         restStamp = -1
         var own = [Float](repeating: 0, count: 9)
@@ -178,6 +182,7 @@ final class AvatarNSView: NSView {
             liveStamp = live.stamp
             controller.setLiveBrows(live.browRise, mirror: false)      // which brow is up, from the picture's points
             controller.setLiveLips(live.lipOpening)                    // how far the lips are apart, from the same points
+            controller.setLiveTeeth(live.teeth)                        // and the teeth, from the picture's colours
             controller.setLive(names: live.names, values: live.values, mirror: false)
         }
         if inputs.lightingStamp != lightingShown {

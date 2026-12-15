@@ -4297,6 +4297,64 @@ ten rengindeydi.
   `lipColor` yok ve yeni çizici onunla açılmaz.
 - **Açık.** Sol köşenin dış kıyısında, ağız çok açıkken, dokudan gelen çok küçük kahverengi bir kırışık kalıyor.
 
+### Yarı açık ağızda kenetli dişler, Mac canlı kip (15 Aralık 2026)
+
+Kullanıcının ekran kaydında ağız yarı açıkken avatar dişlerini kenetliyordu. MediaPipe, üst dudak kalkıkken yarı açık
+ağzı da kenetli dişleri de neredeyse kapalı çene olarak okuyor (`jawOpen` 0,03–0,11); 14 Aralık'taki düzeltme ikisini
+ayıramayıp çeneyi sıfırlıyor, açıklığın tamamını dudaklara veriyordu.
+
+İkisini resmin rengi ayırıyor (`avc_mouth_teeth`, `core/src/control.cpp`): dudakların arasında, ağzın ortasındaki dokuz
+çizgide diş olmayan en uzun parça. Diş, tenden en çok 0,08 daha kırmızıdır ((R−G)/R); dil, dudak ve dişlerin arkasındaki
+karanlık daha kırmızı. `avc_controller_set_live_teeth` avatarın çenesini en az bu kadar açıyor; Mac'teki çene indirimi
+yalnız dişler bitişikken uygulanıyor.
+
+| Kayıt | Ölçülen diş aralığı | Çene, önce → sonra |
+|---|---|---|
+| Kenetli dişler (IMG_1209, 1,3–7,2 sn) | 0,0–0,1 mm | 0 → en çok 0,02 |
+| Yarı açık (ekran kaydı, 14,6 sn) | yaklaşık 9 mm | 0 → 0,38 |
+| Gülümseme (1,7 sn) | 0 mm | 0 → 0 |
+
+**Üst dişler uzun görünüyordu (aynı gün, kullanıcının ekran görüntüsü).** Dişlerin eni doğruydu (aynı göz mesafesinde
+kişide 180, avatarda 173 piksel), görünen boyu değildi (49'a karşı 77). Yüz 14 karede avatara oturtulunca üst dişlerin
+kenarı yüzde fazla aşağıda da çıkmadı: sebep üst dudak. Şablonun gülümsemesi dudağı kendisi kaldırıyor (1'de 3,5 mm),
+üstüne MediaPipe'ın `mouthUpperUp`'ı biniyordu. Dişi kısaltmak yerine: `avc_mouth_teeth` görünen üst dişin boyunu da
+ölçüyor, `avc_controller_set_live_upper_teeth` her şeklin kaç mm diş açtığını biliyor (`Renderer::upperTeeth`) ve üst dudak
+avatar kişi kadar diş gösterecek yere geliyor. Yalnız üst sıra görünüyorsa alt dudak o sıranın kenarında duruyor.
+
+| Görünen üst diş, kişiden farkı (ortalama) | Önce | Sonra |
+|---|---|---|
+| Ekran kaydı (gülümseme, yarı ve çok açık ağız) | +4,0 mm | +1,2 mm |
+| Yakın çekim (çoğu kenetli dişler) | +2,8 mm | +0,3 mm |
+
+Kalan fark ağız çok açıkken: üst dudak şablonun gülümsemesinden aşağı indirilmiyor.
+
+Sınırlar: tek kişi, iki kayıt. Dışarı çıkarılan açık renkli dil diş sanılabiliyor (çeneyi o an izleyicinin kendi değeri
+açıyor). Telefonların canlı kipi bu ölçümü kullanmıyor.
+
+### Kendi dişleri ve dili, yakın çekim videodan (Mac denemesi, 15 Aralık 2026)
+
+Kullanıcının önerisi: dişleri ve dili gösteren bir videodan Object Capture ile model çıkarıp avatarın ağzına koymak.
+
+**Object Capture: biçim kullanılamadı.** 114 karenin hepsi yerleşti (baş, ağız ve yalnız diş maskesiyle üç deneme), ama
+dişler görünürken kameranın açısı yalnız 8–16° değişiyor. Çıkan şey üst diş, alt diş ve dudağın tek parça bir perdesi:
+ağız açılamaz, yandan çöker. Saç için yeten yöntem burada yetmiyor; ağzın içi geniş açıdan görülemiyor.
+
+**Yerine (`tools/own_teeth.py`):** şablonun 32 ayrı dişi kalıyor (çeneyle oynuyor, yandan ve arkadan dolu); her çenenin
+altı ön dişi yerini, enini, kesici kenarını ve görüntüsünü videonun en net karesinden alıyor. Dil biçimini koruyor,
+görüntüsünü dilin dışarıda olduğu kareden alıyor.
+
+- Dişler renkle diş etinden, en dar yerlerinden birbirinden ayrılıyor. Kullanıcıda üst orta kesiciler 8,7 mm.
+- Renk: ortalama şablonun fildişi tonu (kullanıcı 14 Aralık'ta onayladı); dişten dişe ve diş içindeki fark kişinin.
+- Çizici: `mouth.mat` artık doku alabiliyor (avatarın `part M_Teeth` / `M_GumsTongue` satırındaki resim). Dokusu olmayan
+  avatarların resmi bayt bayt aynı (iki avatar, dört poz).
+
+Sınırlar: tek kişi, tek video. Dilin dış çizgisi elle işaretlendi (`--tongue`). Köpek dişinin arkasındaki dişler şablonun,
+yalnız renkleri kişinin. Dilin biçimi ve diş aralarındaki diş eti uçları kişiden değil. Telefonda denenmedi.
+
+```bash
+.venv/bin/python tools/own_teeth.py <video> <avatar klasörü> <yeni avatar klasörü> --name "..." --tongue dil.json --sheet ayrilan.jpg
+```
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

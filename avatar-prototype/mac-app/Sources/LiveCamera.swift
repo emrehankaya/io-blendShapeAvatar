@@ -80,13 +80,19 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     /// opened wide (jawOpen 0.4 to 0.9 in the ARKit recordings) still opens, and what the picture shows of the lips'
     /// opening is made up by FaceController.setLiveLips. In the three ARKit recordings this changed neither how far
     /// apart the avatar's lips were nor its jaw (mean errors 2.2 mm and 4.0 mm, as without it).
+    /// Only while the teeth are together, though: in the recording of 15 Dec 2026 a half open mouth had the same upper
+    /// lip (0.69 to 0.77) and the same small jawOpen (0.03 to 0.11) with the teeth 5 to 9 mm apart, and the avatar
+    /// clenched its teeth where the person's were open. The picture's colours tell the two apart (teethApart): from
+    /// teeth jawKeptFrom apart nothing is taken off the jaw. Without a word from the picture, as before.
     static let jawPerBaredLip: Float = 0.25
-    static func jawApartFromBaredTeeth(names: [String], values: [Float]) -> [Float] {
+    static let jawKeptFrom: Float = 0.036               // of the eyes' distance, about 3 mm
+    static func jawApartFromBaredTeeth(names: [String], values: [Float], teethApart: Float?) -> [Float] {
         guard let jaw = names.firstIndex(of: "jawOpen"), let upL = names.firstIndex(of: "mouthUpperUpLeft"),
               let upR = names.firstIndex(of: "mouthUpperUpRight") else { return values }
         var out = values
         let t = min(max(((values[upL] + values[upR]) / 2 - 0.4) / 0.4, 0), 1)
-        out[jaw] = max(values[jaw] - jawPerBaredLip * t * t * (3 - 2 * t), 0)
+        let together = 1 - min(max((teethApart ?? 0) / jawKeptFrom, 0), 1)
+        out[jaw] = max(values[jaw] - jawPerBaredLip * together * t * t * (3 - 2 * t), 0)
         return out
     }
 
@@ -129,6 +135,9 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         guard let lipGap, let restLipGap else { return nil }
         return lipGap - restLipGap
     }
+    /// The teeth in the picture (avc_mouth_teeth, fractions of the eyes' distance): how far the two rows are apart and how
+    /// much of the upper one shows, smoothed a little; nil while the picture says nothing (FaceController.setLiveTeeth).
+    private(set) var teeth: (apart: Float, upper: Float)?
     private(set) var stamp = 0
     private(set) var rest: [Float] = []
     private(set) var restStamp = 0
@@ -141,6 +150,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     private var toHelper: FileHandle?
     private var fromHelper = Data()
     private var busy = false                            // a picture is with the helper (touched on `queue`)
+    private var asked = Data()                          // that picture: 8 bytes of size, then RGB (touched on `queue`)
     private var restSamples: [[Float]] = []
     private var counted = 0
     private var countedSince = CACurrentMediaTime()
@@ -256,6 +266,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
             }
         }
         busy = true
+        asked = message
         do { try toHelper.write(contentsOf: message) } catch { busy = false }
     }
 
@@ -264,11 +275,27 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
     private func heard(_ line: Data) {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: line) else { return }
         if answer.ready == true { return }
-        queue.async { self.busy = false }
-        DispatchQueue.main.async { self.take(answer) }
+        queue.async {
+            // The answer's points are in the picture still held here: the next one is sent only after this.
+            let teeth = LiveCamera.teeth(message: self.asked, points: answer.points)
+            self.busy = false
+            DispatchQueue.main.async { self.take(answer, teeth: teeth) }
+        }
     }
 
-    private func take(_ answer: Answer) {
+    /// The teeth in a picture as it went to the helper, with the points that came back for it.
+    private static func teeth(message: Data, points: [Float]?) -> (apart: Float, upper: Float)? {
+        guard let points, points.count == 478 * 3, message.count > 8 else { return nil }
+        return message.withUnsafeBytes { raw -> (apart: Float, upper: Float)? in
+            let w = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)))
+            let h = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
+            guard raw.count == 8 + w * h * 3, let base = raw.baseAddress?.advanced(by: 8).assumingMemoryBound(to: UInt8.self) else { return nil }
+            var measure: [Float] = [0, 0]
+            return avc_mouth_teeth(base, Int32(w), Int32(h), Int32(w * 3), points, &measure) == 0 ? (measure[0], measure[1]) : nil
+        }
+    }
+
+    private func take(_ answer: Answer, teeth seen: (apart: Float, upper: Float)?) {
         counted += 1
         let now = CACurrentMediaTime()
         if now - countedSince > 1 { rate = Double(counted) / (now - countedSince); counted = 0; countedSince = now }
@@ -276,6 +303,7 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
             if tracking { tracking = false }
             brows = nil
             lipGap = nil
+            teeth = nil
             return
         }
         var measured: [Float] = [0, 0, 0, 0]
@@ -290,8 +318,12 @@ final class LiveCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSamp
         } else {
             lipGap = nil
         }
+        teeth = seen.map { now in
+            teeth.map { ($0.apart + 0.6 * (now.apart - $0.apart), $0.upper + 0.6 * (now.upper - $0.upper)) } ?? now
+        }
         self.names = names
-        self.values = LiveCamera.jawApartFromBaredTeeth(names: names, values: LiveCamera.lidsApartFromGaze(names: names, values: values))
+        self.values = LiveCamera.jawApartFromBaredTeeth(names: names, values: LiveCamera.lidsApartFromGaze(names: names, values: values),
+                                                        teethApart: teeth?.apart)
         yaw = answer.yaw ?? 0
         if let h = answer.head, h.count == 3 { head = h }
         stamp &+= 1

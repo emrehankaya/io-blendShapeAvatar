@@ -132,6 +132,16 @@ float avc_resting_value(const float* values, int count);
 // fractions of the distance between the outer eye corners, so a turned head changes them little. Returns 0, or 1
 // when the points cannot be a face.
 int avc_mouth_measure(const float* landmarks_xyz, float measure[2]);
+
+// The teeth in a picture of the face, from its colours, at the middle of the mouth, as fractions of the distance between
+// the outer eye corners. measure[0]: how far the two rows are apart: the longest stretch between the lips' inner edges
+// that is neither row (the tongue, the dark behind the teeth), less about 3 mm for the lower lip's edge; 0 with the teeth
+// together or the lips shut. measure[1]: how much of the upper teeth shows below the upper lip (with the teeth together,
+// where the two rows cannot be told apart, about half of what shows of both); 0 when none does. rgb: 8 bits a channel,
+// row_bytes from one row to the next; points: MediaPipe's 478 landmarks, x, y, z in that picture's pixels. Returns 0, or 1
+// when the picture cannot say (the face too small, too dark, the mouth off the picture). A pale tongue put out between the
+// teeth can be taken for teeth.
+int avc_mouth_teeth(const unsigned char* rgb, int width, int height, int row_bytes, const float* points, float measure[2]);
 // avc_lip_rounding: what the measure says of mouthPucker (rounding[0]) and mouthFunnel (rounding[1]), to be set
 // beside the tracker's own two values (the larger of each is what the face does). rest_width: the mouth's width
 // on the person's resting face. The mouth narrower than that by more than a hundredth counts as rounded: as a
@@ -168,6 +178,16 @@ void avc_controller_set_live_brows(avc_controller* controller, int layer, const 
 // stay so; a value the tracker gave above those limits stays as given.
 void avc_controller_set_live_lip_opening(avc_controller* controller, int layer, const float* mm_per_unit, int count);
 void avc_controller_set_live_lips(avc_controller* controller, int layer, float opening, int seen);
+// The person's teeth in the picture, as avc_mouth_teeth gives them (fractions of the distance between the outer eye
+// corners): how far the two rows are apart, and how much of the upper one shows; seen 0 = the picture says nothing. With
+// avc_controller_set_live_lips and avc_controller_set_live_lip_opening, set_live opens the avatar's jaw at least as far as
+// the rows are apart before it looks at what the lips' opening still lacks (at 0 the teeth are together and the jaw stays).
+// With avc_controller_set_live_upper_teeth too, it raises or lowers the upper lip (mouthUpperUpLeft and Right, 0 to 0.7)
+// until as much of the avatar's upper incisors shows as of the person's.
+void avc_controller_set_live_teeth(avc_controller* controller, int layer, float apart, float upper, int seen);
+// How much of the avatar's upper incisors each of its shapes uncovers, mm per unit, in the avatar's order, and how much
+// the resting lip leaves bare (avatar::Renderer::upperTeeth); count 0 forgets it.
+void avc_controller_set_live_upper_teeth(avc_controller* controller, int layer, const float* mm_per_unit, int count, float rest_mm);
 // 0..1: how much the live layer counts right now (0 when it is not being fed).
 float avc_controller_live_activity(const avc_controller* controller, int layer);
 
