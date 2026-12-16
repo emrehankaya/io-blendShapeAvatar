@@ -5,7 +5,8 @@ import SwiftUI
 /// tools/mac_make_avatar.py (timings.json); while an avatar is being made MakeAvatarJob fills the same from what the tool says.
 struct MakingTimings: Decodable, Equatable {
     struct Step: Decodable, Equatable { let step: Int; let what: String; var seconds: Double? }
-    struct Tool: Decodable, Equatable { let step: Int; let tool: String; let what: String; var seconds: Double?; var ok: Bool }
+    /// began: seconds after the making's start (not kept at first, when the tools still ran one after the other).
+    struct Tool: Decodable, Equatable { let step: Int; let tool: String; let what: String; var began: Double?; var seconds: Double?; var ok: Bool }
     var started: String?
     var video: String?
     var done: Bool
@@ -38,12 +39,11 @@ extension Format {
     }
 }
 
-/// One tool's line under its step: what it did, the tool's name, how long. Its share of the whole time (`whole`) is shown only
-/// when everything is done: beside a running making a bar and a percentage were read as how far the tool had come (16 Dec 2026).
+/// One tool's line under its step: what it did, the tool's name, when it started, how long it took. (No share of the whole: it
+/// was read as how far the tool had come, and tools that run at the same time do not share the whole out, 16 Dec 2026.)
 struct ToolTimeRow: View {
     let tool: MakingTimings.Tool
     let seconds: Double              // so far, while it runs
-    var whole: Double?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -58,9 +58,7 @@ struct ToolTimeRow: View {
                 Text(tool.tool).font(.caption2.monospaced()).foregroundStyle(.tertiary).lineLimit(1)
             }
             Spacer(minLength: 6)
-            if let whole, whole > 0 {
-                Text(String(format: "toplamdaki payı %%%.0f", 100 * min(max(seconds / whole, 0), 1))).foregroundStyle(.tertiary).lineLimit(1).fixedSize()
-            }
+            if let began = tool.began { Text("başlangıç " + Format.clock(began)).foregroundStyle(.tertiary).lineLimit(1).fixedSize() }
             Text(Format.duration(seconds)).frame(width: 70, alignment: .trailing)
         }
         .font(.caption.monospacedDigit())
@@ -82,7 +80,7 @@ struct MakingTimesTable: View {
                 }
                 .font(.callout.weight(.semibold)).padding(.top, step.step == timings.steps.first?.step ? 0 : 6)
                 ForEach(Array(timings.tasks.enumerated()).filter { $0.element.step == step.step }, id: \.offset) { _, tool in
-                    ToolTimeRow(tool: tool, seconds: tool.seconds ?? 0, whole: timings.seconds)
+                    ToolTimeRow(tool: tool, seconds: tool.seconds ?? 0)
                 }
             }
         }

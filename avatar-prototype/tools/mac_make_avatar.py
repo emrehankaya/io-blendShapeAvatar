@@ -19,9 +19,10 @@ adopt: the finishing alone, for an avatar already made by the tools by hand (cop
 The item folder, as the app reads it: avatar/ (what the renderer draws), info.json (name, when, from what video),
 thumbnail.png, hair.usdz, hair.glb, work/ (frames and the model; kept for making the avatar again).
 
-For the app to follow, every line printed starts with a word: STEP <n> <of> <what> when a step begins, TASK <tool>|<what>
-when one of the step's tools starts and TOOK <seconds> ok|failed when it ends, LOG <text> for what the tool itself prints,
-DONE <item folder> at the end, FAIL <why> when it stops. Exit status 0 only after DONE.
+For the app to follow, every line printed starts with a word: STEP <n> <of> <what> when a step begins, TASK <number> <step> <tool>|<what>
+when a tool starts and TOOK <number> <seconds> ok|failed when it ends (several run at the same time), LOG <text> for what the tool itself prints,
+OVER <n> when a
+step has nothing more to run (a later TASK of it opens it again), DONE <item folder> at the end, FAIL <why> when it stops. Exit status 0 only after DONE.
 How long everything took is kept with the avatar (timings.json, written anew after every tool): the five steps, every tool
 in them in the order they ran, and the whole.
 Pictures of people stay on this Mac.
@@ -35,7 +36,9 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,57 +47,82 @@ STEPS = ["Kareler seçiliyor", "3B model kuruluyor (Object Capture)", "Yüz ve k
 
 
 def say(*words) -> None:
-    print(" ".join(str(w) for w in words), flush=True)
+    sys.stdout.write(" ".join(str(w) for w in words) + "\n")          # (one write: tools run side by side)
+    sys.stdout.flush()
 
 
 class Timings:
-    """How long each step and each tool took, told to the app as it goes and kept in the item folder."""
+    """How long each step and each tool took, told to the app as it goes and kept in the item folder. Tools of different
+    steps run at the same time: a step lasts from its first tool's start to its last one's end, and the steps and the
+    tools together add up to more than the whole."""
 
     def __init__(self) -> None:
         self.file: Path | None = None
+        self.lock = threading.Lock()
         self.began = time.monotonic()
+        self.count = 0
+        self.expected: dict = {}         # how many tools each step has, once that is known
         self.data = {"started": datetime.datetime.now().isoformat(timespec="seconds"), "video": None, "done": False, "seconds": 0.0, "steps": [], "tasks": []}
-        self.step_began = self.began
 
     def keep_in(self, folder: Path, video: str | None) -> None:
         self.file = folder / "timings.json"
         self.data["video"] = video
 
-    def step(self, n: int) -> None:
-        self.close_step()
-        self.step_began = time.monotonic()
-        self.data["steps"].append({"step": n, "what": STEPS[n - 1], "seconds": None})
-        say("STEP", n, len(STEPS), STEPS[n - 1])
-
-    def close_step(self) -> None:
-        if self.data["steps"]:
-            self.data["steps"][-1]["seconds"] = round(time.monotonic() - self.step_began, 2)
-
     @contextlib.contextmanager
-    def task(self, tool: str, what: str):
+    def task(self, step: int, tool: str, what: str):
         """Yields a dict whose "ok" the caller sets to False when the tool failed; an exception is a failure too."""
-        say("TASK", f"{tool}|{what}")
         began, result = time.monotonic(), {"ok": True}
+        with self.lock:
+            self.count += 1
+            number = self.count
+            if not any(s["step"] == step for s in self.data["steps"]):
+                self.data["steps"].append({"step": step, "what": STEPS[step - 1], "began": round(began - self.began, 2), "seconds": None})
+                self.data["steps"].sort(key=lambda s: s["step"])
+                say("STEP", step, len(STEPS), STEPS[step - 1])
+            say("TASK", number, step, f"{tool}|{what}")
         try:
             yield result
         except BaseException:
             result["ok"] = False
             raise
         finally:
-            took = time.monotonic() - began
-            step = self.data["steps"][-1]["step"] if self.data["steps"] else 0
-            self.data["tasks"].append({"step": step, "tool": tool, "what": what, "seconds": round(took, 2), "ok": result["ok"]})
-            say("TOOK", "%.2f" % took, "ok" if result["ok"] else "failed")
+            ended = time.monotonic()
+            with self.lock:
+                self.data["tasks"].append({"step": step, "tool": tool, "what": what, "began": round(began - self.began, 2),
+                                           "seconds": round(ended - began, 2), "ok": result["ok"]})
+                self.data["tasks"].sort(key=lambda k: (k["step"], k["began"]))
+                mine = next(s for s in self.data["steps"] if s["step"] == step)
+                mine["seconds"] = round(ended - self.began - mine["began"], 2)
+                say("TOOK", number, "%.2f" % (ended - began), "ok" if result["ok"] else "failed")
+                self.tell_over(step)
             self.write()
 
+    def tell_over(self, step: int) -> None:
+        if step in self.expected and sum(k["step"] == step for k in self.data["tasks"]) >= self.expected[step]:
+            say("OVER", step)
+
+    def expect(self, counts: dict) -> None:
+        with self.lock:
+            self.expected = counts
+
     def write(self, done: bool = False) -> None:
-        self.close_step()
-        self.data["seconds"], self.data["done"] = round(time.monotonic() - self.began, 2), done
-        if self.file:
-            self.file.write_text(json.dumps(self.data, indent=1, ensure_ascii=False))
+        with self.lock:
+            self.data["seconds"], self.data["done"] = round(time.monotonic() - self.began, 2), done
+            if self.file:
+                self.file.write_text(json.dumps(self.data, indent=1, ensure_ascii=False))
 
 
 timings = Timings()
+running: set = set()                 # the tools' processes
+stopping = threading.Event()
+
+
+def stop_all() -> None:
+    """Ends what still runs beside a tool that failed."""
+    stopping.set()
+    for process in list(running):
+        with contextlib.suppress(ProcessLookupError):
+            process.terminate()
 
 
 def tool_name(command: list) -> str:
@@ -103,14 +131,12 @@ def tool_name(command: list) -> str:
     return words[1] if words[0].startswith("python") and len(words) > 1 else words[0]
 
 
-def run(command: list, what: str) -> None:
-    """Runs a tool, passing on what it prints as LOG lines; stops everything when it fails."""
-    with timings.task(tool_name(command), what):
-        listen(command, what)
-
-
-def listen(command: list, what: str) -> None:
+def listen(command: list) -> tuple[int, list]:
+    """Runs a command, passing on what it prints as LOG lines: its exit status and the last lines."""
+    if stopping.is_set():
+        return -1, []
     process = subprocess.Popen([str(c) for c in command], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    running.add(process)
     tail = []
     for line in process.stdout:
         line = line.rstrip()
@@ -118,22 +144,30 @@ def listen(command: list, what: str) -> None:
             continue
         tail = (tail + [line])[-6:]
         say("LOG", line)
-    if process.wait() != 0:
-        say("FAIL", f"{what}: " + (tail[-1] if tail else f"exit {process.returncode}"))
-        sys.exit(1)
+    status = process.wait()
+    running.discard(process)
+    return status, tail
 
 
-def attempt(command: list, what: str) -> bool:
+class Failed(Exception):
+    """A tool without which there is no avatar failed."""
+
+
+def run(step: int, command: list, what: str) -> None:
+    """Runs a tool of a step; when it fails there is no avatar (Failed)."""
+    with timings.task(step, tool_name(command), what):
+        status, tail = listen(command)
+        if status != 0:
+            raise Failed(f"{what}: " + (tail[-1] if tail else f"çıkış {status}"))
+
+
+def attempt(step: int, command: list, what: str) -> bool:
     """As run, but a failure is only told (False): there is another way."""
-    with timings.task(tool_name(command), what) as result:
-        process = subprocess.Popen([str(c) for c in command], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        for line in process.stdout:
-            line = line.rstrip()
-            if line and not line.startswith(("INFO:", "W0000", "WARNING:", "I0000", "UNSUPPORTED")):
-                say("LOG", line)
-        result["ok"] = process.wait() == 0
-        if not result["ok"]:
-            say("LOG", f"{what}: olmadı (çıkış {process.returncode}), tek modelle devam ediliyor")
+    with timings.task(step, tool_name(command), what) as result:
+        status, _ = listen(command)
+        result["ok"] = status == 0
+        if status != 0 and not stopping.is_set():
+            say("LOG", f"{what}: olmadı (çıkış {status}), tek modelle devam ediliyor")
     return result["ok"]
 
 
@@ -150,7 +184,7 @@ def finish(item: Path, capture: Path, name: str, video: str | None) -> None:
     (avatar / "avatar.job").write_text("\n".join(job + [lay["hair_line"]]) + "\n")
     # The neck, the shoulders and the back of the head, which no picture reached, get the person's skin grain over
     # their flat tone (tools/skin_detail.py), before the library's picture is made.
-    run([PY, ROOT / "tools/skin_detail.py", avatar], "Deri dokusu (boyun, omuz, ense)")
+    run(5, [PY, ROOT / "tools/skin_detail.py", avatar], "Deri dokusu (boyun, omuz, ense)")
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "tools"))
     import numpy as np
@@ -159,13 +193,13 @@ def finish(item: Path, capture: Path, name: str, video: str | None) -> None:
     job_text = (avatar / "avatar.job").read_text()
     try:
         (avatar / "avatar.job").write_text(job_text + "lens 85.0 1.25 4.0\n")
-        with timings.task("filament_render", "Küçük resim"):
+        with timings.task(5, "filament_render", "Küçük resim"):
             picture = render_device_avatar.render(avatar, "ofis", 512, [(18.0, {})])[0]
     finally:
         (avatar / "avatar.job").write_text(job_text)
     Image.fromarray(np.ascontiguousarray(picture)).save(item / "thumbnail.png")
     say("LOG", "küçük resim yazıldı")
-    run([PY, ROOT / "tools/export_hair.py", item, capture, "--out", item], "Saçın 3B dosyaları (USDZ, GLB)")
+    run(5, [PY, ROOT / "tools/export_hair.py", item, capture, "--out", item], "Saçın 3B dosyaları (USDZ, GLB)")
     info = {"name": name, "created": datetime.datetime.now().isoformat(timespec="seconds"), "video": video,
             "hold": lay.get("hold")}
     (item / "info.json").write_text(json.dumps(info, indent=1, ensure_ascii=False))
@@ -188,101 +222,154 @@ def main():
     item.mkdir(parents=True, exist_ok=True)
     timings.keep_in(item, str(args.video) if args.how == "make" else None)
 
-    if args.how == "adopt":
-        timings.step(5)
-        for part in ("avatar", "result.pack"):
-            source = args.made / part
-            target = item / part
-            if target.exists():
-                shutil.rmtree(target) if target.is_dir() else target.unlink()
-            (shutil.copytree if source.is_dir() else shutil.copy2)(source, target)
-        # The avatar's skin pictures were named by absolute paths into the old folder; the app points them anew.
-        finish(item, args.capture.resolve(), args.name or args.made.name, None)
-        timings.write(done=True)
-        say("DONE", item)
-        return
-
-    work = item / "work"
-    frames, capture = work / "frames", work / "oc"
-    work.mkdir(parents=True, exist_ok=True)
-    timings.step(1)
-    # First the seconds in which the person bares the teeth towards the camera (tools/teeth_from_video.py): measured
-    # now, written into the avatar at the end, and kept out of the 3D model when they come at the video's end.
-    teeth_file = work / "teeth.json"
-    with timings.task("teeth_from_video.py", "Dişlerin göründüğü saniyeler") as result:       # none found is no failure
-        subprocess.run([str(PY), str(ROOT / "tools/teeth_from_video.py"), str(args.video), "--every", "2", "--save", str(teeth_file)],
-                       cwd=ROOT, capture_output=True, text=True)
-        result["ok"] = teeth_file.exists()
-    end = []
-    if teeth_file.exists():
-        bared = json.loads(teeth_file.read_text())
-        say("LOG", f"teeth: {bared['frames']} frames with the teeth bared")
-        # Only when they are the video's last part (as the app asks): bared teeth in the middle stay in.
-        if bared.get("upper") is not None and bared["seconds"] and min(bared["seconds"]) > 0.6 * bared.get("video_seconds", 0):
-            end = ["--end", min(bared["seconds"]) - 0.5]
-    # Two models when the person bends the head down to show its top: see above.
-    bends_file = work / "bends.json"
-    bends_file.unlink(missing_ok=True)
-    attempt([PY, ROOT / "tools/head_bends.py", args.video, "--save", bends_file], "Başın eğildiği yerler")
-    bends = json.loads(bends_file.read_text()) if bends_file.exists() else {"split": False, "bent": []}
-    tool = ROOT / "out/bin/object_capture"
-    if not tool.exists():
-        tool.parent.mkdir(parents=True, exist_ok=True)
-        run(["swiftc", "-O", ROOT / "tools/object_capture.swift", "-o", tool], "Object Capture aracı derleniyor")
-    # (--masks must be a folder of its own pictures; --sensitivity high finds the places of nearly all frames.)
-    def model(folder: Path, into: Path) -> list:
-        return [tool, folder, into, "--detail", "full", "--masks", folder / "masks"]
-    two = bool(bends["split"])
-    whole_frames, whole = (work / "frames_whole", work / "oc_whole") if two else (frames, capture)
-    if two:
-        say("LOG", "baş eğik: " + ", ".join("%.0f-%.0f sn" % tuple(b) for b in bends["bent"]) + "; iki model kuruluyor")
-        two = attempt([PY, ROOT / "tools/video_frames.py", args.video, frames, "--count", 200, "--masks", "head",
-                       "--skip", " ".join("%.2f-%.2f" % tuple(b) for b in bends["bent"])] + end, "Kareler: başın dik olduğu bölüm")
-        run([PY, ROOT / "tools/video_frames.py", args.video, whole_frames, "--count", 300, "--masks", "head"] + end, "Kareler: bütün video")
-    else:
-        run([PY, ROOT / "tools/video_frames.py", args.video, whole_frames, "--count", 150, "--masks", "head"] + end, "Kareler: bütün video")
-    timings.step(2)
-    two = two and attempt(model(frames, capture) + ["--sensitivity", "high"], "3B model: başın dik olduğu bölüm")
-    run(model(whole_frames, whole) + (["--sensitivity", "high"] if bends["split"] else []), "3B model: bütün video")
-    timings.step(3)
-    two = two and attempt([PY, ROOT / "tools/avatar_from_video.py", capture, "--frames", frames, "--out", item], "Yüz, kafa, kulaklar ve doku")
-    if not two:
-        run([PY, ROOT / "tools/avatar_from_video.py", whole, "--frames", whole_frames, "--out", item], "Yüz, kafa, kulaklar ve doku")
-    timings.step(4)
-
-    def hair(model_: Path, frames_: Path, on: Path, name: str) -> list:
-        return [PY, ROOT / "tools/hair_from_capture.py", model_, "--frames", frames_, "--avatar", on, "--name", name, "--texture", 2048, "--no-sheet"]
-    for old in (item / "avatar").glob("*_own.rgba"):                         # join_hair.py's, from an earlier making
-        old.unlink()
-    if two:
-        # The whole video's hair on a copy of the avatar; then the two joined on the avatar itself.
-        crown = work / "crown"
-        shutil.rmtree(crown, ignore_errors=True)
-        crown.mkdir()
-        shutil.copytree(item / "avatar", crown / "avatar")
-        shutil.copy2(item / "result.pack", crown / "result.pack")
-        job = crown / "avatar" / "avatar.job"
-        job.write_text(job.read_text().replace(str(item / "avatar"), str(crown / "avatar")))
-        two = (attempt(hair(capture, frames, item, "scan"), "Saç: başın dik olduğu bölüm") and attempt(hair(whole, whole_frames, crown, "crownscan"), "Saç: bütün video")
-               and attempt([PY, ROOT / "tools/join_hair.py", item / "avatar", capture, "--name", "scan", "--crown", crown / "avatar",
-                            "--crown-capture", whole, "--crown-name", "crownscan"], "İki saçın birleştirilmesi"))
-        shutil.rmtree(crown, ignore_errors=True)
-    if not two:
-        run(hair(whole, whole_frames, item, "scan"), "Saç: bütün video")
-        capture = whole
-    timings.step(5)
-    finish(item, capture, args.name or args.video.stem, str(args.video))
-    # How much of the teeth the gums leave bare, from the frames in which the person bares them towards the camera
-    # (tools/teeth_from_video.py). A video without such frames keeps the renderer's typical gums: nothing stops here.
-    with timings.task("teeth_from_video.py", "Diş etinin ayarı"):
-        teeth = subprocess.run([str(PY), str(ROOT / "tools/teeth_from_video.py"), "--load", str(teeth_file), str(item / "avatar")],
-                               cwd=ROOT, capture_output=True, text=True)
-    for line in teeth.stdout.splitlines():
-        if line.startswith("teeth:"):
-            say("LOG", line)
+    try:
+        if args.how == "adopt":
+            adopt_avatar(args.made, args.capture.resolve(), item, args.name or args.made.name)
+        else:
+            make_avatar(args.video, item, args.name or args.video.stem)
+    except Failed as why:
+        stop_all()
+        say("FAIL", why)
+        sys.exit(1)
     timings.write(done=True)
     say("LOG", "toplam %.0f sn" % timings.data["seconds"])
     say("DONE", item)
+
+
+def adopt_avatar(made: Path, capture: Path, item: Path, name: str) -> None:
+    """The finishing alone, for an avatar made by the tools by hand."""
+    for part in ("avatar", "result.pack"):
+        source = made / part
+        target = item / part
+        if target.exists():
+            shutil.rmtree(target) if target.is_dir() else target.unlink()
+        (shutil.copytree if source.is_dir() else shutil.copy2)(source, target)
+    # The avatar's skin pictures were named by absolute paths into the old folder; the app points them anew.
+    finish(item, capture, name, None)
+
+
+def make_avatar(video: Path, item: Path, name: str) -> None:
+    """All of it. What does not wait for something else runs beside it: the two models (each as soon as its pictures are
+    chosen), the face on the first while the second is still being made, the two hairs."""
+    work = item / "work"
+    frames, capture = work / "frames", work / "oc"
+    work.mkdir(parents=True, exist_ok=True)
+    tool = ROOT / "out/bin/object_capture"
+    teeth_file, bends_file = work / "teeth.json", work / "bends.json"
+    for old in (teeth_file, bends_file):
+        old.unlink(missing_ok=True)
+
+    def look_for_teeth() -> None:
+        # The seconds in which the person bares the teeth towards the camera (tools/teeth_from_video.py): measured now,
+        # written into the avatar at the end, and kept out of the 3D model when they come at the video's end.
+        with timings.task(1, "teeth_from_video.py", "Dişlerin göründüğü saniyeler") as result:       # none found is no failure
+            listen([PY, ROOT / "tools/teeth_from_video.py", video, "--every", "2", "--save", teeth_file])
+            result["ok"] = teeth_file.exists()
+
+    with ThreadPoolExecutor(4) as beside:
+        def both(*works) -> list:
+            """Runs them side by side; one that raises stops the others."""
+            waiting = [beside.submit(w) for w in works]
+            for w in wait(waiting, return_when=FIRST_EXCEPTION).done:
+                if w.exception():
+                    stop_all()
+                    raise w.exception()
+            return [w.result() for w in waiting]
+
+        if not tool.exists():
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            run(1, ["swiftc", "-O", ROOT / "tools/object_capture.swift", "-o", tool], "Object Capture aracı derleniyor")
+        both(look_for_teeth, lambda: attempt(1, [PY, ROOT / "tools/head_bends.py", video, "--save", bends_file], "Başın eğildiği yerler"))
+        end = []
+        if teeth_file.exists():
+            bared = json.loads(teeth_file.read_text())
+            # Only when they are the video's last part (as the app asks): bared teeth in the middle stay in.
+            if bared.get("upper") is not None and bared["seconds"] and min(bared["seconds"]) > 0.6 * bared.get("video_seconds", 0):
+                end = ["--end", min(bared["seconds"]) - 0.5]
+        # Two models when the person bends the head down to show its top: see above.
+        bends = json.loads(bends_file.read_text()) if bends_file.exists() else {"split": False, "bent": []}
+        split = bool(bends["split"])
+        timings.expect({1: 4, 2: 2, 3: 1, 4: 3, 5: 4} if split else {1: 3, 2: 1, 3: 1, 4: 1, 5: 4})
+        bent = " ".join("%.2f-%.2f" % tuple(b) for b in bends["bent"])
+        whole_frames, whole = (work / "frames_whole", work / "oc_whole") if split else (frames, capture)
+        pick = [PY, ROOT / "tools/video_frames.py", video]
+
+        # (--masks must be a folder of its own pictures; --sensitivity high finds the places of nearly all frames.)
+        def model(folder: Path, into: Path) -> list:
+            return [tool, folder, into, "--detail", "full", "--masks", folder / "masks"] + (["--sensitivity", "high"] if split else [])
+
+        def fit(model_: Path, frames_: Path) -> list:
+            return [PY, ROOT / "tools/avatar_from_video.py", model_, "--frames", frames_, "--out", item]
+
+        def hair(model_: Path, frames_: Path, on: Path, called: str) -> list:
+            return [PY, ROOT / "tools/hair_from_capture.py", model_, "--frames", frames_, "--avatar", on, "--name", called, "--texture", 2048, "--no-sheet"]
+
+        def upright() -> bool:
+            """The face and the head, on the model without the bent seconds."""
+            return (attempt(1, pick + [frames, "--count", 200, "--masks", "head", "--skip", bent] + end, "Kareler: başın dik olduğu bölüm")
+                    and attempt(2, model(frames, capture), "3B model: başın dik olduğu bölüm")
+                    and attempt(3, fit(capture, frames), "Yüz, kafa, kulaklar ve doku"))
+
+        def all_of_it() -> None:
+            run(1, pick + [whole_frames, "--count", 300 if split else 150, "--masks", "head"] + (["--sparse", bent] if split else []) + end, "Kareler: bütün video")
+            run(2, model(whole_frames, whole), "3B model: bütün video")
+
+        if split:
+            say("LOG", "baş eğik: " + ", ".join("%.0f-%.0f sn" % tuple(b) for b in bends["bent"]) + "; iki model kuruluyor")
+        crown = work / "crown"
+        for old in (item / "avatar").glob("*_own.rgba"):                     # join_hair.py's, from an earlier making
+            old.unlink()
+
+        copied, ready = threading.Event(), []            # the bald avatar's copy, for the whole video's hair
+
+        def first() -> bool:
+            """The avatar with the first model's hair; a copy of it without, for the whole video's."""
+            try:
+                if not upright():
+                    return False
+                shutil.rmtree(crown, ignore_errors=True)
+                crown.mkdir()
+                shutil.copytree(item / "avatar", crown / "avatar")
+                shutil.copy2(item / "result.pack", crown / "result.pack")
+                job = crown / "avatar" / "avatar.job"
+                job.write_text(job.read_text().replace(str(item / "avatar"), str(crown / "avatar")))
+                ready.append(True)
+            finally:
+                copied.set()
+            return attempt(4, hair(capture, frames, item, "scan"), "Saç: başın dik olduğu bölüm")
+
+        def second() -> bool:
+            """The whole video's model, and its hair once there is an avatar to lay it on."""
+            all_of_it()
+            copied.wait()
+            return bool(ready) and attempt(4, hair(whole, whole_frames, crown, "crownscan"), "Saç: bütün video")
+
+        two = False
+        if split:
+            two = (all(both(first, second))
+                   and attempt(4, [PY, ROOT / "tools/join_hair.py", item / "avatar", capture, "--name", "scan", "--crown", crown / "avatar",
+                                   "--crown-capture", whole, "--crown-name", "crownscan"], "İki saçın birleştirilmesi"))
+            shutil.rmtree(crown, ignore_errors=True)
+        else:
+            all_of_it()
+        if not two:
+            ran = lambda n: sum(k["step"] == n for k in timings.data["tasks"])
+            timings.expect({3: ran(3) + (not fitted()), 4: ran(4) + 1, 5: 4})
+            if not fitted():
+                run(3, fit(whole, whole_frames), "Yüz, kafa, kulaklar ve doku")
+            run(4, hair(whole, whole_frames, item, "scan"), "Saç: bütün video")
+            capture = whole
+    finish(item, capture, name, str(video))
+    # How much of the teeth the gums leave bare, from the frames in which the person bares them towards the camera
+    # (tools/teeth_from_video.py). A video without such frames keeps the renderer's typical gums: nothing stops here.
+    if teeth_file.exists():
+        with timings.task(5, "teeth_from_video.py", "Diş etinin ayarı") as result:
+            result["ok"] = listen([PY, ROOT / "tools/teeth_from_video.py", "--load", teeth_file, item / "avatar"])[0] == 0
+
+
+def fitted() -> bool:
+    """Whether the face was laid on the first model already (only its hair, or the joining, failed)."""
+    return any(k["tool"] == "avatar_from_video.py" and k["ok"] for k in timings.data["tasks"])
 
 
 if __name__ == "__main__":

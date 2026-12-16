@@ -151,20 +151,25 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
     func heard(_ line: String) {
         let words = line.split(separator: " ", maxSplits: 3).map(String.init)
         switch words.first {
-        case "STEP":
-            if let n = Int(words[safe: 1] ?? "") {
-                for k in steps.indices where steps[k].id < n && steps[k].ended == nil { steps[k].ended = Date() }
-                if let k = steps.firstIndex(where: { $0.id == n }) { steps[k].began = Date() }
-                current = n
+        case "STEP":                                        // the step's first tool starts
+            if let n = Int(words[safe: 1] ?? ""), let k = steps.firstIndex(where: { $0.id == n }) {
+                steps[k].began = Date()
+                current = max(current, n)
             }
-        case "TASK":
-            let parts = line.dropFirst(5).split(separator: "|", maxSplits: 1).map(String.init)
-            tools.append(Tool(id: tools.count, time: .init(step: current, tool: parts.first ?? "", what: parts[safe: 1] ?? parts.first ?? "", seconds: nil, ok: true), began: Date()))
+        case "TASK":                                        // several tools run at the same time, of more than one step
+            if let number = Int(words[safe: 1] ?? ""), let step = Int(words[safe: 2] ?? "") {
+                let parts = (words[safe: 3] ?? "").split(separator: "|", maxSplits: 1).map(String.init)
+                tools.append(Tool(id: number, time: .init(step: step, tool: parts.first ?? "", what: parts[safe: 1] ?? parts.first ?? "",
+                                                          began: elapsed(at: Date()), seconds: nil, ok: true), began: Date()))
+                if let k = steps.firstIndex(where: { $0.id == step }) { steps[k].ended = nil }
+            }
         case "TOOK":
-            if let k = tools.lastIndex(where: { $0.time.seconds == nil }) {
-                tools[k].time.seconds = Double(words[safe: 1] ?? "") ?? tools[k].began.distance(to: Date())
-                tools[k].time.ok = words[safe: 2] != "failed"
+            if let k = tools.firstIndex(where: { $0.id == Int(words[safe: 1] ?? "") }) {
+                tools[k].time.seconds = Double(words[safe: 2] ?? "") ?? tools[k].began.distance(to: Date())
+                tools[k].time.ok = words[safe: 3] != "failed"
             }
+        case "OVER":                                        // the step has nothing more to run
+            if let k = steps.firstIndex(where: { $0.id == Int(words[safe: 1] ?? "") }) { steps[k].ended = Date() }
         case "LOG":
             note(String(line.dropFirst(4)))
         case "DONE":

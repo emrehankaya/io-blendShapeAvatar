@@ -1,6 +1,7 @@
 """MediaPipe wrappers: 478 face landmarks and a skin mask per image."""
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,21 +24,19 @@ class FaceObservation:
     height: int
 
 
-_landmarker = None
-_segmenter = None
+_models = threading.local()          # one of each model per thread: they take one picture at a time
 
 
 def detect_face(image: np.ndarray) -> FaceObservation | None:
     """image: (H,W,3) uint8 RGB. Returns None when no face is found."""
-    global _landmarker
-    if _landmarker is None:
-        _landmarker = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+    if getattr(_models, "landmarker", None) is None:
+        _models.landmarker = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(MODELS / "face_landmarker.task")),
             num_faces=1, output_face_blendshapes=True,
             min_face_detection_confidence=0.3, min_face_presence_confidence=0.3,
         ))
     h, w = image.shape[:2]
-    res = _landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
+    res = _models.landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
     if not res.face_landmarks:
         return None
     lm = res.face_landmarks[0]
@@ -62,13 +61,12 @@ def face_masks(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def class_masks(image: np.ndarray, kinds: tuple[int, ...]) -> list[np.ndarray]:
     """(H,W) float32 maps in [0,1], one per class asked for: 0 background, 1 hair, 2 body skin (the neck, among
     others), 3 face skin, 4 clothes, 5 others."""
-    global _segmenter
-    if _segmenter is None:
-        _segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+    if getattr(_models, "segmenter", None) is None:
+        _models.segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
             base_options=BaseOptions(model_asset_path=str(MODELS / "selfie_multiclass.tflite")),
             output_confidence_masks=True, output_category_mask=False,
         ))
-    res = _segmenter.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
+    res = _models.segmenter.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
     import cv2
     maps = []
     for kind in kinds:

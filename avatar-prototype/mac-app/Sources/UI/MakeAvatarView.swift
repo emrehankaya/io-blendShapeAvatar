@@ -72,7 +72,7 @@ struct MakeAvatarView: View {
                     tip("light.max", "Yumuşak, her yönden gelen ışık. Tek yandan sıcak lamba dokuda renk farkı bırakır.")
                     tip("person.crop.circle", "Yüzünüz gevşek, ağız kapalı. Saçın arkası için başka biri çekebilir.")
                     tip("mouth", "En sonda 2–3 saniye kameraya bakın ve dişleriniz birbirine değerken geniş gülümseyin: dişlerinizin ne kadar göründüğü buradan ölçülür; bu saniyeler 3B modele girmez.")
-                    tip("timer", "Mac'te yaklaşık 5–10 dakika sürer; her aracın süresi ekranda görünür ve avatarla saklanır. Bu sırada uygulamayı kullanmaya devam edebilirsiniz.")
+                    tip("timer", "Mac'te yaklaşık 4–7 dakika sürer; her aracın süresi ekranda görünür ve avatarla saklanır. Bu sırada uygulamayı kullanmaya devam edebilirsiniz.")
                 }
             }
             .frame(width: 300)
@@ -114,9 +114,9 @@ struct JobView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(job.steps) { step in
-                                    StepRow(step: step, current: job.current, running: job.running, now: context.date)
+                                    StepRow(step: step, working: job.tools.contains { $0.time.step == step.id && $0.time.seconds == nil }, running: job.running, now: context.date)
                                     ForEach(job.tools.filter { $0.time.step == step.id }) { tool in
-                                        ToolTimeRow(tool: tool.time, seconds: tool.time.seconds ?? tool.began.distance(to: context.date), whole: job.running ? nil : elapsed)
+                                        ToolTimeRow(tool: tool.time, seconds: tool.time.seconds ?? tool.began.distance(to: context.date))
                                             .padding(.leading, 26)
                                     }
                                 }
@@ -176,7 +176,7 @@ struct JobView: View {
 
 struct StepRow: View {
     let step: MakeAvatarJob.Step
-    let current: Int
+    let working: Bool                // one of its tools runs now
     let running: Bool
     let now: Date
 
@@ -185,7 +185,7 @@ struct StepRow: View {
             Group {
                 if step.ended != nil {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
-                } else if step.id == current && running {
+                } else if working && running {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "circle").foregroundStyle(.tertiary)

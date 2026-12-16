@@ -524,9 +524,10 @@ def neck_colour(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
     # Each vertex against the model's triangles near it (their middles within 25 mm), the crossing of the line
     # through it along its normal with each (Moller and Trumbore's way), all at once.
     middles = cKDTree(laid[tris].mean(1))
-    pairs = [(i, k) for i, ks in zip(mine, middles.query_ball_point(points[mine], 0.025)) for k in ks]
-    if pairs:
-        vi, ti = np.array(pairs).T
+    close = middles.query_ball_point(points[mine], 0.025, workers=-1)
+    many = np.array([len(ks) for ks in close])
+    if many.sum():
+        vi, ti = np.repeat(mine, many), np.concatenate([np.asarray(ks, np.int64) for ks in close])
         a0, e1, e2 = laid[tris[ti, 0]], laid[tris[ti, 1]] - laid[tris[ti, 0]], laid[tris[ti, 2]] - laid[tris[ti, 0]]
         d = normal[vi]
         h = np.cross(d, e2)

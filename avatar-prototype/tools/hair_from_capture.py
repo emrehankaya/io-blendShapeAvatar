@@ -66,7 +66,7 @@ from avatarproto.landmarks import IRIS, class_masks, detect_face  # noqa: E402
 from avatarproto.pack import read_pack  # noqa: E402
 from avatarproto.render import Camera, DrawItem, orbit_camera, render  # noqa: E402
 from avatarproto.scene import template_items  # noqa: E402
-from avatarproto import hair as shell_hair  # noqa: E402
+from avatarproto import hair as shell_hair, spread  # noqa: E402
 from avatarproto.fit import View  # noqa: E402
 from avatarproto.templates import binding_cache, get_template  # noqa: E402
 
@@ -318,10 +318,12 @@ def seen_as(laid: np.ndarray, normals: np.ndarray, item: DrawItem, middle: np.nd
     total, weight = np.zeros((len(classes), len(laid))), np.zeros(len(laid))
     views = [(yaw, pitch) for pitch in (-15, 10, 35, 60) for yaw in range(0, 360, 20)] + [(0, 88), (180, 88)]
     pictures = []
-    for yaw, pitch in views:
-        cam = orbit_camera(middle, yaw, pitch, distance=0.9, fov_y_deg=28, width=768, height=768)
-        rr = render([item], cam, ambient=1.0, light_dir=(0, 0, 1))
-        marks = class_masks(rr.color, classes)
+
+    def drawn():                                # (drawn here, one after the other; marked beside it)
+        for yaw, pitch in views:
+            cam = orbit_camera(middle, yaw, pitch, distance=0.9, fov_y_deg=28, width=768, height=768)
+            yield yaw, pitch, cam, render([item], cam, ambient=1.0, light_dir=(0, 0, 1))
+    for (yaw, pitch, cam, rr), marks in spread.stream(drawn(), lambda x: class_masks(x[3].color, classes), workers=5):
         px, _ = cam.project(laid)
         col, row = np.floor(px[:, 0]).astype(int), np.floor(px[:, 1]).astype(int)
         inside = (col >= 0) & (col < cam.width) & (row >= 0) & (row < cam.height)
@@ -357,12 +359,8 @@ def like_hair_colour(lab: np.ndarray, hair: np.ndarray, skin: np.ndarray) -> np.
 
 def faces_in(frames: Path, files: list) -> dict:
     """MediaPipe's face in each frame that shows one."""
-    faces = {}
-    for name in files:
-        seen = detect_face(np.asarray(Image.open(frames / name).convert("RGB")))
-        if seen is not None:
-            faces[name] = seen
-    return faces
+    seen = spread.each(files, lambda name: detect_face(np.asarray(Image.open(frames / name).convert("RGB"))), workers=6)
+    return {name: face for name, face in zip(files, seen) if face is not None}
 
 
 STATIC = ROOT / "assets" / "core" / "render_ict"
@@ -456,8 +454,8 @@ def paint_scalp(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
         N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
         got_c, got_a, got_on, got_raw = np.zeros((len(rows), 3)), np.zeros(len(rows)), np.zeros(len(rows)), np.zeros((len(rows), 3))
         got_h = np.zeros(len(rows))
-        for a0 in range(0, len(rows), 300000):
-            sl = slice(a0, a0 + 300000)
+
+        def texels(sl: slice) -> None:
             dist, found = tree.query(P[sl], k=12, distance_upper_bound=0.03)
             found = np.minimum(found, len(cloud) - 1)
             d = cloud[found] - P[sl][:, None]
@@ -485,6 +483,8 @@ def paint_scalp(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
             got_a[sl] = np.where(valid.any(1), alpha[r, c], 0.0)
             gap = np.abs(along[np.arange(len(found)), valid.argmax(1)])
             got_on[sl] = np.where(valid.any(1), np.clip((0.006 - gap) / 0.003, 0.0, 1.0), 0.0)
+
+        spread.over(len(rows), 40000, texels)
         got_a = got_a * (1.0 - on_ear_core[rows, cols])
         # In and within 15 mm of the hair, the skin under the hair is the model's too, even where the face's pictures
         # reached it: there the skin is the pale scalp that the short hair is seen against, and the face's warm tone
@@ -518,13 +518,16 @@ def paint_scalp(avatar: Path, tpl, points: np.ndarray, laid: np.ndarray, tris: n
 
                 def local_gain(at: np.ndarray) -> np.ndarray:
                     gains = np.tile(face_gain, (len(at), 1))
-                    for a0 in range(0, len(at), 200000):
-                        dist, idx = sample_tree.query(at[a0:a0 + 200000], k=48, distance_upper_bound=0.08)
+
+                    def piece(sl: slice) -> None:
+                        dist, idx = sample_tree.query(at[sl], k=48, distance_upper_bound=0.08)
                         idx = np.minimum(idx, len(sample_p) - 1)
                         w = np.where(np.isfinite(dist), np.exp(-0.5 * (dist / 0.02) ** 2), 0.0)[..., None]
                         g = (w * sample_base[idx]).sum(1) / np.maximum((w * sample_raw[idx]).sum(1), 1e-6)
                         sure = 1.0 - np.exp(-w[..., 0].sum(1, keepdims=True))
-                        gains[a0:a0 + 200000] = np.clip(sure * g + (1 - sure) * face_gain, 0.6, 1.6)
+                        gains[sl] = np.clip(sure * g + (1 - sure) * face_gain, 0.6, 1.6)
+
+                    spread.over(len(at), 20000, piece)
                     return gains
             else:
                 local_gain = lambda at: np.tile(face_gain, (len(at), 1))
@@ -624,14 +627,16 @@ def check_hold(avatar: Path, hair: np.ndarray, anchors: np.ndarray) -> dict:
     gaps = lambda verts, at: cKDTree(np.einsum("wk,tkd->twd", W3, verts[skin]).reshape(-1, 3)).query(at)[0]
     rest = gaps(drawn, hair)
     edge = rest < 0.005
-    tied, free = [], []
-    for k, name in enumerate(names):
+
+    def under(k: int):                          # the shape's worst gap, tied and not; None where it moves no hair
         moved = drawn + deltas[k]
         moving = np.abs(deltas[k][anchors[edge]]).max(1) > 1e-5
         if not moving.any():
-            continue
-        tied.append((float(np.abs(gaps(moved, hair[edge] + deltas[k][anchors[edge]]) - rest[edge]).max()), name))
-        free.append((float(np.abs(gaps(moved, hair[edge]) - rest[edge]).max()), name))
+            return None
+        return ((float(np.abs(gaps(moved, hair[edge] + deltas[k][anchors[edge]]) - rest[edge]).max()), names[k]),
+                (float(np.abs(gaps(moved, hair[edge]) - rest[edge]).max()), names[k]))
+    worst = [w for w in spread.each(range(len(names)), under) if w]
+    tied, free = [w[0] for w in worst], [w[1] for w in worst]
     worst_tied, worst_free = max(tied), max(free)
     print("the hair on the head: its edge (%d vertices) %.1f mm from the skin at rest (median); under every blendshape at full weight it "
           "moves off or into the skin by %.2f mm at most (%s), and by %.1f mm if it were not tied (%s)" % (

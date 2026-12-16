@@ -39,6 +39,10 @@ struct AvatarDetailsView: View {
                         if let timings {
                             MakingTimesTable(timings: timings)
                                 .padding(14).background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+                            if timings.tasks.contains(where: { $0.began != nil }) {
+                                Text("Birbirini beklemeyen işlemler aynı anda çalışır; bu yüzden sürelerin toplamı, toplam süreden uzundur.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         } else {
                             Text("Bu avatarın süreleri yok: süreler kaydedilmeye başlamadan önce yapılmış.").foregroundStyle(.secondary)
                         }
