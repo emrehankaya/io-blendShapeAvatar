@@ -1,12 +1,13 @@
 // The face controller's moods (avatar_core_control.h, avc_controller_set_mood) over time, for videos and checks on the Mac:
 //
-//     mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32>]
+//     mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32> [<head style> <head.f32>]]
 //
 // script: moods one after another, "neutral:5,happy@0.7:4,sad:5" (name, optional @intensity, seconds; "off" for none).
 // The controller is the apps' own stack (avc_controller_create_face): blinks, and the mood on what clip.f32 gives as the
 // speech layer (rows of weights in the avatar's order at `fps`, played from the start; its blinks are its own, so the
 // controller's are turned off when a clip is given). Writes one row of weights per frame at `fps`, float32, for as long as
-// the script, or the clip if that is longer.
+// the clip, or without one the script (the last mood lasts to the clip's end; a script longer than the clip is cut). With a head style (calm, happy, excited, super; avc_controller_head_pose),
+// also the head's pose while the clip plays, yaw, pitch and roll in degrees per frame, float32, to head.f32.
 #include "avatar_core_control.h"
 
 #include <cstdio>
@@ -19,7 +20,7 @@
 
 int main(int argc, char** argv) {
     if (argc < 5) {
-        std::fprintf(stderr, "usage: mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32>]\n");
+        std::fprintf(stderr, "usage: mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32> [<head style> <head.f32>]]\n");
         return 2;
     }
     std::ifstream in(argv[1]);
@@ -55,16 +56,22 @@ int main(int argc, char** argv) {
         c.read(reinterpret_cast<char*>(frames.data()), std::streamsize(frames.size() * sizeof(float)));
     }
     const int clip_frames = int(frames.size() / size_t(n));
+    int head_style = -1;
+    if (argc > 7) {
+        const char* styles[] = {"calm", "happy", "excited", "super"};
+        for (int s = 0; s < 4; ++s) if (std::string(argv[6]) == styles[s]) head_style = s;
+        if (head_style < 0) { std::fprintf(stderr, "unknown head style '%s'\n", argv[6]); return 2; }
+    }
     double length = 0;
     for (auto& p : parts) length += p.seconds;
-    const int count = std::max(int(length * fps + 0.5), clip_frames);
+    const int count = clip_frames > 0 ? clip_frames : int(length * fps + 0.5);
 
     avc_controller* c = avc_controller_create_face(pointers.data(), n, nullptr);
     if (clip_frames > 0) {
         avc_controller_set_clip(c, AVC_FACE_SPEECH, frames.data(), clip_frames, fps);
         avc_controller_set_strength(c, AVC_FACE_BLINK, 0);
     }
-    std::vector<float> out(size_t(count) * size_t(n));
+    std::vector<float> out(size_t(count) * size_t(n)), head(size_t(count) * 3, 0.0f);
     size_t part = 0;
     double part_end = parts.empty() ? 1e9 : parts[0].seconds;
     int shown = -2;
@@ -79,10 +86,15 @@ int main(int argc, char** argv) {
         }
         avc_controller_set_clip_time(c, AVC_FACE_SPEECH, clip_frames > 0 ? t : -1);
         avc_controller_evaluate(c, t, out.data() + size_t(f) * size_t(n));
+        if (head_style >= 0) avc_controller_head_pose(c, AVC_FACE_SPEECH, head_style, 1.0f, head.data() + size_t(f) * 3);
     }
     avc_controller_free(c);
     std::ofstream o(argv[2], std::ios::binary);
     o.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * sizeof(float)));
+    if (head_style >= 0) {
+        std::ofstream h(argv[7], std::ios::binary);
+        h.write(reinterpret_cast<const char*>(head.data()), std::streamsize(head.size() * sizeof(float)));
+    }
     std::printf("mood_cli: %d frames of %d shapes at %.0f fps (%.1f s)%s\n", count, n, fps, count / fps, clip_frames ? ", on the clip" : "");
     return 0;
 }

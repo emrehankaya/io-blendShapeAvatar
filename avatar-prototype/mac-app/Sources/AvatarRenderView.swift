@@ -12,9 +12,10 @@ final class FaceInputs {
     /// person's own head pose while the camera follows their face.
     var manualHead: [Float] = [0, 0, 0]
     var followHead = true             // the person's head turns the avatar's head (not the camera)
-    /// The head moves by itself as it talks: the same slow, unequal waves as tools/avatar_video.py --head (up to 40
-    /// degrees to the sides, 18 of nodding, 12 of tilt), times `headMotionAmount`; a third of that while it is silent.
-    var headMotion = true
+    /// The head moves with the speech while a sound file plays, in this style (the shared controller's head pose: nods on
+    /// the stresses, turns and tilts, livelier from calm to super excited), times `headMotionAmount`; nil for a still head.
+    /// Still while it is silent.
+    var headStyle: HeadStyle? = .happy
     var headMotionAmount: Float = 1
     /// The scene's light as set in the lighting panel (SceneLight.values), or nil for the scene file's own light.
     /// Applied when `lightingStamp` changes.
@@ -36,6 +37,55 @@ final class FaceInputs {
     /// How the avatar was drawn over the last second, for the performance card.
     var frameStats = FrameStats()
     fileprivate func note(_ w: [Float]) { lastWeights = w }
+}
+
+/// How the head moves while the avatar talks (AVC_HEAD_*, core/include/avatar_core_control.h).
+enum HeadStyle: Int, CaseIterable, Identifiable {
+    case calm = 0, happy, excited, superExcited
+    var id: Int { rawValue }
+    var name: String {
+        switch self {
+        case .calm: "Calm"
+        case .happy: "Happy"
+        case .excited: "Excited"
+        case .superExcited: "Super Excited"
+        }
+    }
+    var turkish: String {
+        switch self {
+        case .calm: "Sakin"
+        case .happy: "Neşeli"
+        case .excited: "Heyecanlı"
+        case .superExcited: "Çok heyecanlı"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .calm: "leaf"
+        case .happy: "sun.max"
+        case .excited: "bolt"
+        case .superExcited: "flame"
+        }
+    }
+    /// What the head does in this style, for the card's note.
+    var note: String {
+        switch self {
+        case .calm: "Baş neredeyse sabit, hafif öne eğik; vurgularda küçük başı sallamalar, en çok 6° dönüş."
+        case .happy: "Baş yana daha çok eğilir, çene hafif yukarıda; vurgularda belirgin başı sallama, 12°'ye kadar dönüş."
+        case .excited: "Daha geniş ve hızlı: 19°'ye kadar dönüş, hecelerle birlikte hafif zıplama."
+        case .superExcited: "En canlısı: 28°'ye kadar hızlı dönüşler, hecelerle zıplama, güçlü vurgularda kısa baş sallamaları."
+        }
+    }
+    /// 1...4, for the card's little bars.
+    var level: Int { rawValue + 1 }
+    var tint: Color {
+        switch self {
+        case .calm: Color(red: 0.35, green: 0.75, blue: 0.62)
+        case .happy: Color(red: 0.98, green: 0.76, blue: 0.22)
+        case .excited: Color(red: 0.98, green: 0.55, blue: 0.20)
+        case .superExcited: Color(red: 0.94, green: 0.30, blue: 0.35)
+        }
+    }
 }
 
 /// The feelings the shared controller can put on the face (AVC_MOOD_*, core/include/avatar_core_control.h).
@@ -96,7 +146,7 @@ final class AvatarNSView: NSView {
     private var speechShown: SpeechPlayback?
     private var liveStamp = -1
     private var headShown: [Float] = [0, 0, 0]       // the person's head pose, smoothed
-    private var motionShown: Float = 0               // how much of the head's own motion is on (eases in and out)
+    private var ownShown: [Float] = [0, 0, 0]        // the head's own motion with the speech, eased (it stops at once with the sound)
     private var restStamp = -1
     private var lightingShown = -1
     private var meshShown = MeshView.off
@@ -272,16 +322,17 @@ final class AvatarNSView: NSView {
                 person[k] = headShown[k] * followed
             }
         }
-        // The head's own motion: full while it speaks, a third while it is silent, none while the person's face leads.
-        let speaking = speechShown?.isPlaying == true
-        let wantedMotion: Float = inputs.headMotion ? inputs.headMotionAmount * (speaking ? 1 : 0.35) : 0
-        motionShown += 0.03 * (wantedMotion - motionShown)
-        let s = t, m = motionShown * (1 - followed)
-        let own: [Float] = [
-            Float(40 * sin(2 * .pi * s / 7.3 + 0.6) * (0.6 + 0.4 * sin(2 * .pi * s / 17.0))) * m,
-            Float(18 * sin(2 * .pi * s / 5.1 + 1.9)) * m,
-            Float(12 * sin(2 * .pi * s / 6.7 + 0.3)) * m,
-        ]
+        // The head's own motion with the speech (none while it is silent or the person's face leads). The controller's pose
+        // eases in and out at the clip's ends; a sound stopped halfway would stop it at once, so it is eased here too.
+        var wantedOwn: [Float] = [0, 0, 0]
+        if let style = inputs.headStyle, speechShown?.isPlaying == true {
+            wantedOwn = controller.headPose(style: Int32(style.rawValue), amount: inputs.headMotionAmount)
+        }
+        var own: [Float] = [0, 0, 0]
+        for k in 0..<3 {
+            ownShown[k] += 0.3 * (wantedOwn[k] - ownShown[k])
+            own[k] = ownShown[k] * (1 - followed)
+        }
         let hand = inputs.manualHead
         if inputs.followHead {
             renderer.setYaw(sway * (1 - followed) + inputs.manualYaw)

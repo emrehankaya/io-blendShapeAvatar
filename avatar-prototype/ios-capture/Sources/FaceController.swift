@@ -122,6 +122,15 @@ final class FaceController {
         }
     }
 
+    /// The head while the speech plays, for the renderer's setHeadPose: yaw, pitch, roll in degrees (avc_controller_head_pose:
+    /// nods on the stresses, turns and tilts, more and faster the livelier the style, AVC_HEAD_CALM ... AVC_HEAD_SUPER_EXCITED).
+    /// 0, 0, 0 while nothing plays. Call after weights(now:heard:), which sets the speech's time.
+    func headPose(style: Int32, amount: Float) -> [Float] {
+        var pose: [Float] = [0, 0, 0]
+        avc_controller_head_pose(handle, speechLayer, style, amount, &pose)
+        return pose
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

@@ -2,7 +2,7 @@
 in motion and from its sides (README, "Avatar: tek videodan").
 
     avatar_video.py <avatar folder's parent> <out.mp4> [--scan <object capture folder>] [--wavs a.wav b.wav ...]
-                    [--more-expressions] [--moods <script>] [--silent] [--scene ev|<file>.scene] [--size 720] [--fps 30] [--swing 55] [--period 9] [--distance metres]
+                    [--more-expressions] [--moods <script>] [--silent] [--head-style calm|happy|excited|super] [--scene ev|<file>.scene] [--size 720] [--fps 30] [--swing 55] [--period 9] [--distance metres]
 
 The avatar folder is one the shared code wrote (tools/hair_avatar.py, tools/avatar_from_video.py). It is drawn by the
 Mac's Filament renderer, the code the phones draw with, one picture per frame of the video.
@@ -30,6 +30,10 @@ from every side the camera goes to. Off unless asked for.
 --moods: the face controller's moods (core/tools/mood_cli, avc_controller_set_mood) one after another, as the Mac app's
 mood card sets them: "neutral:5,happy:5,sad@0.7:5" (name, optional @intensity, seconds). With speech they go on the
 speech as in the app; with --silent there is no speech, only the moods and their idle life, for as long as the script.
+
+--head-style calm|happy|excited|super: the head moves with the speech as the Mac app's head motion card makes it move
+(the shared controller's avc_controller_head_pose, through core/tools/mood_cli): nods on the stresses, turns and tilts,
+more and faster the livelier the style; still where nothing is said. In place of --head.
 
 --scan: draw the hair that tools/hair_from_capture.py made from this model (the `scan` line in its lay.json) and not
 the hair in the avatar's own job.
@@ -97,6 +101,7 @@ def main():
     ap.add_argument("--head", action="store_true")
     ap.add_argument("--moods")
     ap.add_argument("--silent", action="store_true", help="no speech (with --moods: the moods' idle life alone)")
+    ap.add_argument("--head-style", choices=["calm", "happy", "excited", "super"])
     args = ap.parse_args()
     avatar = args.avatar / "avatar"
     names = (ROOT / "assets/core/render_ict/blendshapes.txt").read_text().split()
@@ -127,17 +132,25 @@ def main():
     if len(weights):
         moving = sorted(((float(weights[:, k].max()), n) for k, n in enumerate(names)), reverse=True)
         print("the speech code moves: " + ", ".join("%s %.2f" % (n, w) for w, n in moving if w > 0.1))
-    if args.moods:
-        # The moods on the speech (its rows as the controller's speech layer), by the shared controller itself.
-        clip, made = args.out.with_suffix(".clip.f32"), args.out.with_suffix(".moods.f32")
+    head_track = None
+    if args.moods or args.head_style:
+        # The moods on the speech (its rows as the controller's speech layer), and the head as it talks, by the shared
+        # controller itself.
+        if args.head_style and not len(weights):
+            raise SystemExit("--head-style moves the head with the speech: not with --silent")
+        clip, made, head = args.out.with_suffix(".clip.f32"), args.out.with_suffix(".moods.f32"), args.out.with_suffix(".head.f32")
         weights.astype(np.float32).tofile(clip)
-        run = subprocess.run([str(ROOT / "core/build/mood_cli"), str(static / "blendshapes.txt"), str(made), str(args.fps), args.moods]
-                             + ([str(clip)] if len(weights) else []), capture_output=True, text=True)
+        run = subprocess.run([str(ROOT / "core/build/mood_cli"), str(static / "blendshapes.txt"), str(made), str(args.fps), args.moods or "off:0"]
+                             + ([str(clip)] if len(weights) else []) + ([args.head_style, str(head)] if args.head_style else []),
+                             capture_output=True, text=True)
         clip.unlink(missing_ok=True)
         if run.returncode != 0:
             raise SystemExit("mood_cli failed: " + run.stderr.strip()[-400:])
         weights = np.fromfile(made, np.float32).reshape(-1, len(names))
         made.unlink()
+        if args.head_style:
+            head_track = np.fromfile(head, np.float32).reshape(-1, 3)
+            head.unlink()
         length = max(length, len(weights) / args.fps)
     if not len(weights):
         raise SystemExit("nothing moves the face: --silent needs --moods")
@@ -152,7 +165,9 @@ def main():
     weights = np.clip(weights, 0.0, 1.0)
     yaw = args.swing * np.sin(2 * np.pi * t / args.period)
     pose = np.zeros((len(t), 3))
-    if args.head:
+    if head_track is not None:
+        pose[:len(head_track)] = head_track[:len(t)]
+    elif args.head:
         # Periods that do not divide each other, so that the head never does the same twice in a row.
         pose[:, 0] = 40 * np.sin(2 * np.pi * t / 7.3 + 0.6) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 17.0))
         pose[:, 1] = 18 * np.sin(2 * np.pi * t / 5.1 + 1.9)

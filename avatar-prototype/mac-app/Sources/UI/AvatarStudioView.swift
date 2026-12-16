@@ -20,8 +20,7 @@ struct AvatarStudioView: View {
     @State private var headPitch = 0.0
     @State private var headRoll = 0.0
     @State private var followHead = true
-    @State private var headMotion = true
-    @State private var headMotionAmount = 1.0
+    @State private var headStyle: HeadStyle? = .happy
     @State private var videoHead = true
     @State private var problem: String?
     @State private var choosingSound = false
@@ -53,6 +52,7 @@ struct AvatarStudioView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     MoodCard(inputs: inputs)
+                    HeadMotionCard(inputs: inputs, style: $headStyle)
                     sceneCard
                     performanceCard
                     lightCard
@@ -306,13 +306,6 @@ struct AvatarStudioView: View {
                     .controlSize(.small)
                     .disabled(headYaw == 0 && headPitch == 0 && headRoll == 0)
             }
-            Toggle("Konuşurken başını oynatsın", isOn: $headMotion)
-                .onChange(of: headMotion) { inputs.headMotion = headMotion }
-                .help("Videodaki gibi: konuşurken baş kendiliğinden sağa-sola döner, eğilir, yana yatar; susunca daha az. Kaydırıcılar bunun üstüne eklenir.")
-            SliderRow(label: "Hareket", value: $headMotionAmount, range: 0.2...1.5, shown: "\(Int((headMotionAmount * 100).rounded()))%",
-                      tip: "Konuşurken başın kendi hareketinin ne kadarı oynasın.")
-                .onChange(of: headMotionAmount) { inputs.headMotionAmount = Float(headMotionAmount) }
-                .disabled(!headMotion)
             Toggle("Kamerada başımı izlesin", isOn: $followHead)
                 .onChange(of: followHead) { inputs.followHead = followHead }
                 .help("Açık: başınızı çevirince avatar da boynuyla başını çevirir. Kapalı: telefonlardaki gibi kamera avatarın etrafında döner.")
@@ -413,12 +406,13 @@ struct AvatarStudioView: View {
             Button { NSWorkspace.shared.open(item.hairUSDZ) } label: { Label("Saçı 3B aç (USDZ)", systemImage: "cube") }
                 .disabled(!FileManager.default.fileExists(atPath: item.hairUSDZ.path))
             HStack {
-                Button { export.render(item: item, scene: scene, head: videoHead, light: lightChanged ? light : nil) } label: { Label("Konuşma videosu üret", systemImage: "film") }
+                Button { export.render(item: item, scene: scene, head: videoHead ? headStyle : nil, light: lightChanged ? light : nil) } label: { Label("Konuşma videosu üret", systemImage: "film") }
                     .disabled(export.running)
                 if export.running { ProgressView(value: export.progress).frame(width: 90) }
             }
             Toggle("Videoda baş da oynasın", isOn: $videoHead)
-                .help("Açık: avatar konuşurken başını boynunun üstünde çevirir (avatar_video.py --head), kamera ±35° döner. Kapalı: baş sabit, kamera ±55° döner.")
+                .disabled(headStyle == nil)
+                .help("Açık: avatar konuşurken başını \"Konuşurken baş\" kartındaki tarzla oynatır (avatar_video.py --head-style), kamera ±35° döner. Kapalı: baş sabit, kamera ±55° döner.")
             if let done = export.done {
                 Button { NSWorkspace.shared.open(done) } label: { Label("Videoyu aç", systemImage: "play.rectangle") }
             }
@@ -671,8 +665,18 @@ final class ExportModel: ObservableObject {
     /// The video tool's process while it runs (for the performance card).
     var pid: pid_t? { running ? process?.pid : nil }
 
+    /// The head style as tools/avatar_video.py --head-style spells it.
+    static func styleArgument(_ style: HeadStyle) -> String {
+        switch style {
+        case .calm: "calm"
+        case .happy: "happy"
+        case .excited: "excited"
+        case .superExcited: "super"
+        }
+    }
+
     /// `light`: the light set by hand in the lighting panel; the video is drawn with the scene's file changed to it.
-    func render(item: AvatarItem, scene: String, head: Bool = true, light: SceneLight? = nil) {
+    func render(item: AvatarItem, scene: String, head: HeadStyle? = .happy, light: SceneLight? = nil) {
         if let problem = Paths.problem { self.problem = problem; return }
         var sceneArgument = scene
         if let light, let url = Bundle.main.url(forResource: scene, withExtension: "scene"),
@@ -687,7 +691,7 @@ final class ExportModel: ObservableObject {
         progress = 0
         problem = nil
         let process = ToolProcess(Paths.python, ["-u", Paths.tool("avatar_video.py").path, item.folder.path, item.talkVideo.path, "--scene", sceneArgument]
-                                  + (head ? ["--head", "--swing", "35"] : []),
+                                  + (head.map { ["--head-style", Self.styleArgument($0), "--swing", "35"] } ?? []),
                                   line: { [weak self] line in
                                       let words = line.split(separator: " ")
                                       if words.first == "drawn", words.count >= 4, let a = Double(words[1]), let b = Double(words[3]) { self?.progress = a / b }

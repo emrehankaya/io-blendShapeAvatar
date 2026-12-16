@@ -96,6 +96,7 @@
 		CF3A880BEC7C0AF7A6FF7464 /* blendshapes.txt in Resources */ = {isa = PBXBuildFile; fileRef = 220F1FC4F9A2780108535A52 /* blendshapes.txt */; };
 		D1169F067E7DD3F0EA62CF1F /* hairscan.filamat in Resources */ = {isa = PBXBuildFile; fileRef = DAA3E00ED4B67481C166C91B /* hairscan.filamat */; };
 		DBF24052DC46796A468D87E1 /* 08_Studio-O.wav in Resources */ = {isa = PBXBuildFile; fileRef = 71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */; };
+		E0A2A92F46B729070FA6B384 /* HeadMotionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156254EA01908301004BC765 /* HeadMotionCard.swift */; };
 		E27C0E7C7A27E9F94341E61E /* AudioProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */; };
 		E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */; };
 		E3F07F618159EBD07A2571FE /* Paths.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E13984D438FE5BEC9CB8DB /* Paths.swift */; };
@@ -116,6 +117,7 @@
 		0B5B06741C8F9DB75108D25E /* Timings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timings.swift; sourceTree = "<group>"; };
 		0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarLibrary.swift; sourceTree = "<group>"; };
 		11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "03_Chirp3-HD-Sulafat.closures.json"; sourceTree = "<group>"; };
+		156254EA01908301004BC765 /* HeadMotionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadMotionCard.swift; sourceTree = "<group>"; };
 		163F16B905BD6325198352E4 /* avatar_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_core.cpp; sourceTree = "<group>"; };
 		1CCC1C6D3D07383E6057FEEC /* 04_Chirp3-HD-Erinome.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "04_Chirp3-HD-Erinome.wav"; sourceTree = "<group>"; };
 		1E935C64197D419BEA9E4D16 /* ev.scene */ = {isa = PBXFileReference; path = ev.scene; sourceTree = "<group>"; };
@@ -283,6 +285,7 @@
 				5002B7EE821D753E6C9A4624 /* AvatarDetailsView.swift */,
 				AF858830D1F0F38014E787E7 /* AvatarStudioView.swift */,
 				DA711628016DE9FE9C262FAF /* ContentView.swift */,
+				156254EA01908301004BC765 /* HeadMotionCard.swift */,
 				2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */,
 				A013DB20BBDB0F28B1021610 /* MeshPanel.swift */,
 				F56A1652D8A3AC373C622FD6 /* MoodCard.swift */,
@@ -613,6 +616,7 @@
 				7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */,
 				221DFFA9274994A3165B760F /* FaceController.swift in Sources */,
 				B3E0AB8CFFEA6C916A9AB22B /* FilamentBridge.mm in Sources */,
+				E0A2A92F46B729070FA6B384 /* HeadMotionCard.swift in Sources */,
 				98D1DCCD78FED9A5D0B13FDD /* LiveBrows.swift in Sources */,
 				42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */,
 				E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */,

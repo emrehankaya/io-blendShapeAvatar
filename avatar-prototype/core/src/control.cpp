@@ -186,6 +186,22 @@ float next_random(unsigned int& seed) {
     return float(seed & 0xffffff) / float(0xffffff);
 }
 
+// ---- the head while it talks (avc_controller_head_pose) --------------------------------------------------------------
+// People move their heads with their speech: small nods on the stressed syllables (the head dips as the voice rises),
+// slow turns and tilts between phrases, more of all of it the livelier they are, and stillness when they stop. Per style:
+//   yaw, pitch, roll: the slow turns, nods and tilts at their widest (degrees); tempo: how fast they go (1 = a turn every
+//   six seconds or so); nod: the dip on a stressed syllable (degrees); bob: a rhythmic bounce with the syllables
+//   (degrees); shake: quick small turns on the strongest stresses (degrees); chin: the head held up (-) or down (+).
+// Calm keeps the head nearly still and a little lowered; happy tilts it more (a tilted head reads as friendly) and holds
+// the chin up; excited and super excited move wider and faster, bounce with the syllables and, at the top, shake.
+struct HeadStyle { float yaw, pitch, roll, tempo, nod, bob, shake, chin; };
+const HeadStyle HEAD_STYLES[4] = {
+    {6.0f, 2.5f, 2.5f, 0.6f, 1.8f, 0.0f, 0.0f, 1.0f},          // calm
+    {12.0f, 4.5f, 7.0f, 1.0f, 3.5f, 0.6f, 0.0f, -1.5f},        // happy
+    {19.0f, 7.0f, 8.0f, 1.5f, 6.0f, 1.8f, 1.5f, -2.0f},        // excited
+    {28.0f, 10.0f, 11.0f, 2.1f, 9.0f, 3.2f, 4.0f, -3.0f},      // super excited
+};
+
 // How far a blink layer shuts the eyes now (0..1).
 float blink_closed(const Layer& l, double now) {
     double phase = std::fmod(std::max(now, 0.0), l.period);
@@ -783,6 +799,59 @@ int avc_controller_mood(const avc_controller* controller, int layer) {
     if (!controller || layer < 0 || layer >= int(controller->layers.size())) return -1;
     const Layer& l = controller->layers[size_t(layer)];
     return l.kind == Layer::Mood && l.mood_on ? l.mood : -1;
+}
+
+// How much a frame of a clip speaks: the jaw and the lower lip, which open with the voice.
+static float voice_of(const avc_controller* c, const Layer& l, int frame) {
+    frame = std::min(std::max(frame, 0), l.frame_count - 1);
+    const float* row = l.frames.data() + size_t(frame) * size_t(c->count());
+    float v = c->jaw_open >= 0 ? row[c->jaw_open] : 0.0f;
+    if (c->lower_down_left >= 0 && c->lower_down_right >= 0) v += 0.3f * (row[c->lower_down_left] + row[c->lower_down_right]);
+    return v;
+}
+// The mean of that over the clip's frames from `from` to `to` seconds.
+static float voice_between(const avc_controller* c, const Layer& l, double from, double to) {
+    int a = int(std::floor(from * l.fps)), b = std::max(int(std::floor(to * l.fps)), a);
+    float sum = 0;
+    for (int f = a; f <= b; ++f) sum += voice_of(c, l, f);
+    return sum / float(b - a + 1);
+}
+
+void avc_controller_head_pose(const avc_controller* controller, int clip_layer, int style, float amount, float pose[3]) {
+    if (!pose) return;
+    pose[0] = pose[1] = pose[2] = 0;
+    if (!controller || clip_layer < 0 || clip_layer >= int(controller->layers.size()) || style < 0 || style >= AVC_HEAD_STYLE_COUNT) return;
+    const Layer& l = controller->layers[size_t(clip_layer)];
+    if (l.kind != Layer::Clip || l.frame_count == 0 || l.time < 0) return;
+    const double t = l.time, length = l.frame_count / l.fps;
+    if (t > length) return;
+    const HeadStyle& s = HEAD_STYLES[style];
+    const double tau = 2 * 3.14159265358979323846;
+    // In over the first half second of the speech, out over the last; the waves start from the head at rest.
+    float in = smoothstep(float(t / 0.5)) * smoothstep(float((length - t) / 0.6));
+    // The voice: lately (the phrase) and now (the syllable); a stress is the syllable above the phrase.
+    // Each looked at over a fifth of a second around now, so that a nod takes about as long as a syllable and does not
+    // jump from frame to frame (taken at the frame alone, a calm head dipped at 36 degrees a second).
+    float voiced = 0, stress = 0;
+    for (int k = -2; k <= 2; ++k) {
+        double at = t + 0.05 * k;
+        float phrase = voice_between(controller, l, at - 0.7, at);
+        float syllable = voice_between(controller, l, at - 0.15, at + 0.05);
+        float weight = k == 0 ? 0.3f : std::abs(k) == 1 ? 0.2f : 0.15f;
+        voiced += weight * smoothstep(phrase / 0.15f);
+        stress += weight * smoothstep((syllable - phrase) / 0.12f);
+    }
+    double w = t * s.tempo;
+    float yaw = s.yaw * float(0.65 * std::sin(tau * w / 6.1 + 0.6) + 0.35 * std::sin(tau * w / 2.9 + 2.0)) * (0.55f + 0.45f * voiced);
+    float pitch = s.pitch * float(0.6 * std::sin(tau * w / 4.3 + 1.9) + 0.4 * std::sin(tau * w / 2.3 + 0.4)) * (0.6f + 0.4f * voiced);
+    float roll = s.roll * float(0.7 * std::sin(tau * w / 5.3 + 0.3) + 0.3 * std::sin(tau * w / 3.1 + 2.6)) * (0.6f + 0.4f * voiced);
+    pitch += s.nod * stress + s.chin;
+    pitch += s.bob * voiced * float(std::sin(tau * t * 2.3));
+    yaw += s.shake * stress * float(std::sin(tau * t * 3.1 + 1.0));
+    float k = in * std::max(amount, 0.0f);
+    pose[0] = yaw * k;
+    pose[1] = pitch * k;
+    pose[2] = roll * k;
 }
 
 float avc_controller_live_activity(const avc_controller* controller, int layer) {

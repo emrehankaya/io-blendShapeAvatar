@@ -76,6 +76,20 @@ void avc_controller_clear_mood(avc_controller* controller, int layer);
 // The mood set (AVC_MOOD_*), or -1 while off.
 int avc_controller_mood(const avc_controller* controller, int layer);
 
+// The head while the speech clip plays: how it turns (yaw, to the avatar's left), nods (pitch, down) and tilts (roll, to
+// its right shoulder), degrees, for avatar::Renderer::setHeadPose. Worked out from the clip itself at its time
+// (avc_controller_set_clip_time): a small dip of the head on each stressed syllable (where the jaw opens more than it
+// has lately), slow turns, nods and tilts that widen while the voice goes on, and for the livelier styles a bounce with
+// the syllables and quick small turns on the strongest stresses. In over the clip's first half second, out over its last;
+// 0, 0, 0 while the clip does not play (the head is still when the avatar is silent). amount scales it all (1 = as made).
+//   calm: nearly still, turns of up to 6 degrees, the head a little lowered;
+//   happy: up to 12, tilted more (a tilted head reads as friendly), the chin up;
+//   excited: up to 19, faster, bouncing with the syllables;
+//   super excited: up to 28, twice as fast as happy, bouncing more and shaking on the stresses.
+// The same clip time gives the same pose.
+enum { AVC_HEAD_CALM = 0, AVC_HEAD_HAPPY = 1, AVC_HEAD_EXCITED = 2, AVC_HEAD_SUPER_EXCITED = 3, AVC_HEAD_STYLE_COUNT = 4 };
+void avc_controller_head_pose(const avc_controller* controller, int clip_layer, int style, float amount, float pose[3]);
+
 // Values the app sets by hand, by shape name (an expression, a test pose). Only the shapes that
 // were set take part. Returns 0 when the avatar has that shape.
 int avc_controller_add_values(avc_controller* controller, int blend);
