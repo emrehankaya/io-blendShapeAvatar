@@ -72,7 +72,7 @@ struct MakeAvatarView: View {
                     tip("light.max", "Yumuşak, her yönden gelen ışık. Tek yandan sıcak lamba dokuda renk farkı bırakır.")
                     tip("person.crop.circle", "Yüzünüz gevşek, ağız kapalı. Saçın arkası için başka biri çekebilir.")
                     tip("mouth", "En sonda 2–3 saniye kameraya bakın ve dişleriniz birbirine değerken geniş gülümseyin: dişlerinizin ne kadar göründüğü buradan ölçülür; bu saniyeler 3B modele girmez.")
-                    tip("timer", "Mac'te yaklaşık 5–10 dakika sürer; bu sırada uygulamayı kullanmaya devam edebilirsiniz.")
+                    tip("timer", "Mac'te yaklaşık 5–10 dakika sürer; her aracın süresi ekranda görünür ve avatarla saklanır. Bu sırada uygulamayı kullanmaya devam edebilirsiniz.")
                 }
             }
             .frame(width: 300)
@@ -107,16 +107,30 @@ struct JobView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text(job.name).font(.title2.weight(.semibold))
                 Text(job.video.lastPathComponent).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(job.steps) { step in
-                        StepRow(step: step, current: job.current, running: job.running)
-                    }
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+                // Ticks once a second while the tools run: the running step's and tool's times count up.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text("Geçen süre: " + Format.clock((job.finished != nil || job.failure != nil) ? job.started.distance(to: job.steps.compactMap(\.ended).max() ?? context.date) : job.started.distance(to: context.date)))
-                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    let elapsed = job.elapsed(at: context.date)
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(job.steps) { step in
+                                    StepRow(step: step, current: job.current, running: job.running, now: context.date)
+                                    ForEach(job.tools.filter { $0.time.step == step.id }) { tool in
+                                        ToolTimeRow(tool: tool.time, seconds: tool.time.seconds ?? tool.began.distance(to: context.date), whole: job.running ? nil : elapsed)
+                                            .padding(.leading, 26)
+                                    }
+                                }
+                            }
+                            .padding(16)
+                        }
+                        .background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+                        HStack {
+                            Text(job.running ? "Geçen süre" : "Toplam süre").foregroundStyle(.secondary)
+                            Text(Format.duration(elapsed)).font(.title3.weight(.semibold).monospacedDigit())
+                            Spacer()
+                            if !job.running && !job.tools.isEmpty { CopyTimes(name: job.name, timings: job.timings) }
+                        }
+                    }
                 }
                 if let failure = job.failure {
                     Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
@@ -137,7 +151,7 @@ struct JobView: View {
                     }
                 }
             }
-            .frame(width: 420)
+            .frame(width: 520)
             VStack(alignment: .leading, spacing: 8) {
                 Label("Araçların çıktısı", systemImage: "terminal").font(.headline)
                 ScrollViewReader { reader in
@@ -164,6 +178,7 @@ struct StepRow: View {
     let step: MakeAvatarJob.Step
     let current: Int
     let running: Bool
+    let now: Date
 
     var body: some View {
         HStack(spacing: 12) {
@@ -177,10 +192,10 @@ struct StepRow: View {
                 }
             }
             .frame(width: 20)
-            Text(step.label).foregroundStyle(step.began == nil ? .secondary : .primary)
+            Text(step.label).fontWeight(.semibold).foregroundStyle(step.began == nil ? .secondary : .primary)
             Spacer()
-            if let began = step.began, let ended = step.ended {
-                Text(Format.clock(began.distance(to: ended))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            if let began = step.began, step.ended != nil || running {
+                Text(Format.duration(began.distance(to: step.ended ?? now))).font(.callout.weight(.semibold).monospacedDigit())
             }
         }
     }

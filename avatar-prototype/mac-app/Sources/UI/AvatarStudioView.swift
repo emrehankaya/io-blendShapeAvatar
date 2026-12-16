@@ -55,7 +55,6 @@ struct AvatarStudioView: View {
                     lightCard
                     headCard
                     speechCard
-                    liveCard
                     WeightsCard(inputs: inputs, manual: $manual)
                     exportCard
                 }
@@ -68,6 +67,7 @@ struct AvatarStudioView: View {
             .background(.background)
         }
         .onAppear { startMeasuring() }
+        .onChange(of: live.state) { inputs.live = live.state == .running ? live : nil }
         .onChange(of: manual) {
             inputs.manual = manual.weights
             inputs.manualOnly = manual.only
@@ -118,14 +118,10 @@ struct AvatarStudioView: View {
                 }
             }
             .padding(14)
-            if live.state == .running {
-                CameraPreview(session: live.session)
-                    .frame(width: 220, height: 124)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.25)))
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }
+            .padding(.trailing, live.state == .running ? 234 : 160)      // the camera's corner
+            cameraCorner
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             if speech.playing != nil, let clip = speech.clips.first(where: { $0.id == speech.playing }) {
                 HStack(spacing: 10) {
                     Button { speech.stop() } label: { Image(systemName: "stop.fill") }.buttonStyle(.plain)
@@ -140,6 +136,37 @@ struct AvatarStudioView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The live face's camera, over the avatar's top right corner: in the side panel its button had to be scrolled to each
+    /// time (the user, 16 Dec 2026).
+    private var cameraCorner: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            switch live.state {
+            case .off, .failed:
+                CornerButton(text: "Kamerayı aç", symbol: "camera.fill", fill: Theme.accent) { live.start() }
+                    .help("Yüzünüzü Mac'in kamerasından izler; avatar ayna gibi sizi taklit eder. Görüntü bu Mac'ten çıkmaz.")
+                if case .failed(let why) = live.state {
+                    Text(why).font(.caption).foregroundStyle(.white).multilineTextAlignment(.leading)
+                        .padding(10).frame(width: 220, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(.red.opacity(0.75)))
+                }
+            case .starting:
+                CornerButton(text: "Başlıyor… Durdur", symbol: "stop.fill") { live.stop() }
+            case .running:
+                CameraPreview(session: live.session)
+                    .frame(width: 220, height: 124)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.25)))
+                HStack(spacing: 8) {
+                    CornerButton(text: "Dinlenme yüzü", symbol: "face.smiling") { live.measureRest() }
+                        .help("Yüzünüzü gevşek tutun, ağzınız kapalı kameraya bakın: avatar bu hali sıfır sayar. Gülümserken ölçülürse sayılmaz; yüzünüz gevşeyince kendiliğinden ölçülür.")
+                        .disabled(live.measuringRest)
+                    CornerButton(text: "Kapat", symbol: "stop.fill", fill: .red.opacity(0.8)) { live.stop() }
+                        .help(String(format: "Kamerayı kapatır. Şu anda saniyede %.0f ölçüm yapılıyor.", live.rate))
+                }
+            }
+        }
     }
 
     // MARK: the panels
@@ -373,32 +400,6 @@ struct AvatarStudioView: View {
         }
     }
 
-    private var liveCard: some View {
-        Card(title: "Canlı (Mac kamerası)", symbol: "camera") {
-            Text("Yüzünüzü MediaPipe ile izler; avatar ayna gibi sizi taklit eder. Görüntü bu Mac'ten çıkmaz.")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                if live.state == .running || live.state == .starting {
-                    Button(role: .destructive) { live.stop() } label: { Label("Kamerayı kapat", systemImage: "stop.circle") }
-                    Button { live.measureRest() } label: { Label("Dinlenme yüzü", systemImage: "face.smiling") }
-                        .help("Yüzünüzü gevşek tutun, ağzınız kapalı kameraya bakın: avatar bu hali sıfır sayar. Gülümserken ölçülürse sayılmaz; yüzünüz gevşeyince kendiliğinden ölçülür.")
-                        .disabled(live.measuringRest)
-                } else {
-                    Button { live.start() } label: { Label("Kamerayı aç", systemImage: "camera.fill") }.buttonStyle(.borderedProminent)
-                }
-            }
-            switch live.state {
-            case .starting: HStack { ProgressView().controlSize(.small); Text("Başlıyor…").font(.caption) }
-            case .running:
-                Text(String(format: "%@ · %.0f ölçüm/sn", live.tracking ? "Yüz bulundu" : "Yüz yok", live.rate))
-                    .font(.caption.monospacedDigit()).foregroundStyle(live.tracking ? Theme.good : Theme.warn)
-            case .failed(let why): Text(why).font(.caption).foregroundStyle(.red)
-            case .off: EmptyView()
-            }
-        }
-        .onChange(of: live.state) { inputs.live = live.state == .running ? live : nil }
-    }
-
     private var exportCard: some View {
         Card(title: "Dışa aktar", symbol: "square.and.arrow.up") {
             Button { NSWorkspace.shared.open(item.hairUSDZ) } label: { Label("Saçı 3B aç (USDZ)", systemImage: "cube") }
@@ -419,6 +420,25 @@ struct AvatarStudioView: View {
             }
             if let problem = export.problem { Text(problem).font(.caption).foregroundStyle(.red) }
         }
+    }
+}
+
+/// A button over the avatar's picture, readable on any scene.
+private struct CornerButton: View {
+    let text: String
+    let symbol: String
+    var fill: Color = .black.opacity(0.5)
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(text, systemImage: symbol)
+                .font(.callout.weight(.medium)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Capsule().fill(fill))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

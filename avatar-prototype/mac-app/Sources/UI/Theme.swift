@@ -108,7 +108,7 @@ struct Chip: View {
     var body: some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol) }
-            Text(text)
+            Text(text).lineLimit(1)
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(tint)

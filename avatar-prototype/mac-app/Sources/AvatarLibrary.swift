@@ -30,6 +30,7 @@ final class AvatarLibrary: ObservableObject {
         let folders = (try? fm.contentsOfDirectory(at: Paths.library, includingPropertiesForKeys: nil)) ?? []
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withDashSeparatorInDate]
+        parser.timeZone = .current              // the making tool writes this Mac's own time, without a zone
         items = folders.filter { $0.hasDirectoryPath }.compactMap { folder in
             let info = (try? Data(contentsOf: folder.appendingPathComponent("info.json"))).flatMap { try? JSONDecoder().decode(Info.self, from: $0) }
             var item = AvatarItem(id: folder.lastPathComponent, folder: folder, name: info?.name ?? folder.lastPathComponent,
@@ -50,6 +51,26 @@ final class AvatarLibrary: ObservableObject {
         return Paths.library.appendingPathComponent("\(base)_\(stamp.string(from: Date()))")
     }
 
+    /// The name the app shows (info.json). The folder keeps its own name: the avatar's files and the selection go by it.
+    /// Returns why it could not be changed, or nil.
+    @discardableResult
+    func rename(_ item: AvatarItem, to wanted: String) -> String? {
+        let name = wanted.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !name.isEmpty, name != item.name else { return nil }
+        let file = item.folder.appendingPathComponent("info.json")
+        do {
+            var info: [String: Any] = [:]                   // all that is in the file besides the name stays
+            if FileManager.default.fileExists(atPath: file.path) {
+                guard let read = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else { return "Avatarın bilgi dosyası okunamadı." }
+                info = read
+            }
+            info["name"] = name
+            try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: file, options: .atomic)
+        } catch { return error.localizedDescription }
+        reload()
+        return nil
+    }
+
     func moveToTrash(_ item: AvatarItem) {
         try? FileManager.default.trashItem(at: item.folder, resultingItemURL: nil)
         if selection == item.id { selection = nil }
@@ -60,6 +81,8 @@ final class AvatarLibrary: ObservableObject {
 /// Makes an avatar from a video with the project's tools, step by step (tools/mac_make_avatar.py).
 final class MakeAvatarJob: ObservableObject, Identifiable {
     struct Step: Identifiable { let id: Int; let label: String; var began: Date?; var ended: Date? }
+    /// A tool of a step, from when it starts (TASK) to when it ends (TOOK, with the seconds the making tool measured).
+    struct Tool: Identifiable { let id: Int; var time: MakingTimings.Tool; let began: Date }
     let id = UUID()
     let video: URL
     let folder: URL
@@ -67,16 +90,29 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
     @Published private(set) var steps: [Step] = ["Kareler seçiliyor", "3B model kuruluyor (Object Capture)", "Yüz ve kafa oturtuluyor",
                                                  "Saç işleniyor", "Son dokunuşlar"].enumerated().map { Step(id: $0.offset + 1, label: $0.element) }
     @Published private(set) var current = 0
+    @Published private(set) var tools: [Tool] = []
     @Published private(set) var log: [String] = []
     @Published private(set) var finished: URL?
     @Published private(set) var failure: String?
     @Published private(set) var started = Date()
+    private var ended: Date?
     private var process: ToolProcess?
 
     init(video: URL, folder: URL, name: String) {
         self.video = video
         self.folder = folder
         self.name = name
+    }
+
+    /// Seconds since the start; after the end, what the whole took.
+    func elapsed(at now: Date) -> Double { started.distance(to: ended ?? now) }
+
+    /// The times so far, as they are kept with the avatar once it is done.
+    var timings: MakingTimings {
+        let now = Date()
+        return MakingTimings(started: nil, video: video.path, done: finished != nil, seconds: elapsed(at: now),
+                             steps: steps.filter { $0.began != nil }.map { step in .init(step: step.id, what: step.label, seconds: step.began!.distance(to: step.ended ?? ended ?? now)) },
+                             tasks: tools.map(\.time))
     }
 
     var running: Bool { process != nil && finished == nil && failure == nil }
@@ -91,6 +127,7 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
                                   ended: { [weak self] status in
                                       guard let self, self.finished == nil else { return }
                                       if self.failure == nil { self.failure = status == 15 ? "Durduruldu." : "Araç durdu (çıkış \(status))." }
+                                      self.stopClock()
                                       self.process = nil
                                   })
         self.process = process
@@ -100,10 +137,18 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
     func cancel() {
         process?.stop()
         failure = "Durduruldu."
+        stopClock()
         process = nil
     }
 
-    private func heard(_ line: String) {
+    private func stopClock() { if ended == nil { ended = Date() } }
+
+    private func note(_ line: String) {
+        log.append("[" + Format.clock(elapsed(at: Date())) + "] " + line)
+        if log.count > 400 { log.removeFirst(log.count - 400) }
+    }
+
+    func heard(_ line: String) {
         let words = line.split(separator: " ", maxSplits: 3).map(String.init)
         switch words.first {
         case "STEP":
@@ -112,17 +157,25 @@ final class MakeAvatarJob: ObservableObject, Identifiable {
                 if let k = steps.firstIndex(where: { $0.id == n }) { steps[k].began = Date() }
                 current = n
             }
+        case "TASK":
+            let parts = line.dropFirst(5).split(separator: "|", maxSplits: 1).map(String.init)
+            tools.append(Tool(id: tools.count, time: .init(step: current, tool: parts.first ?? "", what: parts[safe: 1] ?? parts.first ?? "", seconds: nil, ok: true), began: Date()))
+        case "TOOK":
+            if let k = tools.lastIndex(where: { $0.time.seconds == nil }) {
+                tools[k].time.seconds = Double(words[safe: 1] ?? "") ?? tools[k].began.distance(to: Date())
+                tools[k].time.ok = words[safe: 2] != "failed"
+            }
         case "LOG":
-            log.append(String(line.dropFirst(4)))
-            if log.count > 400 { log.removeFirst(log.count - 400) }
+            note(String(line.dropFirst(4)))
         case "DONE":
             for k in steps.indices where steps[k].ended == nil { steps[k].ended = Date() }
             finished = folder
+            stopClock()
             process = nil
         case "FAIL":
             failure = String(line.dropFirst(5))
         default:
-            if !line.isEmpty { log.append(line) }
+            if !line.isEmpty { note(line) }
         }
     }
 }

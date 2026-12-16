@@ -25,6 +25,15 @@ struct ContentView: View {
 struct Sidebar: View {
     @ObservedObject var library: AvatarLibrary
     @ObservedObject var maker: Maker
+    @State private var renaming: AvatarItem?
+    @State private var newName = ""
+    @State private var problem: String?
+    @State private var detailed: AvatarItem?
+
+    private func rename(_ item: AvatarItem) {
+        newName = item.name
+        renaming = item
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,6 +47,8 @@ struct Sidebar: View {
                         AvatarRow(item: item)
                             .tag(item.id)
                             .contextMenu {
+                                Button("Ayrıntılar…") { detailed = item }
+                                Button("Adını Değiştir…") { rename(item) }
                                 Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
                                 Divider()
                                 Button("Çöp Sepetine Taşı", role: .destructive) { library.moveToTrash(item) }
@@ -57,7 +68,26 @@ struct Sidebar: View {
             .controlSize(.large)
             .padding(12)
         }
+        .sheet(item: $detailed) { item in AvatarDetailsView(item: item) { detailed = nil } }
+        .alert("Avatarın adını değiştir", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { item in
+            TextField("Ad", text: $newName)
+            Button("Kaydet") { problem = library.rename(item, to: newName) }.keyboardShortcut(.defaultAction)
+            Button("Vazgeç", role: .cancel) {}
+        } message: { item in Text("Şimdiki adı: \(item.name)") }
+        .alert("Ad değiştirilemedi", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Tamam") {}
+        } message: { Text(problem ?? "") }
         .toolbar {
+            ToolbarItem {
+                Button { detailed = library.item(library.selection) } label: { Label("Ayrıntılar", systemImage: "info.circle") }
+                    .help("Seçili avatarın ayrıntıları ve üretim süreleri")
+                    .disabled(maker.showing || library.item(library.selection) == nil)
+            }
+            ToolbarItem {
+                Button { if let item = library.item(library.selection) { rename(item) } } label: { Label("Adını değiştir", systemImage: "pencil") }
+                    .help("Seçili avatarın adını değiştir")
+                    .disabled(maker.showing || library.item(library.selection) == nil)
+            }
             ToolbarItem { Button { library.reload() } label: { Label("Yenile", systemImage: "arrow.clockwise") } }
         }
     }
