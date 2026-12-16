@@ -152,6 +152,9 @@ struct Renderer::Impl {
     std::map<std::string, Material*> lashMaterials;
     std::vector<float> lashPositions;
     std::vector<int32_t> lashAnchors;       // per lash vertex: the avatar's vertices it is tied to (lashTies each), and
+    std::vector<uint32_t> shellTriangles;   // the lids' shadow's shell, when tears are drawn on it (tear.filamat)
+    std::vector<quatf> lashFrames;          // the same for every vertex: the axes themselves (tear.mat)
+    float shellSide = 1;                    // -1 when its triangles are wound to face into the head
     std::vector<float> lashWeights;         // how much: where the lids slide over the eyeball, their lashes go with them
     size_t lashTies = 0;
     struct Hairs { size_t first, hairs, points; };      // lashes: `points` pairs of vertices each, root to tip
@@ -379,6 +382,20 @@ struct Renderer::Impl {
                     (*out)[root + 2 * k] = (*out)[root + 2 * k + 1] = len > 1e-9f ? d / len : float3{0, 0, 1};
                 }
             }
+        // The shell: the way it faces (for the tears along the lower lid).
+        if (!shellTriangles.empty()) {
+            auto at = [&](uint32_t v) { return float3{p[3 * v], p[3 * v + 1], p[3 * v + 2]}; };
+            for (uint32_t v : shellTriangles) (*out)[v] = float3{0, 0, 0};
+            for (size_t i = 0; i + 2 < shellTriangles.size(); i += 3) {
+                const uint32_t* c = &shellTriangles[i];
+                const float3 f = cross(at(c[1]) - at(c[0]), at(c[2]) - at(c[0])) * shellSide;
+                for (int k = 0; k < 3; k++) (*out)[c[k]] += f;
+            }
+            for (uint32_t v : shellTriangles) {
+                const float len = length((*out)[v]);
+                (*out)[v] = len > 1e-20f ? (*out)[v] / len : float3{0, 0, 1};
+            }
+        }
         return VertexBuffer::BufferDescriptor(out->data(), n * sizeof(float3), [](void*, size_t, void* u) { delete (std::vector<float3>*) u; }, out);
     }
 
@@ -819,12 +836,33 @@ struct Renderer::Impl {
         lashTies = k;
         lashAnchors.assign(anchors, anchors + n * k);
         lashWeights.assign(weights, weights + n * k);
-        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
+        // The tears along the lower lid, and the tissue behind the gap beside the eyeball, on the shadow's shell once more.
+        // Without their materials they are left out.
+        shellTriangles.clear();
+        if (std::ifstream tearMat(materialDir + "/tear.filamat"); tearMat) {
+            for (size_t i = 0, end = ranges.size(); i < end; i++) {
+                if (ranges[i].material != "lidshade") continue;
+                const uint32_t* index = (const uint32_t*) (lashData.data() + indicesAt) + ranges[i].offset;
+                shellTriangles.insert(shellTriangles.end(), index, index + ranges[i].count);
+                const size_t offset = ranges[i].offset, count = ranges[i].count;
+                ranges.push_back({"tear", offset, count});
+                if (std::ifstream(materialDir + "/lidback.filamat")) ranges.push_back({"lidback", offset, count});
+            }
+            float forward = 0;                          // the sum of where its triangles face: out of the head is +z
+            auto at = [&](uint32_t v) { return float3{lashPositions[3 * v], lashPositions[3 * v + 1], lashPositions[3 * v + 2]}; };
+            for (size_t i = 0; i + 2 < shellTriangles.size(); i += 3)
+                forward += cross(at(shellTriangles[i + 1]) - at(shellTriangles[i]), at(shellTriangles[i + 2]) - at(shellTriangles[i])).z;
+            shellSide = forward < 0 ? -1.0f : 1.0f;
+        }
+        lashFrames.assign(n, quatf{1, 0, 0, 0});
+        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(5)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
                 .attribute(VertexAttribute::UV0, 1, VertexBuffer::AttributeType::FLOAT2)
                 .attribute(VertexAttribute::COLOR, 2, VertexBuffer::AttributeType::UBYTE4).normalized(VertexAttribute::COLOR)
                 .attribute(VertexAttribute::CUSTOM0, 3, VertexBuffer::AttributeType::FLOAT3)
+                .attribute(VertexAttribute::TANGENTS, 4, VertexBuffer::AttributeType::FLOAT4)
                 .build(*engine);
+        vb->setBufferAt(*engine, 4, VertexBuffer::BufferDescriptor(lashFrames.data(), n * sizeof(quatf)));
         vb->setBufferAt(*engine, 3, lashDirections(lashPositions.data(), n));
         vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(lashPositions.data(), lashPositions.size() * sizeof(float)));
         vb->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(lashData.data() + uvsAt, n * 8));
@@ -836,7 +874,7 @@ struct Renderer::Impl {
 
         std::vector<MaterialInstance*> made;
         for (const Range& r : ranges) {
-            const char* name = r.material == "lash" ? "lash" : "lidshade";
+            const char* name = r.material == "lash" ? "lash" : r.material == "tear" ? "tear" : r.material == "lidback" ? "lidback" : "lidshade";
             if (!packages.count(name)) {
                 packages[name] = readFile(materialDir + "/" + name + ".filamat");
                 Material* m = Material::Builder().package(packages[name].data(), packages[name].size()).build(*engine);
@@ -847,6 +885,13 @@ struct Renderer::Impl {
             MaterialInstance* mi = lashMaterials[name]->createInstance(name);
             if (r.material == "lash") {
                 mi->setParameter("baseColor", RgbType::sRGB, float3{0.06f, 0.042f, 0.035f});
+            } else if (r.material == "lidback") {
+                mi->setParameter("baseColor", RgbType::sRGB, float3{0.62f, 0.36f, 0.33f});
+                mi->setParameter("back", 0.004f);
+            } else if (r.material == "tear") {
+                mi->setParameter("height", 0.55f);
+                mi->setParameter("strength", 1.0f);
+                mi->setParameter("lift", 0.0015f);
             } else {
                 mi->setParameter("upper", 0.42f);
                 mi->setParameter("upperReach", 1.5f);
@@ -861,9 +906,9 @@ struct Renderer::Impl {
         RenderableManager::Builder rb(ranges.size());
         rb.boundingBox({{0, 0, 0}, {1, 1, 1}}).culling(false).castShadows(false).receiveShadows(false);
         for (size_t i = 0; i < ranges.size(); i++) {
-            // The shadow first, the lashes over it.
+            // The shadow first, the tears and the lashes over it.
             rb.geometry(i, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, ranges[i].offset, ranges[i].count)
-              .material(i, made[i]).blendOrder(i, ranges[i].material == "lash" ? 1 : 0);
+              .material(i, made[i]).blendOrder(i, ranges[i].material == "lash" ? 2 : ranges[i].material == "tear" ? 1 : 0);
         }
         rb.build(*engine, lashEntity);
         scene->addEntity(lashEntity);
@@ -1684,15 +1729,15 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 if (p.texture != "-") {
                     s.pixels.push_back(readFile(p.texture));
                     if (s.pixels.back().size() != (size_t) p.texW * p.texH * 4) throw std::runtime_error("texture size does not match the job: " + p.texture);
+                    lips = s.lipColor(p, s.pixels.back());
                     tex = Texture::Builder().width((uint32_t) p.texW).height((uint32_t) p.texH).levels(0xff)
                             .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::SRGB8_A8)
                             .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
                     tex->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), s.pixels.back().size(),
                             Texture::Format::RGBA, Texture::Type::UBYTE));
                     tex->generateMipmaps(*engine);
-                    lips = s.lipColor(p, s.pixels.back());
                 } else {            // a part of the skin without a photo texture: one flat texel
-                    s.pixels.push_back({(uint8_t) (p.color[0] * 255), (uint8_t) (p.color[1] * 255), (uint8_t) (p.color[2] * 255), 255});
+                    s.pixels.push_back({(uint8_t) (color.x * 255), (uint8_t) (color.y * 255), (uint8_t) (color.z * 255), 255});
                     tex = Texture::Builder().width(1).height(1).levels(1).sampler(Texture::Sampler::SAMPLER_2D)
                             .format(Texture::InternalFormat::SRGB8_A8).build(*engine);
                     tex->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), 4, Texture::Format::RGBA, Texture::Type::UBYTE));
@@ -1733,6 +1778,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 mi->setParameter("scleraColor", RgbType::sRGB, scleraColor);
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("aoStrength", job.aoStrength);
+                if (mats["eye"]->hasParameter("groove")) mi->setParameter("groove", 0.28f);
             } else {
                 // The person's own teeth (tools/own_teeth.py): a picture over the part, in its place of the one colour.
                 Texture* picture;

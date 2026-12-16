@@ -6,6 +6,13 @@
 // away from it. The iris picture is looked up there, so its outline is a circle whatever the
 // triangles underneath look like. `irisRadius` is how far out on that disc the iris ends; the
 // picture itself reaches 1.3 iris radii, so that it carries its own edge and the white next to it.
+//
+// An eye is always wet: one film of tears lies over the cornea and the white alike, and what makes the white look
+// bright and alive is the light mirrored in it, more than its paint. So the clear coat is the same film everywhere, full
+// and smooth. Over the white it lies on the conjunctiva, which is not quite even: there the film's surface waves a
+// little, and a window in it breaks up instead of standing there as on porcelain. (Until 15 Dec 2026 the white was
+// nearly dry, coat 0.22 at a roughness of 0.3, and looked like matt plastic.) Where the film gathers along the lower
+// lid: tear.mat.
 material {
     name : eye,
     shadingModel : lit,
@@ -15,24 +22,58 @@ material {
         { type : float, name : irisRadius },
         { type : float3, name : scleraColor },
         { type : float, name : roughness },
-        { type : float, name : aoStrength }
+        { type : float, name : aoStrength },
+        { type : float, name : groove }         // how far the film leans in the groove round the cornea (radians)
     ]
 }
 fragment {
+    // The slope of the film over the white: shallow waves from one to four millimetres long, running every way (the disc's
+    // radius is some 9 mm).
+    vec2 unevenness(vec2 p) {
+        vec2 q = p + 0.04 * sin(p.yx * 21.0);
+        return 0.010 * vec2(0.80, 0.60) * cos(dot(q, vec2(0.80, 0.60)) * 17.0 + 0.7)
+             + 0.011 * vec2(-0.55, 0.84) * cos(dot(q, vec2(-0.55, 0.84)) * 29.0 + 2.1)
+             + 0.012 * vec2(0.97, -0.26) * cos(dot(q, vec2(0.97, -0.26)) * 43.0 + 4.0)
+             + 0.012 * vec2(0.17, 0.98) * cos(dot(q, vec2(0.17, 0.98)) * 61.0 + 1.3);
+    }
     void material(inout MaterialInputs material) {
-        prepareMaterial(material);
         vec2 disc = getColor().gb * 2.0 - 1.0;
-        float t = length(disc) / materialParams.irisRadius;           // 1 at the edge of the iris
+        float far = length(disc);
+        float t = far / materialParams.irisRadius;                    // 1 at the edge of the iris
+        float cornea = 1.0 - smoothstep(0.95, 1.35, t);
+        // None on the cornea, and none at the disc's rim, where places further back all read the same.
+        vec2 waves = unevenness(disc) * (1.0 - cornea) * (1.0 - smoothstep(0.8, 0.98, far));
+        // Round the cornea's foot the eye has a shallow groove, and the film stands in it: there its surface leans back
+        // towards the cornea, and mirrors what the cornea mirrors. That is the gleam on the white beside the iris.
+        vec3 n = getWorldGeometricNormalVector();
+        vec3 p = getWorldPosition();
+        vec3 px = dFdx(p), py = dFdy(p);
+        vec3 a = cross(py, n), b = cross(n, px);
+        vec3 outward = (a * dFdx(far) + b * dFdy(far)) * sign(dot(px, a));
+        outward = outward / max(length(outward), 1e-12);
+        float groove = materialParams.groove * smoothstep(1.02, 1.2, t) * (1.0 - smoothstep(1.2, 2.3, t));
+        vec3 lean = (-groove * outward) * getWorldTangentFrame();
+        // Not where the eye is seen edge on: a surface leant away from the camera there would mirror nothing, and show black.
+        float facing = smoothstep(0.15, 0.55, dot(n, getWorldViewVector()));
+        material.clearCoatNormal = normalize(vec3((lean.xy + waves) * facing, 1.0));
+        prepareMaterial(material);
         vec3 picture = texture(materialParams_iris, disc / materialParams.irisRadius / 1.3 * 0.5 + 0.5).rgb;
         // The white: a little darker towards the back, where the lids and the socket shade it.
         vec3 white = materialParams.scleraColor * mix(1.0, 0.78, smoothstep(1.4, 3.0, t));
-        material.baseColor.rgb = mix(picture, white, smoothstep(1.12, 1.3, t));
-        // The cornea is glossy and wet; the white is duller, so that it does not shine like porcelain.
-        float cornea = 1.0 - smoothstep(0.95, 1.35, t);
+        vec3 color = mix(picture, white, smoothstep(1.12, 1.3, t));
+        // The photo's white is read among the lids' shadows, which are drawn here besides: lighter by WHITER, and half of
+        // its tint (often the room's) taken back. Not on the iris.
+        const float WHITER = 1.7;
+        float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        vec3 lighter = min(mix(color, grey * vec3(1.02, 1.0, 0.97), 0.5) * WHITER, vec3(0.78));
+        // Not one flat white: a little redder away from the iris, where the vessels are, and in soft patches.
+        float patches = 0.5 + 0.25 * sin(disc.x * 13.0 + 2.0 * sin(disc.y * 9.0)) + 0.25 * sin(disc.y * 19.0 + 3.0 * sin(disc.x * 7.0 + 1.0));
+        lighter *= mix(vec3(1.0), vec3(1.0, 0.89, 0.86), smoothstep(0.65, 1.0, far) * 0.8 + 0.25 * patches);
+        material.baseColor.rgb = mix(color, lighter, smoothstep(0.98, 1.2, t));
         material.roughness = mix(0.42, materialParams.roughness, cornea);
         material.reflectance = 0.35;
-        material.clearCoat = mix(0.22, 0.75, cornea);
-        material.clearCoatRoughness = mix(0.3, 0.07, cornea);
+        material.clearCoat = 1.0;
+        material.clearCoatRoughness = mix(0.16, 0.04, cornea);
         material.ambientOcclusion = mix(1.0, getColor().r, materialParams.aoStrength);
     }
 }

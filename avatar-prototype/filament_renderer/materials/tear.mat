@@ -1,0 +1,51 @@
+// The tears gathered along the lower lid: where the lid's edge meets the eyeball the film of tears stands up in a small
+// hollow rim, some four tenths of a millimetre high, and mirrors the light from above as a fine bright line. Drawn on the
+// shell the lids' shadow is drawn on (lidshade.mat; its uv0.y is the distance from the lower lid's edge in millimetres,
+// colour red how much there is, none at the corners, green how far inside the rim). Only what it mirrors is drawn: it has no
+// colour of its own. The surface is worked out here: it leaves the lid's edge facing up and comes to face as the eyeball
+// does. custom0 is the way the shell faces, as it is posed now (avatar_renderer.cpp, lashDirections); the mesh's tangent
+// frames are all the same, the axes themselves, so that a normal given here is one in the world.
+material {
+    name : tear,
+    shadingModel : lit,
+    blending : transparent,
+    postLightingBlending : opaque,
+    culling : none,
+    depthWrite : false,
+    flipUV : false,
+    requires : [ uv0, color, custom0 ],
+    variables : [ faces ],
+    parameters : [
+        { type : float, name : height },        // millimetres
+        { type : float, name : strength },      // 0..1
+        { type : float, name : lift }           // metres, as lidshade.mat's
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.faces = vec4(getCustom0().xyz, 0.0);
+        vec3 eye = getWorldFromViewMatrix()[3].xyz;
+        material.worldPosition.xyz += normalize(eye - material.worldPosition.xyz) * (0.0007 + materialParams.lift * material.color.g);
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        float d = getUV0().y;
+        float up = clamp(d / materialParams.height, 0.0, 1.0);
+        vec3 n = normalize(variable_faces.xyz);
+        // Away from the lid, along the shell: how the distance grows over it.
+        vec3 p = getWorldPosition();
+        vec3 px = dFdx(p), py = dFdy(p);
+        vec3 a = cross(py, n), b = cross(n, px);
+        vec3 away = (a * dFdx(d) + b * dFdy(d)) * sign(dot(px, a));
+        away = away / max(length(away), 1e-12);
+        material.normal = normalize(mix(away, n, 0.15 + 0.85 * up));
+        prepareMaterial(material);
+        float there = materialParams.strength * smoothstep(0.45, 1.0, getColor().r) * (1.0 - smoothstep(0.6, 1.0, up));
+        material.baseColor = vec4(0.0);
+        material.roughness = 0.12;
+        material.reflectance = 0.5;
+        material.postLightingColor = vec4(0.0);         // faded out as a whole: a surface seen edge on mirrors whatever its reflectance
+        material.postLightingMixFactor = 1.0 - there;
+    }
+}
