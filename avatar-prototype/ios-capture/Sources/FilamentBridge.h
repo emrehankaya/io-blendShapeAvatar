@@ -33,6 +33,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the
 /// picture's width and height from its top left corner; 1 when the point faces the camera, else 0). Returns the shapes written.
 - (int)anchorsInto:(float *)out shapes:(int)shapes;
+/// The avatar's mesh over or instead of its picture (avatar::Renderer::MeshView: 0 off, 1 over, 2 edges, 3 points). NO where
+/// the mesh's material is not among the resources (it is the Mac app's only).
+- (BOOL)setMeshView:(int)view;
+/// What the mesh is made of (avatar::Renderer::MeshPart): name, vertices, points, triangles, moved, color (3, sRGB).
+- (NSArray<NSDictionary<NSString *, id> *> *)meshParts;
 - (void)resizeToWidth:(int)width height:(int)height;
 /// One frame to the screen. NO when the frame was skipped.
 - (BOOL)draw;

@@ -32,6 +32,8 @@ struct AvatarStudioView: View {
     @State private var copied = false
     /// The shapes given a weight by hand in the blendshape card.
     @State private var manual = ManualShapes()
+    @State private var meshView = MeshView.off
+    @State private var meshParts: [MeshPart] = []
 
     static let panelWidth: CGFloat = 360
 
@@ -68,6 +70,7 @@ struct AvatarStudioView: View {
         }
         .onAppear { startMeasuring() }
         .onChange(of: live.state) { inputs.live = live.state == .running ? live : nil }
+        .onChange(of: meshView) { inputs.meshView = meshView }
         .onChange(of: manual) {
             inputs.manual = manual.weights
             inputs.manualOnly = manual.only
@@ -93,6 +96,8 @@ struct AvatarStudioView: View {
                 DispatchQueue.main.async { problem = message }
             }, onLighting: { own in
                 DispatchQueue.main.async { sceneLoaded(own) }
+            }, onMesh: { parts in
+                DispatchQueue.main.async { meshParts = parts }
             })
             if let problem {
                 VStack(spacing: 8) {
@@ -119,6 +124,8 @@ struct AvatarStudioView: View {
             }
             .padding(14)
             .padding(.trailing, live.state == .running ? 234 : 160)      // the camera's corner
+            MeshPanel(view: $meshView, parts: meshParts, shapes: AvatarScene.blendshapeNames.count)
+                .padding(.leading, 14).padding(.top, 50)
             cameraCorner
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

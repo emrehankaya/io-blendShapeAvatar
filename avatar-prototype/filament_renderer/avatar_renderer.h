@@ -64,6 +64,8 @@ struct Job {
     // typical adult's. The template's gums cover far more (5.8 and 4.4 mm); Impl::retractGums pulls them back when the
     // avatar is loaded. `teeth 0 0` leaves the gums as the template has them, for comparing.
     float teethMM[2] = {9.0f, 7.5f};
+    // `meshview 1`, `2` or `3` in a job: drawn as Renderer::MeshView Over, Edges or Points from the start, for the tools.
+    int meshView = 0;
     // `clay 1` in a job: the skin without the photographs, in one plain colour, so that the head's shape is seen on its own.
     bool clay = false;
     // The person's hair, where the avatar has it (its `hair` lines); `showhair 0` in a job leaves it out, for comparing.
@@ -182,6 +184,18 @@ public:
     // x and y as fractions of the picture's width and height (0, 0 = top left) and 1 when the point
     // faces the camera, 0 when it is turned away or the shape moves nothing. Returns the number of shapes written.
     size_t anchors(float* out, size_t shapes) const;
+
+    // The avatar's mesh instead of, or over, its picture: for looking at how it is built. It is drawn from the avatar's own
+    // vertices as they are posed, so it moves with every shape and turn of the head. False (and nothing changes) without
+    // the mesh's material (mesh.filamat, made for the Mac only) or before an avatar is loaded.
+    enum class MeshView { Off, Over, Edges, Points };   // Over: the edges over the avatar; Edges, Points: without it
+    bool setMeshView(MeshView view);
+    // What the mesh is made of, part by part: "face", "body" (the back of the head, the neck, the shoulders), "eyes",
+    // "teeth", "gums" (and the tongue), "lashes", "lidshade" (the lids' shadow and the tears), "hair", "crown" (a second
+    // piece of hair). vertices: as they are drawn; points: the places they stand at (where the texture has a seam, or a
+    // part ends, two vertices share one). moved: how many of them at least one blendshape moves. Empty without the files.
+    struct MeshPart { std::string name; size_t vertices = 0, points = 0, triangles = 0, moved = 0; float color[3] = {0, 0, 0}; };
+    std::vector<MeshPart> meshParts();
 
     // How many frames may be on their way to the screen at once; 0 (as it starts): no limit. Frames asked for
     // faster than the GPU finishes them queue up, and a long queue shows every frame late (measured on a

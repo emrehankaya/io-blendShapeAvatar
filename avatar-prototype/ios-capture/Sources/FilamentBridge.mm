@@ -75,6 +75,18 @@
     return (int)_renderer->anchors(out, (size_t)shapes);
 }
 
+- (BOOL)setMeshView:(int)view {
+    return _renderer->setMeshView((avatar::Renderer::MeshView)view);
+}
+
+- (NSArray<NSDictionary<NSString *, id> *> *)meshParts {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (const auto &p : _renderer->meshParts())
+        [parts addObject:@{@"name": @(p.name.c_str()), @"vertices": @(p.vertices), @"points": @(p.points), @"triangles": @(p.triangles),
+                           @"moved": @(p.moved), @"color": @[@(p.color[0]), @(p.color[1]), @(p.color[2])]}];
+    return parts;
+}
+
 - (void)resizeToWidth:(int)width height:(int)height {
     _renderer->resize(width, height);
 }

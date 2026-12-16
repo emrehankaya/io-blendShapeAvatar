@@ -1,0 +1,30 @@
+// The avatar's mesh itself, for looking at it (Renderer::setMeshView): its triangles' edges as lines, its vertices as points,
+// or its triangles filled with one dark colour that hides what is behind them. Not lit. Drawn from the same vertex buffers as
+// the avatar, so the mesh moves as the avatar does. `lift`: metres nearer the camera along the line of sight, which keeps
+// the lines in front of the surface they lie on. `size`: a point's width in pixels.
+material {
+    name : mesh,
+    shadingModel : unlit,
+    blending : transparent,
+    culling : none,
+    flipUV : false,
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float, name : alpha },
+        { type : float, name : lift },
+        { type : float, name : size }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 eye = getWorldFromViewMatrix()[3].xyz;
+        material.worldPosition.xyz += normalize(eye - material.worldPosition.xyz) * materialParams.lift;
+        gl_PointSize = materialParams.size;
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.baseColor * materialParams.alpha, materialParams.alpha);
+    }
+}

@@ -96,6 +96,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "sclera") in >> sclera[0] >> sclera[1] >> sclera[2];
         else if (key == "lashes") { int on = 1; in >> on; lashes = on != 0; }
         else if (key == "teeth") in >> teethMM[0] >> teethMM[1];
+        else if (key == "meshview") in >> meshView;
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
         else if (key == "hair" || key == "scan") {
@@ -1581,6 +1582,162 @@ struct Renderer::Impl {
         for (auto& piece : hairPieces) { drop(piece->data); drop(piece->pixels); }
     }
 
+    // ---- the mesh itself (Renderer::setMeshView) -----------------------------------------------------------------------
+    // Nothing of it exists until it is asked for: the indices are read from the avatar's files again then.
+    struct MeshPiece { MeshPart about; VertexBuffer* vertices; std::vector<uint32_t> triangles; };
+    std::vector<MeshPiece> mesh;
+    utils::Entity meshFill, meshLines, meshPoints;
+    std::vector<MaterialInstance*> lineLooks;
+    bool meshBuilt = false;
+    MeshView meshShown = MeshView::Off;
+
+    void meshPieces() {
+        if (!mesh.empty()) return;
+        // Which vertices of a piece are drawn, at how many places, and how many of them the shapes move.
+        auto count = [](MeshPiece& piece, const float* rest, size_t n, const std::vector<Moves>& moves) {
+            std::vector<uint8_t> used(n, 0);
+            for (uint32_t v : piece.triangles) used[v] = 1;
+            std::map<std::tuple<float, float, float>, int> places;
+            for (size_t v = 0; v < n; v++) if (used[v]) { piece.about.vertices++; places[{rest[3 * v], rest[3 * v + 1], rest[3 * v + 2]}]++; }
+            for (const Moves& m : moves) for (uint32_t v : m.vertex) if (v < n && used[v] == 1) { used[v] = 2; piece.about.moved++; }
+            piece.about.points = places.size();
+            piece.about.triangles = piece.triangles.size() / 3;
+        };
+        auto add = [&](const char* name, float3 color, VertexBuffer* vertices) -> MeshPiece& {
+            for (MeshPiece& piece : mesh) if (piece.about.name == name) return piece;
+            mesh.push_back({});
+            mesh.back().about.name = name;
+            for (int k = 0; k < 3; k++) mesh.back().about.color[k] = color[k];
+            mesh.back().vertices = vertices;
+            return mesh.back();
+        };
+        const std::string& shared = job.staticDir.empty() ? job.dir : job.staticDir;
+        const std::vector<uint8_t> file = readFile(shared + "/indices.u32");
+        const uint32_t* index = (const uint32_t*) file.data();
+        for (const Part& part : job.parts) {
+            const bool eye = part.material == "eye", mouth = part.material == "mouth", teeth = part.name.find("Teeth") != std::string::npos;
+            MeshPiece& piece = eye ? add("eyes", {0.45f, 0.85f, 1.0f}, avatarVertices) : teeth ? add("teeth", {1.0f, 0.95f, 0.75f}, avatarVertices)
+                             : mouth ? add("gums", {1.0f, 0.42f, 0.50f}, avatarVertices)
+                             : part.name.find("Face") != std::string::npos ? add("face", {0.38f, 0.90f, 0.55f}, avatarVertices)
+                             : add("body", {0.98f, 0.72f, 0.35f}, avatarVertices);
+            for (size_t i = part.offset; i < part.offset + part.count && i < file.size() / 4; i++) piece.triangles.push_back(index[i]);
+        }
+        for (MeshPiece& piece : mesh) count(piece, (const float*) positions.data(), (size_t) job.vertexCount, avatarMoves);
+        if (hasLashes) {
+            const size_t n = lashPositions.size() / 3;
+            std::ifstream text(shared + "/lashes.txt");
+            const std::vector<uint8_t> data = readFile(shared + "/lashes.u8");
+            size_t indicesAt = n * 12 + n * lashTies * 8 + n * 12;
+            for (std::string line; std::getline(text, line);) {
+                std::istringstream in(line);
+                std::string key, material;
+                size_t offset, size;
+                if (!(in >> key >> material >> offset >> size) || key != "part") continue;
+                MeshPiece& piece = material == "lash" ? add("lashes", {0.80f, 0.62f, 1.0f}, lashVertices) : add("lidshade", {0.62f, 0.66f, 0.75f}, lashVertices);
+                const uint32_t* at = (const uint32_t*) (data.data() + indicesAt);
+                for (size_t i = offset; i < offset + size && indicesAt + (i + 1) * 4 <= data.size(); i++) piece.triangles.push_back(at[i]);
+                count(piece, lashPositions.data(), n, lashMoves);
+            }
+        }
+        size_t k = 0;
+        for (const Hair& h : job.hair) {
+            if (hairPieces.size() != job.hair.size()) break;             // (some were left out: their order is not known)
+            HairPiece& from = *hairPieces[k];
+            const std::vector<uint8_t> data = readFile(h.mesh[0] == '/' ? h.mesh : job.dir + "/" + h.mesh);
+            MeshPiece& piece = add(k == 0 ? "hair" : "crown", k == 0 ? float3{0.95f, 0.55f, 0.95f} : float3{0.55f, 0.62f, 1.0f}, from.vertices);
+            const uint32_t* at = (const uint32_t*) (data.data() + (size_t) h.vertexCount * 36);
+            if (piece.triangles.empty()) piece.triangles.assign(at, at + h.indexCount);
+            count(piece, from.rest.data(), (size_t) h.vertexCount, from.moves);
+            if (++k == 2) break;
+        }
+    }
+
+    IndexBuffer* indexBuffer(std::vector<uint32_t> values) {
+        IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) values.size()).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+        auto* kept = new std::vector<uint32_t>(std::move(values));
+        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(kept->data(), kept->size() * 4, [](void*, size_t, void* user) { delete (std::vector<uint32_t>*) user; }, kept));
+        return ib;
+    }
+
+    bool buildMesh() {
+        if (meshBuilt) return true;
+        if (!std::ifstream(job.materials + "/mesh.filamat")) return false;
+        meshPieces();
+        packages["mesh"] = readFile(job.materials + "/mesh.filamat");
+        Material* material = Material::Builder().package(packages["mesh"].data(), packages["mesh"].size()).build(*engine);
+        if (!material) throw std::runtime_error("material 'mesh' was not built for this platform");
+        materialList.push_back(material);
+        auto drawn = [&](float3 color, float lift) {
+            MaterialInstance* mi = material->createInstance("mesh");
+            mi->setParameter("baseColor", RgbType::sRGB, color);
+            mi->setParameter("alpha", 1.0f);
+            mi->setParameter("lift", lift);
+            mi->setParameter("size", 4.0f);
+            instances.push_back(mi);
+            return mi;
+        };
+        MaterialInstance* dark = drawn({0.11f, 0.12f, 0.14f}, 0.0f);
+        dark->setDepthWrite(true);                  // (a transparent material's do not, left to themselves)
+        // The lids' shadow is a shell in front of the eyes, seen by nobody: counted, not drawn.
+        std::vector<MeshPiece> counted;
+        for (size_t i = mesh.size(); i-- > 0;) if (mesh[i].about.name == "lidshade") { counted.push_back(std::move(mesh[i])); mesh.erase(mesh.begin() + (long) i); }
+        auto entity = [&](utils::Entity& e, int order, auto add) {
+            e = utils::EntityManager::get().create();
+            RenderableManager::Builder rb(mesh.size());
+            rb.boundingBox(reach).culling(false).castShadows(false).receiveShadows(false).priority((uint8_t) order);
+            for (size_t i = 0; i < mesh.size(); i++) add(rb, i);
+            rb.build(*engine, e);
+        };
+        using Kind = RenderableManager::PrimitiveType;
+        entity(meshFill, 3, [&](RenderableManager::Builder& rb, size_t i) {
+            rb.geometry(i, Kind::TRIANGLES, mesh[i].vertices, indexBuffer(mesh[i].triangles)).material(i, dark);
+        });
+        entity(meshLines, 7, [&](RenderableManager::Builder& rb, size_t i) {
+            const std::vector<uint32_t>& t = mesh[i].triangles;
+            std::vector<uint64_t> edges;
+            edges.reserve(t.size());
+            for (size_t k = 0; k + 2 < t.size(); k += 3)
+                for (int c = 0; c < 3; c++) {
+                    const uint64_t a = t[k + c], b = t[k + (c + 1) % 3];
+                    edges.push_back(a < b ? a << 32 | b : b << 32 | a);
+                }
+            std::sort(edges.begin(), edges.end());
+            edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+            std::vector<uint32_t> lines;
+            lines.reserve(edges.size() * 2);
+            for (uint64_t e : edges) { lines.push_back((uint32_t) (e >> 32)); lines.push_back((uint32_t) e); }
+            const float* c = mesh[i].about.color;
+            rb.geometry(i, Kind::LINES, mesh[i].vertices, indexBuffer(std::move(lines))).material(i, lineLooks.emplace_back(drawn({c[0], c[1], c[2]}, 0.0006f)));
+        });
+        entity(meshPoints, 7, [&](RenderableManager::Builder& rb, size_t i) {
+            std::vector<uint32_t> v = mesh[i].triangles;
+            std::sort(v.begin(), v.end());
+            v.erase(std::unique(v.begin(), v.end()), v.end());
+            const float* c = mesh[i].about.color;
+            rb.geometry(i, Kind::POINTS, mesh[i].vertices, indexBuffer(std::move(v))).material(i, drawn({c[0], c[1], c[2]}, 0.0006f));
+        });
+        for (MeshPiece& piece : counted) mesh.push_back(std::move(piece));
+        for (MeshPiece& piece : mesh) std::vector<uint32_t>().swap(piece.triangles);      // the GPU has its copy
+        meshBuilt = true;
+        return true;
+    }
+
+    bool showMesh(MeshView view) {
+        if (view == meshShown) return true;
+        if (view != MeshView::Off && !buildMesh()) return false;
+        auto show = [&](utils::Entity e, bool on) { if (on) scene->addEntity(e); else scene->remove(e); };
+        const bool avatar = view == MeshView::Off || view == MeshView::Over;
+        show(avatarEntity, avatar);
+        if (hasLashes) show(lashEntity, avatar);
+        for (auto& piece : hairPieces) { show(piece->entity, avatar); if (piece->hasSoft) show(piece->soft, avatar); }
+        for (MaterialInstance* mi : lineLooks) mi->setParameter("alpha", view == MeshView::Over ? 0.38f : 1.0f);
+        show(meshFill, !avatar);
+        show(meshLines, view == MeshView::Over || view == MeshView::Edges);
+        show(meshPoints, view == MeshView::Points);
+        meshShown = view;
+        return true;
+    }
+
     void placeCamera() {
         float y = yaw * (float) M_PI / 180.0f, pit = job.pitch * (float) M_PI / 180.0f;
         double3 eye{job.target[0] + job.distance * std::sin(y) * std::cos(pit), job.target[1] + job.distance * std::sin(pit),
@@ -1630,6 +1787,8 @@ Renderer::~Renderer() {
             s.engine->destroy(piece->entity);
             if (piece->hasSoft) { s.scene->remove(piece->soft); s.engine->destroy(piece->soft); }
         }
+        if (s.meshBuilt)
+            for (utils::Entity e : {s.meshFill, s.meshLines, s.meshPoints}) { s.scene->remove(e); s.engine->destroy(e); }
         for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
         for (auto* mi : s.instances) s.engine->destroy(mi);
         for (auto* m : s.materialList) s.engine->destroy(m);
@@ -1641,6 +1800,18 @@ Renderer::~Renderer() {
         Engine::destroy(&s.engine);
     }
     delete impl;
+}
+
+bool Renderer::setMeshView(MeshView view) {
+    try { return impl->loaded && impl->showMesh(view); } catch (const std::exception&) { return false; }
+}
+
+std::vector<Renderer::MeshPart> Renderer::meshParts() {
+    std::vector<MeshPart> parts;
+    if (!impl->loaded) return parts;
+    try { impl->meshPieces(); } catch (const std::exception&) { return parts; }
+    for (const auto& piece : impl->mesh) parts.push_back(piece.about);
+    return parts;
 }
 
 void Renderer::resize(int width, int height) {
@@ -1919,6 +2090,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.placeCamera();
         std::vector<float> zero(s.shapeCount, 0.0f);
         setWeights(zero.data(), zero.size());
+        if (job.meshView > 0 && job.meshView <= 3 && !s.showMesh((MeshView) job.meshView)) throw std::runtime_error("the mesh cannot be drawn: mesh.filamat is missing");
         return true;
     } catch (const std::exception& e) {
         error = e.what();

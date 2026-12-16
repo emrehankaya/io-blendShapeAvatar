@@ -25,6 +25,7 @@ final class FaceInputs {
     var manual: [Int: Float] = [:]
     /// Only the shapes set by hand are drawn: every other weight is 0.
     var manualOnly = false
+    var meshView = MeshView.off       // the avatar as it looks, or its mesh
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
     /// How the avatar was drawn over the last second, for the performance card.
@@ -50,10 +51,13 @@ final class AvatarNSView: NSView {
     private var motionShown: Float = 0               // how much of the head's own motion is on (eases in and out)
     private var restStamp = -1
     private var lightingShown = -1
+    private var meshShown = MeshView.off
     // The last second's frames, for inputs.frameStats.
     private var framesCounted = 0, stepSeconds = 0.0, gpuSeconds = 0.0, gpuCounted = 0
     private var countedSince = CACurrentMediaTime()
     var onProblem: ((String?) -> Void)?
+    /// What the mesh is made of, when it is first shown for this avatar.
+    var onMesh: (([MeshPart]) -> Void)?
     /// The scene's own light (SceneLight.values) each time the avatar is loaded, for the lighting panel.
     var onLighting: (([Float]) -> Void)?
 
@@ -129,6 +133,7 @@ final class AvatarNSView: NSView {
         var own = [Float](repeating: 0, count: 9)
         fresh.lighting(into: &own)
         onLighting?(own)
+        meshShown = .off
         lightingShown = -1                              // the light set by hand, if any, again on the new renderer
         let link = displayLink(target: self, selector: #selector(step))
         // At most 60 frames a second, as on the phones (iPhone: 30 to 60; Android asks its display for 60 Hz): the
@@ -184,6 +189,11 @@ final class AvatarNSView: NSView {
             controller.setLiveLips(live.lipOpening)                    // how far the lips are apart, from the same points
             controller.setLiveTeeth(live.teeth)                        // and the teeth, from the picture's colours
             controller.setLive(names: live.names, values: live.values, mirror: false)
+        }
+        if inputs.meshView != meshShown {
+            if meshShown == .off { onMesh?(renderer.meshParts().compactMap { MeshPart($0) }) }
+            meshShown = inputs.meshView
+            renderer.setMeshView(Int32(meshShown.rawValue))
         }
         if inputs.lightingStamp != lightingShown {
             lightingShown = inputs.lightingStamp
@@ -255,6 +265,7 @@ struct AvatarCanvas: NSViewRepresentable {
     let inputs: FaceInputs
     var onProblem: (String?) -> Void = { _ in }
     var onLighting: ([Float]) -> Void = { _ in }
+    var onMesh: ([MeshPart]) -> Void = { _ in }
 
     func makeNSView(context: Context) -> AvatarNSView {
         let view = AvatarNSView()
@@ -266,6 +277,7 @@ struct AvatarCanvas: NSViewRepresentable {
         view.inputs = inputs
         view.onProblem = onProblem
         view.onLighting = onLighting
+        view.onMesh = onMesh
         view.show(avatarFolder: avatarFolder, scene: scene, framing: framing)
     }
 }

@@ -30,6 +30,9 @@ int main(int argc, char** argv) {
     float lipGap = 0, lipDose = 0;
     renderer.lipSeal(lipGap, lipDose);
     std::cout << "lips at rest " << lipGap << " mm apart; mouthClose added to every pose: " << lipDose << "\n";
+    if (job.meshView)
+        for (const auto& p : renderer.meshParts())
+            std::cout << "mesh " << p.name << " vertices " << p.vertices << " points " << p.points << " triangles " << p.triangles << " moved " << p.moved << "\n";
     FILE* out = std::fopen(argv[2], "wb");
     if (!out) { std::cerr << "cannot write " << argv[2] << "\n"; return 1; }
     std::vector<uint8_t> pixels;
