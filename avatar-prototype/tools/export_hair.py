@@ -33,14 +33,16 @@ STATIC = ROOT / "assets" / "core" / "render_ict"
 def pieces(avatar: Path, capture: Path) -> list[dict]:
     """Each piece: name, positions (n, 3), uvs (n, 2, v up), triangles (m, 3), RGBA picture (top row first)."""
     out = []
-    line = json.loads((capture / "lay.json").read_text())["hair_line"].split()
-    n, m, side = int(line[2]), int(line[3]), int(line[5])
-    data = (avatar / line[1]).read_bytes()
-    pos = np.frombuffer(data, "<f4", n * 3, 0).reshape(n, 3)
-    uv = np.frombuffer(data, "<f4", n * 2, n * 24).reshape(n, 2)          # stored counting down the picture
-    tri = np.frombuffer(data, "<u4", m, n * 36).reshape(-1, 3)
-    rgba = np.frombuffer((avatar / line[4]).read_bytes(), np.uint8).reshape(side, side, 4)
-    out.append(dict(name="hair", positions=pos.copy(), uvs=np.stack([uv[:, 0], 1 - uv[:, 1]], 1), tris=tri.copy(), rgba=rgba.copy()))
+    # One line, or two when the hair was joined from two models (tools/join_hair.py).
+    for k, whole in enumerate(json.loads((capture / "lay.json").read_text())["hair_line"].splitlines()):
+        line = whole.split()
+        n, m, side = int(line[2]), int(line[3]), int(line[5])
+        data = (avatar / line[1]).read_bytes()
+        pos = np.frombuffer(data, "<f4", n * 3, 0).reshape(n, 3)
+        uv = np.frombuffer(data, "<f4", n * 2, n * 24).reshape(n, 2)      # stored counting down the picture
+        tri = np.frombuffer(data, "<u4", m, n * 36).reshape(-1, 3)
+        rgba = np.frombuffer((avatar / line[4]).read_bytes(), np.uint8).reshape(side, side, 4)
+        out.append(dict(name="hair" if k == 0 else f"hair_{k + 1}", positions=pos.copy(), uvs=np.stack([uv[:, 0], 1 - uv[:, 1]], 1), tris=tri.copy(), rgba=rgba.copy()))
 
     positions = np.fromfile(avatar / "positions.f32", "<f4").reshape(-1, 3)
     uvs = np.fromfile(STATIC / "uvs.f32", "<f4").reshape(-1, 2)              # v up, as glTF's flipped below

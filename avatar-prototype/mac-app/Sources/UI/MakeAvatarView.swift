@@ -67,7 +67,8 @@ struct MakeAvatarView: View {
             .frame(maxWidth: 560)
             Card(title: "İyi bir çekim için", symbol: "lightbulb") {
                 VStack(alignment: .leading, spacing: 8) {
-                    tip("arrow.triangle.2.circlepath", "Kamerayı başın çevresinde yavaşça gezdirin ya da başınızı yavaşça çevirin: ön, iki yan, alttan, tepeden.")
+                    tip("arrow.triangle.2.circlepath", "Kamerayı başın çevresinde yavaşça gezdirin ya da başınızı yavaşça çevirin: ön, iki yan, alttan.")
+                    tip("arrow.down.to.line", "Tepeyi ayrı bir bölümde gösterin: başınızı öne eğip birkaç saniye tutun. Kısa saçta o bölümden yalnız tepe alınır; perçem başınız dikken çekilenlerden gelir.")
                     tip("light.max", "Yumuşak, her yönden gelen ışık. Tek yandan sıcak lamba dokuda renk farkı bırakır.")
                     tip("person.crop.circle", "Yüzünüz gevşek, ağız kapalı. Saçın arkası için başka biri çekebilir.")
                     tip("mouth", "En sonda 2–3 saniye kameraya bakın ve dişleriniz birbirine değerken geniş gülümseyin: dişlerinizin ne kadar göründüğü buradan ölçülür; bu saniyeler 3B modele girmez.")

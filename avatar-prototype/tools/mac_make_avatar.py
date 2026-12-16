@@ -10,6 +10,10 @@ the person's skin grain on the neck, shoulders and back of the head (tools/skin_
 picture of the avatar for the library (thumbnail.png) and the hair alone as a 3D file (hair.usdz, hair.glb). Last,
 tools/teeth_from_video.py reads from the same video how much of the person's teeth shows (a few seconds towards the
 camera with the teeth together and bared, in a broad grin); without such frames the avatar keeps typical gums.
+When the person bends the head down to show its top (tools/head_bends.py finds where), two models are made, one without those
+seconds and one of the whole video, and their hair is joined (tools/join_hair.py): short hair that stands up falls forwards
+meanwhile, and one model of both came out as a lump. Long hair is not joined, and neither is anything when one of those
+steps fails: then the whole video's model gives everything, as for a video without such seconds.
 adopt: the finishing alone, for an avatar already made by the tools by hand (copies it into the item folder).
 
 The item folder, as the app reads it: avatar/ (what the renderer draws), info.json (name, when, from what video),
@@ -54,11 +58,29 @@ def run(command: list, what: str) -> None:
         sys.exit(1)
 
 
+def attempt(command: list, what: str) -> bool:
+    """As run, but a failure is only told (False): there is another way."""
+    process = subprocess.Popen([str(c) for c in command], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in process.stdout:
+        line = line.rstrip()
+        if line and not line.startswith(("INFO:", "W0000", "WARNING:", "I0000", "UNSUPPORTED")):
+            say("LOG", line)
+    if process.wait() != 0:
+        say("LOG", f"{what}: olmadı (çıkış {process.returncode}), tek modelle devam ediliyor")
+        return False
+    return True
+
+
+# The template's teeth are yellower than the library's avatars' (the same on the phones); theirs is used.
+TEETH = ("0.88 0.78 0.61", "0.84 0.8 0.72")
+
+
 def finish(item: Path, capture: Path, name: str, video: str | None) -> None:
     avatar = item / "avatar"
     lay = json.loads((capture / "lay.json").read_text())
     # The avatar's own job draws the hair the shared code made from the pictures; the model's hair takes its place.
     job = [l for l in (avatar / "avatar.job").read_text().splitlines() if not l.startswith(("hair ", "scan "))]
+    job = [l.replace(*TEETH) if l.startswith("part M_Teeth ") else l for l in job]
     (avatar / "avatar.job").write_text("\n".join(job + [lay["hair_line"]]) + "\n")
     # The neck, the shoulders and the back of the head, which no picture reached, get the person's skin grain over
     # their flat tone (tools/skin_detail.py), before the library's picture is made.
@@ -128,17 +150,56 @@ def main():
         # Only when they are the video's last part (as the app asks): bared teeth in the middle stay in.
         if bared.get("upper") is not None and bared["seconds"] and min(bared["seconds"]) > 0.6 * bared.get("video_seconds", 0):
             end = ["--end", min(bared["seconds"]) - 0.5]
-    run([PY, ROOT / "tools/video_frames.py", args.video, frames, "--count", 150, "--masks", "head"] + end, STEPS[0])
-    say("STEP", 2, 5, STEPS[1])
+    # Two models when the person bends the head down to show its top: see above.
+    bends_file = work / "bends.json"
+    bends_file.unlink(missing_ok=True)
+    attempt([PY, ROOT / "tools/head_bends.py", args.video, "--save", bends_file], "başın eğildiği yer")
+    bends = json.loads(bends_file.read_text()) if bends_file.exists() else {"split": False, "bent": []}
     tool = ROOT / "out/bin/object_capture"
     if not tool.exists():
         tool.parent.mkdir(parents=True, exist_ok=True)
         run(["swiftc", "-O", ROOT / "tools/object_capture.swift", "-o", tool], "Object Capture aracı derlenemedi")
-    run([tool, frames, capture, "--detail", "full", "--masks", frames / "masks"], STEPS[1])
+    # (--masks must be a folder of its own pictures; --sensitivity high finds the places of nearly all frames.)
+    def model(folder: Path, into: Path) -> list:
+        return [tool, folder, into, "--detail", "full", "--masks", folder / "masks"]
+    two = bool(bends["split"])
+    whole_frames, whole = (work / "frames_whole", work / "oc_whole") if two else (frames, capture)
+    if two:
+        say("LOG", "baş eğik: " + ", ".join("%.0f-%.0f sn" % tuple(b) for b in bends["bent"]) + "; iki model kuruluyor")
+        two = attempt([PY, ROOT / "tools/video_frames.py", args.video, frames, "--count", 200, "--masks", "head",
+                       "--skip", " ".join("%.2f-%.2f" % tuple(b) for b in bends["bent"])] + end, "başın dik olduğu kareler")
+        run([PY, ROOT / "tools/video_frames.py", args.video, whole_frames, "--count", 300, "--masks", "head"] + end, STEPS[0])
+    else:
+        run([PY, ROOT / "tools/video_frames.py", args.video, whole_frames, "--count", 150, "--masks", "head"] + end, STEPS[0])
+    say("STEP", 2, 5, STEPS[1])
+    two = two and attempt(model(frames, capture) + ["--sensitivity", "high"], "başın dik olduğu bölümün modeli")
+    run(model(whole_frames, whole) + (["--sensitivity", "high"] if bends["split"] else []), STEPS[1])
     say("STEP", 3, 5, STEPS[2])
-    run([PY, ROOT / "tools/avatar_from_video.py", capture, "--frames", frames, "--out", item], STEPS[2])
+    two = two and attempt([PY, ROOT / "tools/avatar_from_video.py", capture, "--frames", frames, "--out", item], STEPS[2])
+    if not two:
+        run([PY, ROOT / "tools/avatar_from_video.py", whole, "--frames", whole_frames, "--out", item], STEPS[2])
     say("STEP", 4, 5, STEPS[3])
-    run([PY, ROOT / "tools/hair_from_capture.py", capture, "--frames", frames, "--avatar", item, "--name", "scan", "--texture", 2048, "--no-sheet"], STEPS[3])
+
+    def hair(model_: Path, frames_: Path, on: Path, name: str) -> list:
+        return [PY, ROOT / "tools/hair_from_capture.py", model_, "--frames", frames_, "--avatar", on, "--name", name, "--texture", 2048, "--no-sheet"]
+    for old in (item / "avatar").glob("*_own.rgba"):                         # join_hair.py's, from an earlier making
+        old.unlink()
+    if two:
+        # The whole video's hair on a copy of the avatar; then the two joined on the avatar itself.
+        crown = work / "crown"
+        shutil.rmtree(crown, ignore_errors=True)
+        crown.mkdir()
+        shutil.copytree(item / "avatar", crown / "avatar")
+        shutil.copy2(item / "result.pack", crown / "result.pack")
+        job = crown / "avatar" / "avatar.job"
+        job.write_text(job.read_text().replace(str(item / "avatar"), str(crown / "avatar")))
+        two = (attempt(hair(capture, frames, item, "scan"), STEPS[3]) and attempt(hair(whole, whole_frames, crown, "crownscan"), STEPS[3])
+               and attempt([PY, ROOT / "tools/join_hair.py", item / "avatar", capture, "--name", "scan", "--crown", crown / "avatar",
+                            "--crown-capture", whole, "--crown-name", "crownscan"], "saçların birleştirilmesi"))
+        shutil.rmtree(crown, ignore_errors=True)
+    if not two:
+        run(hair(whole, whole_frames, item, "scan"), STEPS[3])
+        capture = whole
     say("STEP", 5, 5, STEPS[4])
     finish(item, capture, args.name or args.video.stem, str(args.video))
     # How much of the teeth the gums leave bare, from the frames in which the person bares them towards the camera

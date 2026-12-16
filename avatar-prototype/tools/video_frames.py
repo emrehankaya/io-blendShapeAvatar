@@ -9,6 +9,7 @@ hand's motion. The video is cut into equal stretches and the sharpest frame of e
 --start leaves out the beginning of the video: a 3D reconstruction needs the head to hold still, and people
 often still move in the first seconds. --end leaves out everything from that second on: the seconds at the end in
 which the person bares the teeth towards the camera for tools/teeth_from_video.py must not go into the model.
+--skip leaves out stretches between (seconds, "36-47 60-62.5"): the head bent down (tools/head_bends.py).
 
 --masks writes, in <out folder>/masks, a grey picture per frame that is white where the person is (person) or
 where the head is: hair, face and neck (head). The phones' segmenter marks them. Object Capture takes them as
@@ -38,6 +39,7 @@ def main():
     ap.add_argument("--quality", type=int, default=96)
     ap.add_argument("--start", type=float, default=0.0, help="leave out the video's first seconds")
     ap.add_argument("--end", type=float, default=0.0, help="leave out the video from this second on (0: keep to the end)")
+    ap.add_argument("--skip", default="", help="stretches to leave out, in seconds: \"36-47 60-62.5\"")
     ap.add_argument("--masks", choices=["person", "head"])
     ap.add_argument("--inset", type=int, default=4, help="pixels the mask's edge is drawn in")
     a = ap.parse_args()
@@ -53,7 +55,10 @@ def main():
     first = int(round(a.start * rate))
     if a.end > a.start:
         total = min(total, int(round(a.end * rate)))
-    stretch = max(1, -(-(total - first) // a.count))
+    skip = [tuple(int(round(float(x) * rate)) for x in part.split("-")) for part in a.skip.split()]
+    out_of = lambda k: any(s < k <= e for s, e in skip)
+    stretch = max(1, -(-(total - first - sum(out_of(k) for k in range(first + 1, total + 1))) // a.count))
+    taken = 0
 
     kept = []
     best = None
@@ -65,12 +70,13 @@ def main():
         index += 1
         if index > total:
             break
-        if index <= first:
+        if index <= first or out_of(index):
             continue
+        taken += 1
         score = sharpness(frame)
         if best is None or score > best[0]:
             best = (score, index - 1, frame)
-        if (index - first) % stretch == 0:
+        if taken % stretch == 0:
             kept.append(best)
             best = None
     if best is not None:
