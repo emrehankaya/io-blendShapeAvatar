@@ -280,3 +280,26 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Pay, üretim sürerken çubuk ve yüzdeyle gösteriliyordu ve ilerleme sanıldı; artık yalnız bitince, adıyla yazılıyor.
 - Mac uygulamasında avatarların adı değiştirilebiliyor (kullanıcının isteği): üstteki kalem düğmesi ya da listede sağ tık, "Adını
   Değiştir…". Yalnız görünen ad değişiyor, klasör aynı kalıyor. Uygulamada denendi. Listedeki saat 3 saat ileri görünüyordu, düzeldi.
+- Videodan avatar üretimi yaklaşık iki kat hızlandı (kullanıcının isteği): IMG_1220 14 dk 15 sn → 6 dk 17 sn, IMG_1217 9 dk 19 sn → 4 dk 28 sn.
+  - İki Object Capture modeli, yüz ve iki saç işlemi artık aynı anda çalışıyor. Saç 95 → 32 sn, kare seçme 37 → 14 sn: hesap
+    çekirdeklere bölündü, çıktı bayt bayt aynı. İkinci model (yalnız tepe saçı için) 296 yerine 212 kareyle kuruluyor.
+  - Kalite iki videoda altı açıdan yan yana bakıldı: fark yok. Object Capture aynı karelerle bile her çalışmada biraz farklı model
+    kuruyor; bir denemede kulak arkasında saç parçası ve boyunda gri leke çıktı. Sırayla çalıştırınca da aynısı çıkıyor.
+  - Testler 22/22. Yeni akış yedi durumda taklit araçlarla denendi; uygulamanın düğmesinden henüz üretim yapılmadı.
+- Mac uygulamasında avatarın vertex haritasına bakılabiliyor (kullanıcının isteği): avatarın üstünde "Avatar", "Avatar + ağ", "Ağ",
+  "Noktalar" seçicisi; yanında parça parça vertex ve üçgen sayıları, blendshape sayısı. Ağ avatarın kendi çizim verisinden, yüzle
+  birlikte hareket ediyor.
+  - IMG_1220'de 81.485 vertex, 144.191 üçgen; bunun yarısından fazlası saç (48.234 vertex). Yüz 9.547 vertex.
+  - Ağ kapalıyken görüntü beş avatarda bayt bayt aynı; açıkken de 60 kare/sn, bellek birikmiyor. Testler 22/22, üç uygulama derlendi.
+  - Ağ bir kusuru gösterdi: IMG_1220'nin kulağının yanında havada duran küçük bir saç parçası var. Düzeltilmedi.
+- Saç için texture baking denendi (kullanıcının fikri; IMG_1220, geçici bir çizici kopyasında, projeye girmedi).
+  - Object Capture'ın hazır normal haritası tek başına neredeyse görünmüyor: kabartması az (ortanca 1,7°), saçın %60'ı videodaki
+    kendi ışığıyla çiziliyor, koyu saç da ışığı az dağıtıyor.
+  - Fotoğraftan tellerin yönü çıkarılıp parıltı o yöne göre çizilince saç ışığa tepki veriyor. Fazlası ıslak duruyor; ölçülü hâli
+    telleri biraz belirginleştiriyor ama yanlarda kırağı gibi noktalar kalıyor. Önce/sonra videosu: `out/sac_baking/`.
+  - Saçtaki asıl sorun ışık değil, dokunun kendisi: tepede bulanık ve gri bölge, alında saçtan kalan izler.
+- Saçın üçgen sayısı azaltıldı, deneme (kullanıcının isteği): `tools/thin_hair.py`. Görünmeyen üçgenleri atıyor, kalanını seyreltiyor;
+  vertex'ler yerinden oynamıyor, doku değişmiyor. Seyreltme Filament paketindeki meshoptimizer ile (MIT).
+  - IMG_1220'nin kopyasında saç 91.035 → 15.000 üçgen, avatar 144.191 → 68.156; yüzey en çok 0,44 mm oynuyor. Dört açıdan yan yana
+    bakıldı, gözle ayırt edilmiyor. Çizicinin belleği 530 → 433 MB (üç ölçümün ortancası).
+  - Mac kitaplığına ayrı bir avatar olarak kondu ("az poly"); asıl avatar değişmedi. Üretim düğmesine eklenmedi, telefonlarda denenmedi.

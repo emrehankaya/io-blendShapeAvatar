@@ -3603,8 +3603,14 @@ bağlı), kamera ve iki Python aracı.
   resim, saç ayrıca `hair.usdz` / `hair.glb`). Kitaplık `out/mac_app/avatars/<klasör>/`'de (kişi resimleri
   depoya girmez; yol boşluksuz olmalı, çizicinin iş dosyası yolları sözcük sözcük okuyor). Var olan bir avatar
   `mac_make_avatar.py adopt <avatar_from_video çıktısı> <Object Capture klasörü> <kitaplık klasörü>` ile eklenir.
-  Her aracın süresi üretim ekranında canlı akar (bitince toplamdaki payı da yazılır), çıktı satırları da kaçıncı saniyede
+  Her aracın süresi üretim ekranında canlı akar (başlangıcıyla), çıktı satırları da kaçıncı saniyede
   geldiklerini gösterir. Süreler avatarın klasöründe saklanır (`timings.json`) ve avatarın "Ayrıntılar" penceresinde durur (listede sağ tık ya da üstteki ⓘ).
+  Birbirini beklemeyen araçlar aynı anda çalışır: iki Object Capture modeli, yüz (ikinci model sürerken), iki saç. Ağır doku
+  hesapları çekirdeklere bölünür (`avatarproto/spread.py`); çıktı tek çekirdektekiyle bayt bayt aynıdır. İkinci model yalnız
+  tepe saçını verdiği için başın dik olduğu bölümden yarı kare alır (`video_frames.py --sparse`).
+- **Ağ görünümü.** Avatarın üstündeki seçici: "Avatar", "Avatar + ağ", "Ağ", "Noktalar". Çizici ağı avatarın kendi
+  vertex'lerinden çizer (`Renderer::setMeshView`, `mesh.mat`), yani ifadelerle ve başla birlikte hareket eder; yanında parça
+  parça vertex ve üçgen sayıları durur (`meshParts`). Malzemesi yalnız Mac paketinde. Araçlarda: işe `meshview 1|2|3` satırı.
 - **Örnek seslerle konuşma.** Uygulamanın on örnek sesi (ve istenen bir WAV) `mel2blendshape.mlpackage` ile
   (Core ML; uygulama paketine derlenir) ya da ortak C++ yolu (`core/src/speech.cpp`, telefonların bugün
   kullandığı) ile blendshape'e çevrilir ve sesle birlikte oynatılır (`SpeechPlayback`, sesin saati).
