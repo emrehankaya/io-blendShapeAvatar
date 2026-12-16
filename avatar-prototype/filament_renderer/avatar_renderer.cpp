@@ -1528,7 +1528,10 @@ Renderer::~Renderer() {
     Impl& s = *impl;
     if (s.engine) {
         // Filament insists on this order: the renderable, then its material instances, then
-        // the materials; the engine releases everything else.
+        // the materials. The renderer, the view, the scene and the swap chain are destroyed here as well: left to the
+        // engine, each avatar, scene or look shown left a window-sized block of the GPU's memory behind for as long as the
+        // app ran (12.8 MB in a 1782 x 1794 window), and the old windows' surfaces stayed longer (16 Dec 2026). The engine
+        // releases the rest (buffers, textures, lights).
         if (s.loaded) {
             s.scene->remove(s.avatarEntity);
             s.engine->destroy(s.avatarEntity);
@@ -1545,6 +1548,11 @@ Renderer::~Renderer() {
         for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
         for (auto* mi : s.instances) s.engine->destroy(mi);
         for (auto* m : s.materialList) s.engine->destroy(m);
+        s.engine->destroy(s.renderer);
+        s.engine->destroy(s.view);
+        s.engine->destroy(s.scene);
+        s.engine->destroy(s.swapChain);
+        s.engine->flushAndWait();
         Engine::destroy(&s.engine);
     }
     delete impl;
