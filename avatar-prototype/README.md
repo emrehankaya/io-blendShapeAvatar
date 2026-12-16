@@ -479,7 +479,7 @@ bağlar; `Sources/FilamentBridge.{h,mm}` Swift'e açar.
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-ios.tgz
 .venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi; kirpikler dahil)
 .venv/bin/python tools/export_core.py scenes       # assets/core/scenes/ (üç sahne: ayar metni + ışık + 512 px arka plan)
-for m in skin eye mouth lash lidshade hair; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade tear lidback hair; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/
 
 ./core/build.sh && ./core/build/avatar_cli assets/core/template_ict.pack out/core_fixture/ad/texture_input.pack "$PWD/assets/core/render_ict" "$PWD/out/core_fixture/ad/avatar"
@@ -1706,7 +1706,7 @@ Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köp
 # Bir kez: Filament'in Android yerel paketi (87 MB) assets/filament-android/ altına açılır:
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-android-native.tgz
 A=android-app/app/src/main/assets
-for m in skin eye mouth lash lidshade hair; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade tear lidback hair; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
 cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
 
@@ -4397,6 +4397,62 @@ yalnız renkleri kişinin. Dilin biçimi ve diş aralarındaki diş eti uçları
 ```bash
 .venv/bin/python tools/own_teeth.py <video> <avatar klasörü> <yeni avatar klasörü> --name "..." --tongue dil.json --sheet ayrilan.jpg
 ```
+
+## Saç: iki modelden (15 Aralık 2026)
+
+Kendini çeken kişi tepesini başını eğerek gösteriyor; kısa ve dik duran saç o sırada öne dökülüyor. Object Capture başı tek
+katı cisim saydığı için bütün videodan kurulan modelde perçem yassı bir yumruya dönüyor, şakakta da farklı ışıklı karelerin
+birleştiği açık bir çizgi kalıyordu. Yalnız başın dik olduğu bölümden (ilk 36 sn, 200 kare, `--sensitivity high`) kurulan
+modelde ön ve yanlar iyi, ama tepe yok.
+
+`tools/join_hair.py` ikisini birleştirir. Saçlar baş tepesi ortada olan bir diske açılır (dikişsiz); her modelin kafatasından
+yüksekliği ve rengi orada karşılaştırılır:
+- Ön ve yanlar dik modelden olduğu gibi. Tepe bütün videonun modelinden; yüksekliği ve rengi ilkine uydurulur.
+- **Hiç görünmeyen arka tahmindir:** yükseklik çevresinden enseye pürüzsüz iner, ton yandaki saçın yukarıdan aşağı değişimini
+  izler, teller çizilir. (Yandan doku kopyalamak denendi; kenarları belli oluyordu.)
+- Dik duran saça sinen duvar aydınlığı azaltılır, teller çizilir; kulak arkasında kafadan ayrık duran parçalar kırpılır.
+
+```bash
+V=<video>; O=out/<ad>
+.venv/bin/python tools/video_frames.py $V $O/dik/frames --count 200 --masks head --end <başın eğildiği saniye>
+.venv/bin/python tools/video_frames.py $V $O/sik/frames --count 300 --masks head
+out/bin/object_capture $O/dik/frames $O/dik/oc --detail full --masks $O/dik/frames/masks --sensitivity high     # sik için de
+.venv/bin/python tools/avatar_from_video.py $O/dik/oc --frames $O/dik/frames --out $O/dik/made
+cp -R $O/dik/made $O/tepe_made
+.venv/bin/python tools/hair_from_capture.py $O/dik/oc --frames $O/dik/frames --avatar $O/dik/made --name scan --texture 2048 --no-sheet
+.venv/bin/python tools/hair_from_capture.py $O/sik/oc --frames $O/sik/frames --avatar $O/tepe_made --name tepe --texture 2048 --no-sheet
+.venv/bin/python tools/join_hair.py $O/dik/made/avatar $O/dik/oc --crown $O/tepe_made/avatar --crown-capture $O/sik/oc
+.venv/bin/python tools/mac_make_avatar.py adopt $O/dik/made $O/dik/oc out/mac_app/avatars/<ad> --name "<ad>"
+```
+
+**Uygulamanın düğmesinde.** "Videodan yeni avatar" (`mac_make_avatar.py make`) yukarıdakileri kendisi yapar:
+- `tools/head_bends.py` başın öne eğildiği bölümleri bulur (yüz 18°'den çok aşağı bakıyor, ya da yüz yana dönmeden kayboluyor).
+  En az 3 sn eğik ve iki yanı da görülen 12 sn dik bölüm varsa iki model kurulur; yoksa eskisi gibi tek model.
+- Adımlardan biri olmazsa ya da saç uzunsa (kulak memesinin 35 mm altına iniyorsa) bütün videonun modeliyle devam eder.
+- Çizilen tellerin ve koyulaştırmanın gücü, saça sinen duvar aydınlığına göre: düz yatan saçta yalnız ipucu kadar.
+
+İki videoyla baştan sona denendi: yeni kişi 9 dk 19 sn, ana avatarın videosu (IMG_1183) 8 dk 38 sn. Ana avatarda arkadaki delik
+kapandı; perçem dokusu eski tek modelinkinden biraz daha yumuşak. Kitaplıktaki IMG_1183 avatarlarına dokunulmadı. Uzun saç
+gerçek bir videoyla denenmedi, telefonda denenmedi.
+
+## Islak göz (15 Aralık 2026)
+
+Göz akının cilası zayıf ve pürüzlüydü (clear coat 0,22, pürüzlülük 0,30): yansıma dağılıyor, beyaz mat plastik gibi
+duruyordu. Gerçek gözde beyazı parlatan, üstündeki gözyaşı tabakasının yansımasıdır. Hepsi ortak çizicide, avatar yeniden
+yapılmadan:
+
+- **`eye.mat`:** tabaka bütün gözde (clear coat 1,0; pürüzlülük korneada 0,04, beyazda 0,16). Beyazın üstünde yüzeyi hafif
+  dalgalı, yoksa porselen gibi duruyor. Korneanın dibindeki sığ olukta tabaka korneaya doğru yatık (`groove`, 0,28 radyan):
+  irisin yanındaki parıltı oradan gelir. Göz akı 1,7 kat açıldı ve renginin yarısı nötre çekildi (fotoğraftaki değer kapak
+  gölgesini de içeriyor, çizici o gölgeyi ayrıca çiziyor); köşelere doğru hafif pembe.
+- **`tear.mat`:** alt kapakla göz küresi arasındaki nem çizgisi (0,55 mm), kapak gölgesinin kabuğu üstünde. Kendi rengi yok,
+  yalnız yansıttığı çizilir.
+- **`lidback.mat`:** yandan bakınca dış köşede kapakla küre arasından kafanın boş içi görünüyordu (siyah bir kırıntı; eskiden
+  de vardı). Aynı kabuk kürenin 4 mm arkasında pembe, nemli doku olarak çiziliyor.
+- Son iki malzeme yoksa o parçalar atlanır.
+
+Bakılan: iki avatar, dört sahne, önden ve iki yandan, yarı kapalı göz. Ofis sahnesinde göz akının yanağa göre parlaklığı
+0,41'di; ara ayarda (1,45 kat) 0,65 ölçüldü, son ayar ayrıca ölçülmedi. Testler 22/22. Telefonda denenmedi.
 
 ## Sahne ve ışık (Filament)
 

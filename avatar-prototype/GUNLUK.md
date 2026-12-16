@@ -205,3 +205,61 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
     sık hali denendi; kullanıcı eski görünümü daha güzel buldu. Oturuş korundu, görünüm eski kirpiklerinki.
   - Yedi avatarda bakıldı; yeniden yapmak gerekmiyor. Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi.
     Önce/sonra videosu çizildi.
+- Cartoon görünüm eklendi (kullanıcının isteği): aynı avatar istenirse gerçekçi, istenirse oyun karakteri gibi çiziliyor.
+  - Ortak çizici karakteri kişinin kendi avatarından türetiyor: büyük gözler, boyanmış ten, kişinin kaşı, sakalı, göz ve
+    saç rengi, tutam tutam saç. Blendshape'lerin hepsi çalışıyor; yeniden çekim gerekmiyor.
+  - Üç uygulamada "Gerçekçi | Cartoon" seçimi; seçim avatarla saklanıyor, video ve küçük resim de ona uyuyor.
+  - Gerçekçi görünüm bayt bayt aynı kaldı. Testler 22/22 (biri yeni); üç uygulama derlendi. Mac'te ve iPhone simülatöründe
+    denendi; telefonlarda denenmedi. Yan yana konuşma videosu çizildi.
+  - Açık: fotoğraftan yapılan uzun saç cartoon'da da parçalı.
+- iPhone'da sahne düğmeleri dar ekranda iki satıra kırılıyordu ("Stüdyo" eklendiğinden beri); düzeldi.
+- Kullanıcı cartoon görünümü çok kötü buldu. Gerçekçi kafayı bükme yolu bırakılıyor; yerine ne yapılabileceği araştırıldı.
+  - Rapor: `reports/Oyun tarzı cartoon avatar yöntemleri.md`. Öneri: sanatçının yaptığı bir cartoon kafa ve parça kitaplığı;
+    telefon kişiyi ölçüp parçaları seçiyor. Önce küçük bir deneme. Karar kullanıcıda.
+- Kullanıcının kararı: cartoon, oyun kahramanı tarzında (Memoji gibi değil), her şey bizden ve cihazda; önce tek karakter,
+  onaylanmadan projeye girmeyecek. Ayrı bir atölyede (`cartoon_lab/`) ilk karakter tasarlandı: temiz şablondan yontulan
+  kafa, boyanmış deri ve sakal, tutam tutam saç, modellenmiş kaş, ceket. İfadeler ve ses çalışıyor; konuşma videosu çizildi.
+  Saç, sakal ve renkler şimdilik elle ayarlı. Başka kişide ve telefonda denenmedi; onay bekleniyor.
+- Kahraman Mac uygulamasında denenebiliyor (kullanıcının isteği): "Görünüm" kartında üçüncü seçenek. İlk seçişte karakter
+  yaklaşık 20 saniyede hazırlanıyor; iki konuşma motoruyla da konuşuyor, sahneler ve ışık onunla da çalışıyor. Canlı yüz ve
+  "Elle dene" bu görünümle denenmedi. Yalnız Mac'te; telefonlar ve ortak çizici değişmedi. Saç, sakal ve renkler hâlâ tek kişiye göre ayarlı.
+- Gerçekçi avatarın gözleri artık ıslak (kullanıcının isteği: beyazı parlatan, gözyaşının yansımasıdır). Göz akı mat
+  plastik gibiydi; parlak cila yalnız irisin üstündeydi.
+  - Bütün gözü aynı gözyaşı tabakası örtüyor; irisin çevresindeki sığ oluk ve alt kapaktaki nem çizgisi de ışığı yansıtıyor.
+  - Göz akı açıldı, morumsu tonu azaldı; köşelere doğru hafif pembe.
+  - Yandan bakınca göz küresiyle kapak arasında görünen siyah boşluk kapatıldı (önceden de vardı).
+  - Avatarı yeniden yapmak gerekmiyor. Testler 22/22; üç uygulama derlendi. Mac uygulamasında iki konuşma motoruyla
+    bakıldı (59 kare/sn); telefonlarda denenmedi. Önce/sonra görseli ve konuşma videosu çizildi.
+- Yeni bir videodan ikinci kişinin avatarı üretildi (kullanıcının isteği; ana avatarla aynı yol). Yüz, kaş, sakal ve kulaklar
+  videodakine yakın; Mac kitaplığında "IMG_1217".
+  - Saç ilk denemede yassı ve parçalı çıktı: kişi tepesini göstermek için başını eğince dik duran perçem dökülüyor, Object
+    Capture iki hali tek biçime eritiyor. Kafa modeli iki kez kuruldu (bütün video ve yalnız başın dik olduğu 36 saniye) ve
+    saçlar birleştirildi (`tools/join_hair.py`): ön ve yanlar birinden, tepe ötekinden.
+  - Başın arkası hiçbir karede yok; orası artık delik değil, yandaki saçın tonuyla ve çizilmiş tellerle dolduruluyor (tahmin).
+  - Dişler şablonun: videoda diş görünmüyor. Ağız yandan açıkken arka azı dişleri fazla aydınlık (bütün avatarlarda).
+  - Birleştirme uygulamanın "Videodan yeni avatar" düğmesinde (kullanıcının onayı): araç başın eğildiği bölümü kendisi buluyor;
+    yoksa, saç uzunsa ya da bir adım olmazsa eskisi gibi tek model. Üretim yaklaşık 9 dakika. İki videoyla baştan sona
+    denendi; ana avatarın videosunda da arkadaki delik kapandı. Telefonda denenmedi. Konuşma videosu çizildi.
+
+## 16 Aralık 2026
+
+- Kullanıcı Mac uygulamasının belleğinin arttığını gördü; nedeni ölçüldü. Açık uygulama 823 MB idi (14 Aralık'ta
+  yaklaşık 490). `footprint`/`vmmap` ile dışarıdan, ayrıca aynı çiziciyi aynı boyutta pencerede çalıştıran geçici bir programla bakıldı.
+  - En büyük neden avatar, sahne ya da görünüm değiştirmek: çizici her seferinde yeniden kuruluyor ve eskisinden kalıntı kalıyor.
+    Açık uygulamada yaklaşık 250 MB: 8 ekran boyu GPU bloğu (102 MB) ve fazladan 12 pencere yüzeyi (147 MB).
+    - Çizici kapanırken görünümü, çizim nesnesini ve pencere bağlantısını kendisi silmiyor, motora bırakıyor. Geçici bir kopyada
+      açıkça silinince GPU blokları hiç birikmedi, yüzeyler en çok 6'da kaldı. 14 ve 15 Aralık sürümlerinde de var; yeni değil.
+  - Yeni özelliklerin payı (aynı pencere, üç ölçümün ortancası): IMG_1217'nin tepe saçı +66 MB, kişinin kendi dişleri +36 MB
+    (iki 2048² doku), Kahraman görünümü gerçekçiye göre +200 MB (yalnız seçiliyken). Islak göz: ölçülebilir fark yok.
+  - Sabit pay: tek avatar, temiz açılışta çizici 425–490 MB. 4 kat kenar yumuşatma kapatılınca bellek düşmedi; 14 Aralık'taki
+    "kalan büyük pay kenar yumuşatma" notu yanlıştı. Gölge haritası yaklaşık 63 MB, pencere boyuna bağlı pay yaklaşık 68 MB.
+  - Telefonlarda ölçülmedi; kapanış kodu ortak.
+- Kalıntı düzeldi (kullanıcının onayı): gerçekçi çizici de Kahraman'ınki de kapanırken görünümü, sahneyi, çizim nesnesini ve
+  pencere bağlantısını artık kendisi siliyor.
+  - Aynı 9 değişim (avatar ve görünüm): eski kodla 802 MB ve 19 pencere yüzeyi, yenisiyle 548 MB ve 6 yüzey. Mac uygulamasında 8 değişimden sonra
+    554 MB, fazladan blok ya da yüzey yok.
+  - Görüntü dört avatarda, iki sahnede bayt bayt aynı. Testler 21/21; üç uygulama derlendi; telefonlarda denenmedi.
+- Cartoon görünümü kaldırıldı (kullanıcının isteği; 15 Aralık'ta çok kötü bulmuştu): ortak çizici, üç uygulama, araçlar ve testi.
+  Mac'te Gerçekçi ve Kahraman kaldı, telefonlarda yalnız gerçekçi. Son hali `out/cartoon_kaldirildi/` içinde yedekli (depoda değil).
+- Oyun kahramanı ayrı bir dala taşındı (kullanıcının isteği): `prototype-hero`. Ana çalışma dalında (`prototype`) ve Mac
+  uygulamasında artık yalnız gerçekçi avatar var; "Görünüm" kartı kalktı. Testler 21/21, Mac uygulaması derlendi ve açıldı.
