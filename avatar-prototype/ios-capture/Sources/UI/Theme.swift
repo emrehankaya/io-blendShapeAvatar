@@ -48,14 +48,17 @@ struct OverlayChip: View {
     var systemImage: String? = nil
     var tint: Color = .white
     var filled = false
+    /// For several side by side on a narrow screen (the four scenes on an iPhone 13).
+    var compact = false
 
     var body: some View {
         HStack(spacing: 6) {
             if let systemImage { Image(systemName: systemImage) }
             Text(text)
         }
-        .font(.subheadline.weight(.medium))
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .lineLimit(1).fixedSize()
+        .font((compact ? Font.footnote : .subheadline).weight(.medium))
+        .padding(.horizontal, compact ? 10 : 14).padding(.vertical, 8)
         .foregroundStyle(filled ? Color.black : tint)
         .background {
             if filled { Capsule().fill(Color.white) } else { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }

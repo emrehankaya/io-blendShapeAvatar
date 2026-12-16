@@ -270,10 +270,12 @@ struct SpeakingScreen: View {
                     .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
             }
             .accessibilityLabel("Yeni çekim")
-            Spacer()
-            ForEach(AvatarScene.scenes, id: \.key) { item in
-                Button { scene = item.key } label: { OverlayChip(text: item.label, filled: scene == item.key) }
-                    .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                ForEach(AvatarScene.scenes, id: \.key) { item in
+                    Button { scene = item.key } label: { OverlayChip(text: item.label, filled: scene == item.key, compact: true) }
+                        .buttonStyle(.plain)
+                }
             }
         }
         .padding(.horizontal, 16)
