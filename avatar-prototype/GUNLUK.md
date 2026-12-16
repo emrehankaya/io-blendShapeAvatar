@@ -263,3 +263,20 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   Mac'te Gerçekçi ve Kahraman kaldı, telefonlarda yalnız gerçekçi. Son hali `out/cartoon_kaldirildi/` içinde yedekli (depoda değil).
 - Oyun kahramanı ayrı bir dala taşındı (kullanıcının isteği): `prototype-hero`. Ana çalışma dalında (`prototype`) ve Mac
   uygulamasında artık yalnız gerçekçi avatar var; "Görünüm" kartı kalktı. Testler 21/21, Mac uygulaması derlendi ve açıldı.
+- IMG_1217 dişlerini göstererek gülünce dudağın altında koyu kırmızı bir leke çıkıyordu (kullanıcının ekran görüntüsü). Alt diş eti
+  idi: alt dudak inince dudak altı çukurunun derisi geriye gidiyor, çukuru derin olan bu kişide diş etine değip geçiyordu.
+  - Ortak çizici artık her ifadede diş etini ve diş köklerini dış derinin arkasında tutuyor; ağzın açıklığından görünenler aynı.
+  - Dört avatar, 46 ağız ifadesi, önden ve yandan tarandı: deriden çıkan diş eti kalmadı. Öteki üç avatarda zaten yoktu.
+  - Yeni test: çukuru yapay olarak derinleştirilmiş avatarda eski çizici kalıyor (697 piksel), yenisi geçiyor (0). Testler
+    22/22; üç uygulama derlendi; telefonlarda denenmedi. Önce/sonra videosu çizildi (`out/dis_eti/`).
+- Mac uygulaması: "Kamerayı aç" avatarın sağ üst köşesine taşındı (kullanıcının isteği: panelde her seferinde kaydırmak gerekiyordu).
+  Kamera açıkken görüntü, "Dinlenme yüzü" ve "Kapat" da orada; panelden kamera kartı kalktı. Kamera açılarak denenmedi.
+- Mac uygulaması avatar yaparken artık her aracın süresini gösteriyor (kullanıcının isteği): beş adımın altında çalışan bütün
+  araçlar ve süreleri canlı akıyor, bitince toplamdaki payları da yazıyor. Süreler avatarla saklanıyor; listede avatara sağ tıklayınca
+  (ya da üstteki ⓘ) açılan "Ayrıntılar" penceresinde duruyor ve metin olarak kopyalanabiliyor. Bu değişiklikten önce yapılan avatarlarda süre yok.
+  - Birkaç saniyelik taklit araçlarla beş durumda denendi (iki model, tek model, uzun saç, hata, durdurma).
+  - Kullanıcı uygulamanın düğmesiyle yeni bir videodan avatar yaptı (IMG_1220): 14 dk 15 sn. Kareler 1 dk 37 sn, iki Object Capture
+    modeli 7 dk 24 sn, yüz ve kafa 59 sn, saç 4 dk 05 sn, son dokunuşlar 10 sn.
+  - Pay, üretim sürerken çubuk ve yüzdeyle gösteriliyordu ve ilerleme sanıldı; artık yalnız bitince, adıyla yazılıyor.
+- Mac uygulamasında avatarların adı değiştirilebiliyor (kullanıcının isteği): üstteki kalem düğmesi ya da listede sağ tık, "Adını
+  Değiştir…". Yalnız görünen ad değişiyor, klasör aynı kalıyor. Uygulamada denendi. Listedeki saat 3 saat ileri görünüyordu, düzeldi.

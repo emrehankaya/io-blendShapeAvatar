@@ -3603,6 +3603,8 @@ bağlı), kamera ve iki Python aracı.
   resim, saç ayrıca `hair.usdz` / `hair.glb`). Kitaplık `out/mac_app/avatars/<klasör>/`'de (kişi resimleri
   depoya girmez; yol boşluksuz olmalı, çizicinin iş dosyası yolları sözcük sözcük okuyor). Var olan bir avatar
   `mac_make_avatar.py adopt <avatar_from_video çıktısı> <Object Capture klasörü> <kitaplık klasörü>` ile eklenir.
+  Her aracın süresi üretim ekranında canlı akar (bitince toplamdaki payı da yazılır), çıktı satırları da kaçıncı saniyede
+  geldiklerini gösterir. Süreler avatarın klasöründe saklanır (`timings.json`) ve avatarın "Ayrıntılar" penceresinde durur (listede sağ tık ya da üstteki ⓘ).
 - **Örnek seslerle konuşma.** Uygulamanın on örnek sesi (ve istenen bir WAV) `mel2blendshape.mlpackage` ile
   (Core ML; uygulama paketine derlenir) ya da ortak C++ yolu (`core/src/speech.cpp`, telefonların bugün
   kullandığı) ile blendshape'e çevrilir ve sesle birlikte oynatılır (`SpeechPlayback`, sesin saati).
