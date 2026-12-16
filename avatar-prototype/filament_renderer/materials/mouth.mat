@@ -1,26 +1,51 @@
 // Teeth, gums and tongue. `shade` is how much light the back of the mouth gets in this pose, `front` how much
 // the front of it gets (the teeth right behind the lips); the vertex colour's green says where between the two
 // a point is (1 = front). `picture`: the person's own teeth where the avatar has them, else one white texel. The renderer sets all three (avatar_renderer.cpp, mouthDepth and setWeights).
+//
+// The inside of a mouth is always wet: a thin film of saliva lies over the teeth, the gums and the tongue, and what makes
+// teeth look like teeth is the small sharp light mirrored in it, more than their paint. Until 16 Dec 2026 the teeth had
+// only their own surface (roughness 0.3) and looked dry, like chalk or a plaster cast (the user). So a clear coat is the
+// film: `wet` how much of it there is, `film` how rough its surface (the renderer sets both, smoother over the teeth than
+// over the gums and the tongue). The film's surface is not quite even: it is drawn with shallow waves a few millimetres
+// long, so that a window in it bends a little as on a real tooth instead of standing as on porcelain (shorter, steeper waves
+// broke the lights up into crinkled foil).
+// It mirrors only the light that gets into the mouth: as much of the film as of `shade`'s light, none at the throat.
 material {
     name : mouth,
     shadingModel : lit,
     requires : [ color, uv0 ],
     flipUV : false,
+    specularAmbientOcclusion : simple,
     parameters : [
         { type : sampler2d, name : picture },
         { type : float3, name : baseColor },
         { type : float, name : roughness },
         { type : float, name : shade },
-        { type : float, name : front }
+        { type : float, name : front },
+        { type : float, name : wet },
+        { type : float, name : film }
     ]
 }
 fragment {
+    // The slope of the film: shallow waves running every way, one to three millimetres long. Laid on the
+    // mesh's uv (on the template's teeth and gums one unit of uv is some 160 mm), so that they move with the teeth.
+    vec2 unevenness(vec2 uv) {
+        vec2 q = uv * 160.0;                                     // millimetres
+        return 0.022 * vec2(cos(dot(q, vec2(2.3, 1.2)) + 0.7), sin(dot(q, vec2(-1.1, 2.5)) + 2.1))
+             + 0.010 * vec2(cos(dot(q, vec2(5.6, -2.0)) + 4.0), sin(dot(q, vec2(1.9, 6.3)) + 1.3));
+    }
     void material(inout MaterialInputs material) {
-        prepareMaterial(material);
         float shade = mix(materialParams.shade, materialParams.front, getColor().g);
+        // The film's waves, and less of them where the surface is seen edge on (there a leaning film mirrors nothing).
+        float facing = smoothstep(0.1, 0.5, abs(dot(getWorldGeometricNormalVector(), getWorldViewVector())));
+        material.clearCoatNormal = normalize(vec3(unevenness(getUV0()) * facing, 1.0));
+        prepareMaterial(material);
         material.baseColor.rgb = materialParams.baseColor * texture(materialParams_picture, getUV0()).rgb * shade;
         material.roughness = materialParams.roughness;
         material.reflectance = 0.5;
         material.ambientOcclusion = shade;                       // baked AO is for a shut mouth; ignore it here
+        // `shade` runs from 0.22 (the lips shut) to 0.85 (the front teeth in full light).
+        material.clearCoat = materialParams.wet * smoothstep(0.22, 0.85, shade);
+        material.clearCoatRoughness = materialParams.film;
     }
 }

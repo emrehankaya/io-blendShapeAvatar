@@ -2066,8 +2066,15 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 mi->setParameter("roughness", p.roughness);
                 mi->setParameter("shade", 1.0f);
                 mi->setParameter("front", 1.0f);
+                const bool teeth = p.name.find("Teeth") != std::string::npos || p.name.find("teeth") != std::string::npos;
+                // The film of saliva (mouth.mat, 16 Dec 2026): smooth and full over the enamel, which mirrors small sharp
+                // lights; rougher and less over the gums and the tongue, whose surface is soft and, on the tongue, furred.
+                if (mats["mouth"]->hasParameter("wet")) {
+                    mi->setParameter("wet", teeth ? 1.0f : 0.7f);
+                    mi->setParameter("film", teeth ? 0.06f : 0.2f);
+                }
                 s.mouthInstances.push_back(mi);
-                s.mouthIsTeeth.push_back(p.name.find("Teeth") != std::string::npos || p.name.find("teeth") != std::string::npos);
+                s.mouthIsTeeth.push_back(teeth);
             }
             instances.push_back(mi);
         }
