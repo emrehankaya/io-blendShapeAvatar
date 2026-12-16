@@ -4502,6 +4502,35 @@ göz kırpmanın altında kalır. Duygu verilene kadar kapalıdır, hiçbir şey
 Bakılan: IMG_1183, beş duygu önden ve 25°'den, konuşmasız ve konuşurken video; Mac uygulamasında beş düğme. Testler 22/22.
 Telefon uygulamalarında düğme yok, denenmedi. Bu avatarda mutlu ifade hafif kalıyor. Görsel ve videolar: `out/moods/`.
 
+## Konuşurken baş hareketi (16 Aralık 2026)
+
+Avatar ses dosyasıyla konuşurken başını konuşmaya göre oynatır (`avc_controller_head_pose`, ortak denetleyicide): sapma
+(yana dönüş), eğim (aşağı) ve yatma derece olarak, `avatar::Renderer::setHeadPose` için. Konuşma klibinin kendisinden
+hesaplanır: çene ve alt dudak açıklığı son 0,7 sn'nin ortalamasını aştığında vurgu sayılır ve baş o hecede hafifçe eğilir;
+ses sürdükçe yavaş dönüş, eğim ve yatma dalgaları genişler. Klibin ilk yarım saniyesinde girer, son 0,6 sn'sinde çıkar;
+klip çalmıyorken 0 (sessizken baş durur). Vurgu ve ses beş noktada, ±0,1 sn'de ortalanır: tek kareden bakınca sakin baş bile
+saniyede 36° ile eğiliyordu.
+
+| Tarz | Dönüş | Eğim | Yatma | Tempo | Vurguda eğilme | Hecelerle zıplama | Vurguda sallama | Çene |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Calm | 6° | 2,5° | 2,5° | 0,6 | 1,8° | – | – | 1° aşağı |
+| Happy | 12° | 4,5° | 7° | 1,0 | 3,5° | 0,6° | – | 1,5° yukarı |
+| Excited | 19° | 7° | 8° | 1,5 | 6° | 1,8° | 1,5° | 2° yukarı |
+| Super Excited | 28° | 10° | 11° | 2,1 | 9° | 3,2° | 4° | 3° yukarı |
+
+Bir örnek klipte en hızlı eğilme: Calm 14°/sn, Happy 30, Excited 51, Super Excited 116; Super Excited'in dönüşü 146°/sn'ye
+çıkıyor (vurgudaki sallama).
+
+- **Mac uygulaması:** "Konuşurken baş" kartı (`mac-app/Sources/UI/HeadMotionCard.swift`): dört tarz, "Hareket" miktarı (%25–150),
+  kapatma anahtarı. Önceki "Konuşurken başını oynatsın" anahtarı ve sabit dalgalar (40°, 18°, 12°; susarken üçte biri)
+  kaldırıldı. Ses yarıda durdurulursa baş uygulamada yumuşakça yerine döner. Dışa aktarılan konuşma videosu seçili tarzı
+  kullanır (`tools/avatar_video.py --head-style calm|happy|excited|super`).
+- `core/build/mood_cli` baş pozlarını da yazar (`[<clip.f32> [<tarz> <head.f32>]]`); bir klip verildiğinde çıktı klip kadar
+  sürer.
+
+Bakılan: IMG_1183, aynı iki ses dosyasıyla dört tarz yan yana (`out/head_styles/bas_tarzlari.mp4`). Testler 22/22; üç
+uygulama derlendi. Uygulamada sesle denenmedi; telefonlarda düğme yok.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve

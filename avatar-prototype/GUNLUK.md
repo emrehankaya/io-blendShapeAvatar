@@ -319,3 +319,12 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Ortak C++ denetleyicide; telefonlar aynı kodu kullanıyor ama henüz düğmeleri yok. Duygu seçilmeyince eski davranış birebir aynı.
   - Testler 22/22; üç uygulama derlendi, Mac uygulamasında beş duygu denendi. Konuşma ve duygu birlikte yalnız videoda denendi, uygulamada değil.
     Beş duygunun yan yana görseli ve iki video (konuşmasız, konuşurken) çizildi. Bu avatarda mutlu ifade hâlâ biraz hafif.
+- Konuşurken baş hareketi tarzlara ayrıldı (kullanıcının isteği). Mac uygulamasının yan panelinde yeni "Konuşurken baş" kartı:
+  Calm, Happy, Excited, Super Excited. Yalnız ses dosyasıyla konuşurken oynuyor; susunca baş duruyor (önceden susarken de oynuyordu).
+  - Hareket artık konuşmanın kendisinden geliyor: vurgulu hecelerde baş hafifçe eğiliyor, ses sürdükçe dönüşler genişliyor.
+    Önceden konuşmadan bağımsız sabit dalgalardı.
+  - Calm: neredeyse sabit, en çok 6° dönüş. Happy: başı yana daha çok eğiyor, 12°. Excited: 19°, hecelerle hafif zıplıyor.
+    Super Excited: 28°'ye kadar hızlı dönüşler, güçlü vurgularda kısa baş sallamaları. "Hareket" kaydırıcısı miktarı ayarlıyor.
+  - Ortak C++ denetleyicide; dışa aktarılan konuşma videosu da seçili tarzı kullanıyor. Telefonlarda düğmesi yok.
+  - Testler 22/22; üç uygulama derlendi, kart Mac uygulamasında açıldı. Hareketin kendisine uygulamada ses çalarak bakılmadı,
+    aynı ses dosyasıyla dört tarzın yan yana videosu çizildi.
