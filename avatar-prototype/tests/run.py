@@ -614,6 +614,65 @@ def lashes(report: Report):
                 report.at_most(f"{avatar.parent.name}, {pose}: lowest changed row, as a share of the height:", rows[-1] / side, 0.52)
 
 
+@check("files", "gums: with the lower lip drawn down they stay behind the skin, also where the hollow under the lip is deep")
+def gums(report: Report):
+    from scipy import ndimage
+    import render_device_avatar
+    from avatarproto import filament_scene
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job"))
+    if not avatars:
+        raise Skip("no avatar written by the core in out/core_fixture/*/avatar")
+    filament_scene.build()
+    side, core, work = 512, ROOT / "assets/core/render_ict", WORK / "gums"
+    work.mkdir(parents=True, exist_ok=True)
+    # The shared drawing data with the mouth's parts bright green: drawn with it and without, what differs is gum or tooth.
+    green = work / "green"
+    green.mkdir(exist_ok=True)
+    for file in core.iterdir():
+        if file.name != "parts.txt" and not (green / file.name).exists():
+            (green / file.name).symlink_to(file)
+    rows = [line.split() for line in (core / "parts.txt").read_text().splitlines()]
+    (green / "parts.txt").write_text("".join(" ".join(r[:4] + ["0", "1", "0"] + r[7:] if len(r) > 7 and r[1] == "mouth" else r) + "\n" for r in rows))
+    teeth = next(r for r in rows if r and r[0] == "M_Teeth")
+    index = np.fromfile(core / "indices.u32", np.uint32)
+    frames = [(yaw, {"mouthLowerDownLeft": 1.2, "mouthLowerDownRight": 1.2, "mouthSmileLeft": s, "mouthSmileRight": s}) for yaw in (0.0, 30.0) for s in (0.0, 1.0)]
+    for avatar in avatars:
+        name, folder = avatar.parent.name, work / avatar.parent.name
+        shutil.copytree(avatar, folder, dirs_exist_ok=True)
+        # The hollow under the lip 5 mm deeper: the skin there, 18 mm under the foremost tooth's point, moved back.
+        p = np.fromfile(avatar / "positions.f32", np.float32).reshape(-1, 3)
+        tooth = p[index[int(teeth[2]):int(teeth[2]) + int(teeth[3])]]
+        tooth = tooth[tooth[:, 2].argmax()]
+        skin = np.zeros(len(p), bool)
+        for r in rows:
+            if len(r) > 3 and r[1] == "skin":
+                skin[index[int(r[2]):int(r[2]) + int(r[3])]] = True
+        away = np.hypot(p[:, 0] / 0.016, (p[:, 1] - (tooth[1] - 0.018)) / 0.007)
+        p[:, 2] -= np.where(skin & (p[:, 2] > tooth[2] - 0.03), 0.005 * np.exp(-away ** 2), 0)
+        p.tofile(folder / "positions.f32")
+        text = render_device_avatar.job_text(folder, "ofis", side, frames)
+        text = "".join((" ".join(l.split()[:9] + ["-", "0", "0"]) if l.startswith(("part M_Teeth", "part M_Gums")) else l) + "\n" for l in text.splitlines())
+        shots = []
+        for static in (core, green):
+            job, out = work / "gums.job", work / "gums.rgba"
+            job.write_text("".join((f"static {static}" if l.startswith("static ") else l) + "\n" for l in text.splitlines()))
+            done = run([filament_scene.BINARY, job, out])
+            if done.returncode != 0:
+                raise Failure(f"{name}: {(done.stdout + done.stderr).strip()[-300:]}")
+            shots.append(np.fromfile(out, np.uint8).reshape(len(frames), side, side, 4)[..., :3].astype(int))
+        seen = np.abs(shots[0] - shots[1]).max(-1) > 25
+        least, through = 10 ** 9, 0
+        for picture in seen:                       # the largest patch is the mouth's opening; below it there is skin
+            patches, _ = ndimage.label(picture, np.ones((3, 3)))
+            size = np.bincount(patches.ravel())
+            size[0] = 0
+            mouth = patches == size.argmax()
+            least = min(least, int(mouth.sum()))
+            through = max(through, int((picture & ~mouth)[np.nonzero(mouth.any(1))[0].max() + 1:].sum()))
+        report.at_least(f"{name}: pixels of teeth and gums in the mouth's opening, at least", least, 100)
+        report.at_most(f"{name}: pixels of them seen through the skin under the lip, at most", through, 0)
+
+
 @check("files", "lips: the renderer shuts the resting lips by the amount the Python pipeline works out")
 def lip_seal(report: Report):
     import render_device_avatar

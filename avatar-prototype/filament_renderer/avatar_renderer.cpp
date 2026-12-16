@@ -226,7 +226,7 @@ struct Renderer::Impl {
                 const float3 v = eyeCentre[e] + eyeTurn[e] * (float3{p[3 * i], p[3 * i + 1], p[3 * i + 2]} - eyeCentre[e]);
                 p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
             }
-        if (eyes) slideLids(p);
+        if (eyes) { slideLids(p); gumsUnderSkin(p); }
         if (lash) lashesWithLids(p, n);
         const std::vector<quatf> folds = eyes ? foldTurns(p) : std::vector<quatf>();     // before the head's turn
         const bool turning = turned && share && share->size() == 2 * n;
@@ -352,6 +352,91 @@ struct Renderer::Impl {
                 push = d / r * ((out - r) * front);
                 p[3 * v] += push.x; p[3 * v + 1] += push.y; p[3 * v + 2] += push.z;
             }
+        }
+    }
+
+    // ---- the gums under the skin (gumsUnderSkin) ----------------------------------------------------------------------
+    // The gums and the teeth's roots move with the jaw alone, the lips and the chin with every shape of the mouth. With
+    // the lower lip drawn down, the skin of the hollow under it goes back into the head, and on an avatar whose hollow is
+    // deep the lower gum came out through it: a dark red patch under the lip in a bared smile (the user, 16 Dec 2026). So
+    // in every pose, after the shapes, whatever of the gums and the teeth lies behind the face's outer skin is kept
+    // GUM_UNDER (the teeth TOOTH_UNDER) behind it, moved straight back. The skin in front is looked up in a grid of how
+    // far forward it comes, seen from the front; where the mouth is open there is none, and what is seen there stays.
+    static constexpr float GUM_UNDER = 0.0010f, TOOTH_UNDER = 0.0003f, GUM_CELL = 0.001f, GUM_REACH = 0.032f;
+    static constexpr int GUM_GRID = 72;
+    std::vector<uint32_t> gumVertex;        // of the gums and the teeth, those near the face's front
+    std::vector<uint8_t> gumTooth;          // per gumVertex: a tooth's
+    std::vector<uint32_t> gumCover;         // triangles of the outer skin round the mouth
+    float gumMiddle[2] = {0, 0};            // the grid's middle: the incisors
+    std::vector<float> gumFront;            // the grid
+
+    void findGums() {
+        gumVertex.clear(); gumTooth.clear(); gumCover.clear();
+        const size_t n = (size_t) job.vertexCount, indexCount = indices.size() / 4;
+        const float* p = (const float*) positions.data();
+        const uint32_t* index = (const uint32_t*) indices.data();
+        int tooth = -1;                                       // the tooth furthest forward
+        std::vector<uint8_t> kind(n, 0);                      // 1: gums or tongue, 2: teeth
+        for (const Part& part : job.parts) {
+            if (part.material != "mouth") continue;
+            const bool teeth = part.name.find("Teeth") != std::string::npos;
+            for (size_t i = part.offset; i < part.offset + part.count && i < indexCount; i++) {
+                const uint32_t v = index[i];
+                kind[v] = teeth ? 2 : 1;
+                if (teeth && (tooth < 0 || p[3 * (size_t) v + 2] > p[3 * (size_t) tooth + 2])) tooth = (int) v;
+            }
+        }
+        if (tooth < 0) return;
+        const float3 front{p[3 * (size_t) tooth], p[3 * (size_t) tooth + 1], p[3 * (size_t) tooth + 2]};
+        gumMiddle[0] = 0; gumMiddle[1] = front.y;
+        auto near = [&](uint32_t v) { return std::fabs(p[3 * (size_t) v]) < GUM_REACH && std::fabs(p[3 * (size_t) v + 1] - front.y) < GUM_REACH; };
+        for (size_t v = 0; v < n; v++)
+            if (kind[v] && near((uint32_t) v) && p[3 * v + 2] > front.z - 0.030f) { gumVertex.push_back((uint32_t) v); gumTooth.push_back(kind[v] == 2); }
+        for (const Part& part : job.parts) {
+            if (part.material != "skin") continue;
+            for (size_t i = part.offset; i + 2 < part.offset + part.count && i + 2 < indexCount; i += 3) {
+                bool outer = true;                            // not the lining (its share is in the colours: mouthLining)
+                for (size_t k = i; k < i + 3; k++)
+                    outer = outer && near(index[k]) && colors[4 * (size_t) index[k] + 1] < 8 && p[3 * (size_t) index[k] + 2] > front.z - 0.030f;
+                if (outer) gumCover.insert(gumCover.end(), index + i, index + i + 3);
+            }
+        }
+    }
+
+    void gumsUnderSkin(float* p) {
+        if (gumVertex.empty() || gumCover.empty()) return;
+        constexpr float NONE = -1e9f;
+        gumFront.assign(GUM_GRID * GUM_GRID, NONE);
+        auto column = [&](float x) { return (x - gumMiddle[0]) / GUM_CELL + GUM_GRID * 0.5f; };
+        auto row = [&](float y) { return (y - gumMiddle[1]) / GUM_CELL + GUM_GRID * 0.5f; };
+        for (size_t t = 0; t < gumCover.size(); t += 3) {
+            float x[3], y[3], z[3];
+            for (int k = 0; k < 3; k++) { const float* v = p + 3 * (size_t) gumCover[t + k]; x[k] = column(v[0]); y[k] = row(v[1]); z[k] = v[2]; }
+            const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+            if (std::fabs(area) < 1e-6f) continue;
+            const int left = std::max((int) std::ceil(std::min({x[0], x[1], x[2]}) - 0.5f), 0), right = std::min((int) std::floor(std::max({x[0], x[1], x[2]}) - 0.5f), GUM_GRID - 1);
+            const int low = std::max((int) std::ceil(std::min({y[0], y[1], y[2]}) - 0.5f), 0), high = std::min((int) std::floor(std::max({y[0], y[1], y[2]}) - 0.5f), GUM_GRID - 1);
+            for (int j = low; j <= high; j++)
+                for (int i = left; i <= right; i++) {
+                    const float px = i + 0.5f, py = j + 0.5f;
+                    const float b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
+                    const float c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area;
+                    if (b < -1e-4f || c < -1e-4f || b + c > 1.0001f) continue;
+                    float& at = gumFront[(size_t) (j * GUM_GRID + i)];
+                    at = std::fmax(at, z[0] + b * (z[1] - z[0]) + c * (z[2] - z[0]));
+                }
+        }
+        for (size_t g = 0; g < gumVertex.size(); g++) {
+            float* v = p + 3 * (size_t) gumVertex[g];
+            const int i = (int) std::floor(column(v[0])), j = (int) std::floor(row(v[1]));
+            if (i < 1 || j < 1 || i >= GUM_GRID - 1 || j >= GUM_GRID - 1 || gumFront[(size_t) (j * GUM_GRID + i)] == NONE) continue;
+            float skin = 1e9f;                                // the furthest back of the skin about it: the hollow is narrow
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++) {
+                    const float z = gumFront[(size_t) ((j + dj) * GUM_GRID + i + di)];
+                    if (z != NONE) skin = std::fmin(skin, z);
+                }
+            v[2] = std::fmin(v[2], skin - (gumTooth[g] ? TOOTH_UNDER : GUM_UNDER));
         }
     }
 
@@ -1694,6 +1779,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.findLids();
         s.mouthDepth();
         s.mouthLining(ao);
+        s.findGums();
 
         VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
