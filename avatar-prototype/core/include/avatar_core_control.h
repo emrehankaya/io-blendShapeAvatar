@@ -36,7 +36,9 @@ void avc_controller_free(avc_controller* controller);
 // live (AVC_FACE_LIVE), and blinks on top (AVC_FACE_BLINK: every 3.2 s, 0.16 s long). While the live
 // layer is fed it takes the face over, blinks included; when it is no longer fed the face goes back
 // to the speech clip and the timed blinks. *speech_layer, when given, receives AVC_FACE_SPEECH.
-enum { AVC_FACE_SPEECH = 0, AVC_FACE_LIVE = 1, AVC_FACE_BLINK = 2 };
+// A mood (AVC_FACE_MOOD, avc_controller_set_mood) goes on the speech, under the live face and the blinks; it is
+// off, and the face as above, until one is set.
+enum { AVC_FACE_SPEECH = 0, AVC_FACE_LIVE = 1, AVC_FACE_BLINK = 2, AVC_FACE_MOOD = 3 };
 avc_controller* avc_controller_create_face(const char* const* shape_names, int shape_count, int* speech_layer);
 int avc_controller_shape_count(const avc_controller* controller);
 int avc_controller_shape_index(const avc_controller* controller, const char* name);      // -1 when the avatar has no such shape
@@ -55,6 +57,24 @@ void avc_controller_set_clip_time(avc_controller* controller, int layer, double 
 
 // Blinks: every `period` seconds of the controller's clock both eyes close and open within `duration` seconds.
 int avc_controller_add_blink(avc_controller* controller, double period, double duration);
+
+// A mood: a feeling on the face, and the face's own life while it idles. Off until set (it adds nothing). Once set:
+//   - the feeling's expression (none for neutral; happy, sad, angry and surprised as the Facial Action Coding System
+//     describes them), times `intensity` (0..1), the face going over to it in about a second when the mood changes;
+//   - the life, in every mood, the feeling's own: breathing (the nostrils flare a little), the brows and the mouth's
+//     corners wandering slowly, and glances (the eyes go elsewhere every second or few, often back to the one looked
+//     at): down for sad, a fixed stare for angry, quick and frequent for surprised.
+// While a clip below it plays (speech), the speech decides the jaw and how the lips part, press and round, and the
+// feeling keeps two thirds of the mouth's corners and cheeks. A blink after it shuts wide or narrowed eyes all the same.
+// The same moments give the same face: the life is worked out from the clock, the glances from a fixed seed.
+enum { AVC_MOOD_NEUTRAL = 0, AVC_MOOD_HAPPY = 1, AVC_MOOD_SAD = 2, AVC_MOOD_ANGRY = 3, AVC_MOOD_SURPRISED = 4, AVC_MOOD_COUNT = 5 };
+int avc_controller_add_mood(avc_controller* controller);                                   // AVC_BLEND_ADD
+// Returns 0, or 1 for no such layer or mood.
+int avc_controller_set_mood(avc_controller* controller, int layer, int mood, float intensity);
+// Off again: the face goes back to no mood over about a second.
+void avc_controller_clear_mood(avc_controller* controller, int layer);
+// The mood set (AVC_MOOD_*), or -1 while off.
+int avc_controller_mood(const avc_controller* controller, int layer);
 
 // Values the app sets by hand, by shape name (an expression, a test pose). Only the shapes that
 // were set take part. Returns 0 when the avatar has that shape.

@@ -1,0 +1,88 @@
+// The face controller's moods (avatar_core_control.h, avc_controller_set_mood) over time, for videos and checks on the Mac:
+//
+//     mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32>]
+//
+// script: moods one after another, "neutral:5,happy@0.7:4,sad:5" (name, optional @intensity, seconds; "off" for none).
+// The controller is the apps' own stack (avc_controller_create_face): blinks, and the mood on what clip.f32 gives as the
+// speech layer (rows of weights in the avatar's order at `fps`, played from the start; its blinks are its own, so the
+// controller's are turned off when a clip is given). Writes one row of weights per frame at `fps`, float32, for as long as
+// the script, or the clip if that is longer.
+#include "avatar_core_control.h"
+
+#include <cstdio>
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32>]\n");
+        return 2;
+    }
+    std::ifstream in(argv[1]);
+    std::vector<std::string> names;
+    for (std::string s; in >> s;) names.push_back(s);
+    std::vector<const char*> pointers;
+    for (auto& n : names) pointers.push_back(n.c_str());
+    const int n = int(names.size());
+    const double fps = std::atof(argv[3]);
+    struct Part { int mood; float intensity; double seconds; };
+    std::vector<Part> parts;
+    const char* known[] = {"neutral", "happy", "sad", "angry", "surprised"};
+    std::stringstream script(argv[4]);
+    for (std::string item; std::getline(script, item, ',');) {
+        size_t colon = item.rfind(':');
+        if (colon == std::string::npos) { std::fprintf(stderr, "no seconds in '%s'\n", item.c_str()); return 2; }
+        std::string name = item.substr(0, colon);
+        float intensity = 1;
+        size_t at = name.find('@');
+        if (at != std::string::npos) { intensity = float(std::atof(name.c_str() + at + 1)); name = name.substr(0, at); }
+        int mood = -1;
+        for (int m = 0; m < 5; ++m) if (name == known[m]) mood = m;
+        if (mood < 0 && name != "off") { std::fprintf(stderr, "unknown mood '%s'\n", name.c_str()); return 2; }
+        parts.push_back({mood, intensity, std::atof(item.c_str() + colon + 1)});
+    }
+    // Read the clip as floats.
+    std::vector<float> frames;
+    if (argc > 5) {
+        std::ifstream c(argv[5], std::ios::binary | std::ios::ate);
+        size_t size = size_t(c.tellg());
+        c.seekg(0);
+        frames.resize(size / sizeof(float));
+        c.read(reinterpret_cast<char*>(frames.data()), std::streamsize(frames.size() * sizeof(float)));
+    }
+    const int clip_frames = int(frames.size() / size_t(n));
+    double length = 0;
+    for (auto& p : parts) length += p.seconds;
+    const int count = std::max(int(length * fps + 0.5), clip_frames);
+
+    avc_controller* c = avc_controller_create_face(pointers.data(), n, nullptr);
+    if (clip_frames > 0) {
+        avc_controller_set_clip(c, AVC_FACE_SPEECH, frames.data(), clip_frames, fps);
+        avc_controller_set_strength(c, AVC_FACE_BLINK, 0);
+    }
+    std::vector<float> out(size_t(count) * size_t(n));
+    size_t part = 0;
+    double part_end = parts.empty() ? 1e9 : parts[0].seconds;
+    int shown = -2;
+    for (int f = 0; f < count; ++f) {
+        double t = f / fps;
+        while (part + 1 < parts.size() && t >= part_end) part_end += parts[++part].seconds;
+        int want = parts.empty() ? -1 : parts[part].mood;
+        if (int(part) != shown) {
+            shown = int(part);
+            if (want < 0) avc_controller_clear_mood(c, AVC_FACE_MOOD);
+            else avc_controller_set_mood(c, AVC_FACE_MOOD, want, parts[part].intensity);
+        }
+        avc_controller_set_clip_time(c, AVC_FACE_SPEECH, clip_frames > 0 ? t : -1);
+        avc_controller_evaluate(c, t, out.data() + size_t(f) * size_t(n));
+    }
+    avc_controller_free(c);
+    std::ofstream o(argv[2], std::ios::binary);
+    o.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * sizeof(float)));
+    std::printf("mood_cli: %d frames of %d shapes at %.0f fps (%.1f s)%s\n", count, n, fps, count / fps, clip_frames ? ", on the clip" : "");
+    return 0;
+}

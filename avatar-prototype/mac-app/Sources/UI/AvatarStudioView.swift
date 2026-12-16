@@ -52,6 +52,7 @@ struct AvatarStudioView: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
+                    MoodCard(inputs: inputs)
                     sceneCard
                     performanceCard
                     lightCard

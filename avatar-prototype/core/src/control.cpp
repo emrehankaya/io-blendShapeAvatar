@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -11,7 +12,7 @@
 namespace {
 
 struct Layer {
-    enum Kind { Clip, Blink, Values, Live } kind = Clip;
+    enum Kind { Clip, Blink, Values, Live, Mood } kind = Clip;
     int blend = AVC_BLEND_REPLACE;
     float strength = 1;
     // Clip
@@ -45,6 +46,20 @@ struct Layer {
     std::vector<float> upper_mm;        // Live: mm of the upper incisors each avatar shape uncovers per unit
     float upper_rest = 0;               // and how much of them the avatar's lip leaves bare at rest
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
+    // Mood (avc_controller_set_mood): the feeling asked for, and how much of each feeling the face shows now (it goes
+    // over to the one asked for in about a second); off until a mood is first set. `values` here: per shape, the five
+    // feelings' weights for it at full intensity (shape * MOOD_COUNT + mood). `set`: how far the shape is the mouth's
+    // and left to the speech while it talks (2: all of it, 1: a third of it, 0: none).
+    bool mood_on = false;
+    int mood = 0;
+    float intensity = 1;
+    mutable float mix[5] = {0, 0, 0, 0, 0};
+    mutable float talk = 0;              // 0..1: how much a clip below this layer is playing (eases in and out)
+    mutable double mood_seen = -1e9;     // the clock at the last evaluate
+    // Where the eyes look (x: to the avatar's left, y: up, as eyeLook weights) and the glance under way.
+    mutable float gaze_from[2] = {0, 0}, gaze_to[2] = {0, 0};
+    mutable double glance_at = -1e9, next_glance = 0;
+    mutable unsigned int seed = 0x9e3779b9u;
 };
 
 // "eyeBlink_L" (ARKit's spelling) -> "eyeBlinkLeft"; with mirror, left and right change places.
@@ -104,6 +119,79 @@ float smoothstep(float x) {
     return x * x * (3 - 2 * x);
 }
 
+// ---- moods (avc_controller_set_mood) ---------------------------------------------------------------------------------
+// Each feeling's face at full intensity, from the Facial Action Coding System's prototypes of the basic emotions
+// (Ekman and Friesen), in this rig's shapes, kept short of the extremes so that the face still reads as a resting one:
+//   happy: the cheeks raised and the lids narrowed with the smile (AU6 + AU12; a smile without the eyes reads as polite);
+//   sad: the inner brows up and drawn together, the mouth's corners down, the chin up a little, lids heavy, eyes lowered
+//        (AU1 + AU4 + AU15 + AU17);
+//   angry: brows down and together, lids tight, the upper lid raised into a stare, nostrils up, lips pressed (AU4 + AU5 +
+//        AU7 + AU9 + AU23/24). This rig's noseSneer lifts the upper lip too (3 mm per unit), and with 0.3 of it the
+//        pressed lips stood apart over the teeth: so little of it, and a little mouthClose to keep the lips together;
+//   surprised: brows up, eyes wide, jaw dropped a little, lips parted (AU1 + AU2 + AU5 + AU26).
+// Neutral has no shapes of its own, only the life below. Left and right sides alike; the face's own unrest makes them
+// differ.
+struct MoodShape { const char* name; float weight; };
+const MoodShape MOOD_HAPPY[] = {
+    {"mouthSmileLeft", 0.68f}, {"mouthSmileRight", 0.68f}, {"cheekSquintLeft", 0.55f}, {"cheekSquintRight", 0.55f},
+    {"eyeSquintLeft", 0.3f}, {"eyeSquintRight", 0.3f}, {"mouthDimpleLeft", 0.15f}, {"mouthDimpleRight", 0.15f},
+    {"browOuterUpLeft", 0.08f}, {"browOuterUpRight", 0.08f}, {nullptr, 0}};
+const MoodShape MOOD_SAD[] = {
+    {"browInnerUpLeft", 0.6f}, {"browInnerUpRight", 0.6f}, {"browDownLeft", 0.18f}, {"browDownRight", 0.18f},
+    {"mouthFrownLeft", 0.5f}, {"mouthFrownRight", 0.5f}, {"mouthShrugLower", 0.3f}, {"mouthPressLeft", 0.12f},
+    {"mouthPressRight", 0.12f}, {"eyeBlinkLeft", 0.18f}, {"eyeBlinkRight", 0.18f}, {"eyeSquintLeft", 0.1f},
+    {"eyeSquintRight", 0.1f}, {nullptr, 0}};
+const MoodShape MOOD_ANGRY[] = {
+    {"browDownLeft", 0.75f}, {"browDownRight", 0.75f}, {"eyeSquintLeft", 0.35f}, {"eyeSquintRight", 0.35f},
+    {"eyeWideLeft", 0.18f}, {"eyeWideRight", 0.18f}, {"noseSneerLeft", 0.14f}, {"noseSneerRight", 0.14f},
+    {"mouthPressLeft", 0.4f}, {"mouthPressRight", 0.4f}, {"mouthFrownLeft", 0.18f}, {"mouthFrownRight", 0.18f},
+    {"mouthClose", 0.06f}, {nullptr, 0}};
+const MoodShape MOOD_SURPRISED[] = {
+    {"browInnerUpLeft", 0.8f}, {"browInnerUpRight", 0.8f}, {"browOuterUpLeft", 0.75f}, {"browOuterUpRight", 0.75f},
+    {"eyeWideLeft", 0.7f}, {"eyeWideRight", 0.7f}, {"jawOpen", 0.2f}, {"mouthLowerDownLeft", 0.12f},
+    {"mouthLowerDownRight", 0.12f}, {"mouthFunnel", 0.1f}, {nullptr, 0}};
+const MoodShape* const MOOD_FACES[5] = {nullptr, MOOD_HAPPY, MOOD_SAD, MOOD_ANGRY, MOOD_SURPRISED};
+
+// The face's own life while it idles, per feeling (neutral, happy, sad, angry, surprised):
+//   breath: seconds a breath takes, and how far the nostrils flare with it (noseSneer);
+//   unrest: how much each of the feeling's shapes wanders about its weight (a share of it), and how far the brows and
+//           the mouth's corners wander on their own (weight);
+//   glances: seconds between them (the least and the most), how far they go (eyeLook weight), where the eyes rest up
+//            or down (+ up), and how often a glance comes back to the one looked at (eye contact);
+//   speed: how quickly the face goes over to the feeling (seconds to most of the way).
+struct MoodLife { float breath, nostril, wander, drift, glance_min, glance_max, reach, rest_y, contact, speed; };
+const MoodLife MOOD_LIFE[5] = {
+    {4.2f, 0.05f, 0.10f, 0.05f, 1.2f, 3.6f, 0.22f, 0.00f, 0.45f, 0.35f},
+    {3.8f, 0.05f, 0.12f, 0.06f, 1.0f, 3.0f, 0.24f, 0.02f, 0.50f, 0.30f},
+    {5.4f, 0.04f, 0.08f, 0.04f, 2.4f, 5.5f, 0.14f, -0.32f, 0.20f, 0.55f},
+    {3.2f, 0.08f, 0.07f, 0.03f, 2.8f, 6.0f, 0.08f, 0.00f, 0.80f, 0.25f},
+    {3.4f, 0.07f, 0.10f, 0.06f, 0.6f, 1.8f, 0.28f, 0.04f, 0.40f, 0.12f},
+};
+
+// Smooth noise in -1..1: values at whole seconds / period, eased between them. Each `channel` its own.
+float hash01(unsigned int x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return float(x & 0xffffff) / float(0xffffff);
+}
+float wander(double t, float period, unsigned int channel) {
+    double s = t / period;
+    double k = std::floor(s);
+    float f = smoothstep(float(s - k));
+    unsigned int i = unsigned(int64_t(k) & 0x7fffffff);
+    float a = hash01(i * 7919u + channel * 104729u), b = hash01((i + 1) * 7919u + channel * 104729u);
+    return 2 * (a + (b - a) * f) - 1;
+}
+float next_random(unsigned int& seed) {
+    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+    return float(seed & 0xffffff) / float(0xffffff);
+}
+
+// How far a blink layer shuts the eyes now (0..1).
+float blink_closed(const Layer& l, double now) {
+    double phase = std::fmod(std::max(now, 0.0), l.period);
+    return phase < l.duration ? float(std::sin(phase / l.duration * 3.14159265358979323846)) : 0.0f;
+}
+
 } // namespace
 
 struct avc_controller {
@@ -114,6 +202,10 @@ struct avc_controller {
     int inner_left = -1, inner_right = -1, outer_left = -1, outer_right = -1;      // the brows' shapes, where the avatar has them
     int mouth_close = -1;
     int jaw_open = -1, lower_down_left = -1, lower_down_right = -1, upper_up_left = -1, upper_up_right = -1;
+    int look[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // eyeLook Out, In, Up, Down: left eye, then right eye
+    int sneer_left = -1, sneer_right = -1, smile_left = -1, smile_right = -1, mouth_left = -1, mouth_right = -1;
+    int wide_left = -1, wide_right = -1, squint_left = -1, squint_right = -1;
+    std::vector<int> order;             // the layers in the order they are applied, when not the order they were added
 
     int count() const { return int(names.size()); }
     Layer* layer(int i, Layer::Kind kind) {
@@ -146,6 +238,19 @@ avc_controller* avc_controller_create(const char* const* shape_names, int shape_
     c->lower_down_right = avc_controller_shape_index(c, "mouthLowerDownRight");
     c->upper_up_left = avc_controller_shape_index(c, "mouthUpperUpLeft");
     c->upper_up_right = avc_controller_shape_index(c, "mouthUpperUpRight");
+    const char* looks[8] = {"eyeLookOutLeft", "eyeLookInLeft", "eyeLookUpLeft", "eyeLookDownLeft",
+                            "eyeLookOutRight", "eyeLookInRight", "eyeLookUpRight", "eyeLookDownRight"};
+    for (int k = 0; k < 8; ++k) c->look[k] = avc_controller_shape_index(c, looks[k]);
+    c->sneer_left = avc_controller_shape_index(c, "noseSneerLeft");
+    c->sneer_right = avc_controller_shape_index(c, "noseSneerRight");
+    c->smile_left = avc_controller_shape_index(c, "mouthSmileLeft");
+    c->smile_right = avc_controller_shape_index(c, "mouthSmileRight");
+    c->mouth_left = avc_controller_shape_index(c, "mouthLeft");
+    c->mouth_right = avc_controller_shape_index(c, "mouthRight");
+    c->wide_left = avc_controller_shape_index(c, "eyeWideLeft");
+    c->wide_right = avc_controller_shape_index(c, "eyeWideRight");
+    c->squint_left = avc_controller_shape_index(c, "eyeSquintLeft");
+    c->squint_right = avc_controller_shape_index(c, "eyeSquintRight");
     return c;
 }
 
@@ -157,6 +262,10 @@ avc_controller* avc_controller_create_face(const char* const* shape_names, int s
     int live = avc_controller_add_live(c, AVC_BLEND_REPLACE, 0.05);             // AVC_FACE_LIVE
     int blink = avc_controller_add_blink(c, 3.2, 0.16);                         // AVC_FACE_BLINK
     c->layers[size_t(blink)].yields_to = live;      // a face that is followed live blinks when the person does
+    int mood = avc_controller_add_mood(c);                                       // AVC_FACE_MOOD
+    c->layers[size_t(mood)].yields_to = live;       // and shows the person's feelings, not the one set
+    // The mood goes on the speech (the face talks with the feeling on it) and under the live face and the blinks.
+    c->order = {speech, mood, live, blink};
     if (speech_layer) *speech_layer = speech;
     return c;
 }
@@ -630,6 +739,52 @@ void avc_lip_rounding(float width, float opening, float rest_width, float mouth_
     rounding[1] = std::min(funnel_gain * narrower * open, most);
 }
 
+int avc_controller_add_mood(avc_controller* controller) {
+    if (!controller) return -1;
+    int i = controller->add(Layer::Mood, AVC_BLEND_ADD);
+    Layer& l = controller->layers[size_t(i)];
+    int n = controller->count();
+    l.values.assign(size_t(n) * AVC_MOOD_COUNT, 0.0f);
+    l.set.assign(size_t(n), 0);
+    for (int m = 0; m < AVC_MOOD_COUNT; ++m)
+        for (const MoodShape* s = MOOD_FACES[m]; s && s->name; ++s) {
+            int k = avc_controller_shape_index(controller, s->name);
+            if (k >= 0) l.values[size_t(k) * AVC_MOOD_COUNT + size_t(m)] = s->weight;
+        }
+    // What of the mouth the speech decides while it talks: the jaw and how the lips part, round and press (all of it);
+    // the corners and the cheeks the feeling keeps, at two thirds (a smile through speech; less of it, as the speech's
+    // own mouth moves too).
+    for (int k = 0; k < n; ++k) {
+        const std::string& name = controller->names[size_t(k)];
+        auto starts = [&](const char* head) { return name.rfind(head, 0) == 0; };
+        if (starts("jaw") || starts("mouthClose") || starts("mouthFunnel") || starts("mouthPucker") || starts("mouthPress") ||
+            starts("mouthRoll") || starts("mouthLowerDown") || starts("mouthUpperUp") || starts("mouthShrug"))
+            l.set[size_t(k)] = 2;
+        else if (starts("mouth") || starts("cheek"))
+            l.set[size_t(k)] = 1;
+    }
+    return i;
+}
+
+int avc_controller_set_mood(avc_controller* controller, int layer, int mood, float intensity) {
+    Layer* l = controller ? controller->layer(layer, Layer::Mood) : nullptr;
+    if (!l || mood < 0 || mood >= AVC_MOOD_COUNT) return 1;
+    l->mood_on = true;
+    l->mood = mood;
+    l->intensity = std::min(std::max(intensity, 0.0f), 1.0f);
+    return 0;
+}
+
+void avc_controller_clear_mood(avc_controller* controller, int layer) {
+    if (Layer* l = controller ? controller->layer(layer, Layer::Mood) : nullptr) l->mood_on = false;
+}
+
+int avc_controller_mood(const avc_controller* controller, int layer) {
+    if (!controller || layer < 0 || layer >= int(controller->layers.size())) return -1;
+    const Layer& l = controller->layers[size_t(layer)];
+    return l.kind == Layer::Mood && l.mood_on ? l.mood : -1;
+}
+
 float avc_controller_live_activity(const avc_controller* controller, int layer) {
     if (!controller || layer < 0 || layer >= int(controller->layers.size())) return 0;
     const Layer& l = controller->layers[size_t(layer)];
@@ -644,7 +799,12 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
     if (!controller || !weights) return;
     int n = controller->count();
     std::fill(weights, weights + n, 0.0f);
-    for (const Layer& l : controller->layers) {
+    std::vector<int> order = controller->order;
+    for (int i = 0; i < int(controller->layers.size()); ++i)
+        if (std::find(order.begin(), order.end(), i) == order.end()) order.push_back(i);
+    bool talking = false;                // a clip applied before this layer is playing
+    for (int index : order) {
+        const Layer& l = controller->layers[size_t(index)];
         float strength = l.strength;
         if (l.yields_to >= 0) strength *= 1 - controller->layers[size_t(l.yields_to)].activity;
         auto blend = [&](int shape, float value) {
@@ -658,14 +818,14 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
         switch (l.kind) {
         case Layer::Clip: {
             if (l.frame_count == 0 || l.time < 0) break;
+            talking = true;
             int frame = int(std::min(std::floor(l.time * l.fps), double(l.frame_count - 1)));
             const float* row = l.frames.data() + size_t(frame) * size_t(n);
             for (int i = 0; i < n; ++i) blend(i, row[i]);
             break;
         }
         case Layer::Blink: {
-            double phase = std::fmod(std::max(now, 0.0), l.period);
-            float closed = phase < l.duration ? float(std::sin(phase / l.duration * 3.14159265358979323846)) : 0.0f;
+            float closed = blink_closed(l, now);
             if (controller->blink_left >= 0) blend(controller->blink_left, closed);
             if (controller->blink_right >= 0) blend(controller->blink_right, closed);
             break;
@@ -674,6 +834,102 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             for (int i = 0; i < n; ++i)
                 if (l.set[size_t(i)]) blend(i, l.values[size_t(i)]);
             break;
+        case Layer::Mood: {
+            double dt = l.mood_seen > -1e8 ? std::min(std::max(now - l.mood_seen, 0.0), 0.25) : 0.0;
+            l.mood_seen = now;
+            // The feelings shown go over to the one asked for (none while the layer is off), the speech's share likewise.
+            float total = 0;
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) total += l.mix[m];
+            float speed = 0;
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) speed += l.mix[m] * MOOD_LIFE[m].speed;
+            speed = total > 0.01f ? speed / total : MOOD_LIFE[l.mood].speed;
+            float follow = float(1 - std::exp(-dt / std::max(speed, 0.05f)));
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
+                float want = l.mood_on && m == l.mood ? 1.0f : 0.0f;
+                l.mix[m] += follow * (want - l.mix[m]);
+            }
+            l.talk += float(1 - std::exp(-dt / 0.15)) * ((talking ? 1.0f : 0.0f) - l.talk);
+            total = 0;
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) total += l.mix[m];
+            if (total < 1e-4f) break;
+            // This moment's life: the feelings' own, in the share each is shown.
+            MoodLife life{};
+            float* field[] = {&life.breath, &life.nostril, &life.wander, &life.drift, &life.glance_min, &life.glance_max,
+                              &life.reach, &life.rest_y, &life.contact, &life.speed};
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
+                const float* from[] = {&MOOD_LIFE[m].breath, &MOOD_LIFE[m].nostril, &MOOD_LIFE[m].wander, &MOOD_LIFE[m].drift,
+                                       &MOOD_LIFE[m].glance_min, &MOOD_LIFE[m].glance_max, &MOOD_LIFE[m].reach, &MOOD_LIFE[m].rest_y,
+                                       &MOOD_LIFE[m].contact, &MOOD_LIFE[m].speed};
+                for (int f = 0; f < 10; ++f) *field[f] += *from[f] * l.mix[m] / total;
+            }
+            // The eyes of a blink layer that comes after: a wide or narrowed eye shuts all the same.
+            float shut[2] = {0, 0};
+            for (const Layer& b : controller->layers)
+                if (b.kind == Layer::Blink) {
+                    float s = blink_closed(b, now) * (b.yields_to >= 0 ? 1 - controller->layers[size_t(b.yields_to)].activity : 1.0f);
+                    shut[0] = shut[1] = std::max(shut[0], s * b.strength);
+                }
+            const float amount = strength * l.intensity;
+            auto add = [&](int shape, float value) { if (shape >= 0) weights[shape] += strength * total * value; };
+            // The feeling's face, each shape wandering a little about its weight.
+            for (int k = 0; k < n; ++k) {
+                float w = 0;
+                for (int m = 0; m < AVC_MOOD_COUNT; ++m) w += l.mix[m] * l.values[size_t(k) * AVC_MOOD_COUNT + size_t(m)];
+                if (w == 0) continue;
+                w *= 1 + life.wander * wander(now, 2.6f, unsigned(k) + 11u);
+                unsigned char mouth = l.set[size_t(k)];
+                if (mouth == 2) w *= 1 - l.talk;
+                else if (mouth == 1) w *= 1 - l.talk / 3;
+                if (k == controller->wide_left || k == controller->squint_left) w *= 1 - shut[0];
+                if (k == controller->wide_right || k == controller->squint_right) w *= 1 - shut[1];
+                weights[k] += amount * w;
+            }
+            // Breathing: the nostrils flare a little as the breath comes in.
+            float breath = 0.5f - 0.5f * float(std::cos(2 * 3.14159265358979323846 * now / std::max(life.breath, 1.0f)));
+            breath = breath * breath;
+            add(controller->sneer_left, life.nostril * breath);
+            add(controller->sneer_right, life.nostril * breath);
+            // The brows and the mouth's corners wander on their own, slowly and not quite together.
+            float brow = life.drift * (0.6f + 0.4f * wander(now, 3.7f, 1u));
+            add(controller->inner_left, std::max(brow + life.drift * 0.5f * wander(now, 2.9f, 2u), 0.0f));
+            add(controller->inner_right, std::max(brow + life.drift * 0.5f * wander(now, 3.1f, 3u), 0.0f));
+            add(controller->outer_left, std::max(life.drift * wander(now, 4.3f, 4u), 0.0f));
+            add(controller->outer_right, std::max(life.drift * wander(now, 4.1f, 5u), 0.0f));
+            float corners = (1 - l.talk / 3) * life.drift;
+            add(controller->smile_left, std::max(corners * (0.5f + wander(now, 5.3f, 6u)), 0.0f));
+            add(controller->smile_right, std::max(corners * (0.5f + wander(now, 5.7f, 7u)), 0.0f));
+            float side = 0.6f * corners * wander(now, 6.1f, 8u);
+            add(controller->mouth_left, std::max(side, 0.0f));
+            add(controller->mouth_right, std::max(-side, 0.0f));
+            // Glances: now and then the eyes go somewhere else, quickly (a saccade, about 70 ms), and stay there; often
+            // back to the one looked at.
+            if (now >= l.next_glance || now < l.glance_at) {
+                for (int a = 0; a < 2; ++a) {
+                    float t = smoothstep(float((now - l.glance_at) / 0.07));
+                    l.gaze_from[a] = l.gaze_from[a] + (l.gaze_to[a] - l.gaze_from[a]) * t;
+                }
+                bool contact = next_random(l.seed) < life.contact;
+                float x = contact ? 0.0f : (2 * next_random(l.seed) - 1) * life.reach;
+                float y = contact ? 0.0f : (2 * next_random(l.seed) - 1) * life.reach * 0.6f;
+                l.gaze_to[0] = x;
+                l.gaze_to[1] = y;
+                l.glance_at = now;
+                l.next_glance = now + life.glance_min + (life.glance_max - life.glance_min) * next_random(l.seed);
+            }
+            float t = smoothstep(float((now - l.glance_at) / 0.07));
+            float gx = l.gaze_from[0] + (l.gaze_to[0] - l.gaze_from[0]) * t + 0.012f * wander(now, 0.45f, 9u);
+            float gy = l.gaze_from[1] + (l.gaze_to[1] - l.gaze_from[1]) * t + life.rest_y + 0.012f * wander(now, 0.5f, 10u);
+            // x > 0: to the avatar's left: its left eye looks out, its right eye in.
+            add(controller->look[0], std::max(gx, 0.0f));
+            add(controller->look[5], std::max(gx, 0.0f));
+            add(controller->look[1], std::max(-gx, 0.0f));
+            add(controller->look[4], std::max(-gx, 0.0f));
+            add(controller->look[2], std::max(gy, 0.0f));
+            add(controller->look[6], std::max(gy, 0.0f));
+            add(controller->look[3], std::max(-gy, 0.0f));
+            add(controller->look[7], std::max(-gy, 0.0f));
+            break;
+        }
         case Layer::Live: {
             if (l.fresh) {
                 l.fresh = false;

@@ -26,11 +26,59 @@ final class FaceInputs {
     /// Only the shapes set by hand are drawn: every other weight is 0.
     var manualOnly = false
     var meshView = MeshView.off       // the avatar as it looks, or its mesh
+    /// The feeling on the face and its idle life (the shared controller's mood), nil for none; applied when `moodStamp`
+    /// changes.
+    var mood: Mood? = .neutral
+    var moodIntensity: Float = 1
+    var moodStamp = 0
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
     /// How the avatar was drawn over the last second, for the performance card.
     var frameStats = FrameStats()
     fileprivate func note(_ w: [Float]) { lastWeights = w }
+}
+
+/// The feelings the shared controller can put on the face (AVC_MOOD_*, core/include/avatar_core_control.h).
+enum Mood: Int, CaseIterable, Identifiable {
+    case neutral = 0, happy, sad, angry, surprised
+    var id: Int { rawValue }
+    var name: String {
+        switch self {
+        case .neutral: "Neutral"
+        case .happy: "Happy"
+        case .sad: "Sad"
+        case .angry: "Angry"
+        case .surprised: "Surprised"
+        }
+    }
+    var turkish: String {
+        switch self {
+        case .neutral: "Nötr"
+        case .happy: "Mutlu"
+        case .sad: "Üzgün"
+        case .angry: "Kızgın"
+        case .surprised: "Şaşkın"
+        }
+    }
+    /// What the face does in this mood, for the card's note.
+    var note: String {
+        switch self {
+        case .neutral: "İfade yok; yüz yine de canlı: nefes alır, kaşları ve dudak köşeleri hafifçe oynar, ara sıra bakışını kaydırır."
+        case .happy: "Gülümser; yanaklar kalkar, gözler kısılır (gözlerle gelen gülümseme). Bakışlar sık ve rahat."
+        case .sad: "Kaşların içi kalkar, ağız köşeleri düşer, göz kapakları ağırlaşır; bakış aşağıda, nefes yavaş."
+        case .angry: "Kaşlar çatılır, gözler kısılıp dikleşir, burun kanatları kalkar, dudaklar bastırılır; bakış sabit."
+        case .surprised: "Kaşlar kalkar, gözler açılır, çene biraz düşer; bakışlar sık ve hızlı."
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .neutral: Color(red: 0.62, green: 0.66, blue: 0.72)
+        case .happy: Color(red: 0.98, green: 0.76, blue: 0.22)
+        case .sad: Color(red: 0.36, green: 0.58, blue: 0.95)
+        case .angry: Color(red: 0.94, green: 0.36, blue: 0.32)
+        case .surprised: Color(red: 0.70, green: 0.48, blue: 0.96)
+        }
+    }
 }
 
 /// The avatar, drawn live by the shared Filament renderer into a Metal layer, one frame per screen refresh. The same
@@ -52,6 +100,7 @@ final class AvatarNSView: NSView {
     private var restStamp = -1
     private var lightingShown = -1
     private var meshShown = MeshView.off
+    private var moodShown = -1
     // The last second's frames, for inputs.frameStats.
     private var framesCounted = 0, stepSeconds = 0.0, gpuSeconds = 0.0, gpuCounted = 0
     private var countedSince = CACurrentMediaTime()
@@ -194,6 +243,10 @@ final class AvatarNSView: NSView {
             if meshShown == .off { onMesh?(renderer.meshParts().compactMap { MeshPart($0) }) }
             meshShown = inputs.meshView
             renderer.setMeshView(Int32(meshShown.rawValue))
+        }
+        if inputs.moodStamp != moodShown {
+            moodShown = inputs.moodStamp
+            controller.setMood(inputs.mood.map { Int32($0.rawValue) }, intensity: inputs.moodIntensity)
         }
         if inputs.lightingStamp != lightingShown {
             lightingShown = inputs.lightingStamp

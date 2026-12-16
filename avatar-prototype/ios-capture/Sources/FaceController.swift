@@ -112,6 +112,16 @@ final class FaceController {
         avc_controller_set_live_upper_teeth(handle, Int32(AVC_FACE_LIVE), mmPerUnit, Int32(mmPerUnit.count), rest)
     }
 
+    /// The feeling on the face and its idle life (AVC_MOOD_NEUTRAL ... AVC_MOOD_SURPRISED; intensity 0...1); nil turns the
+    /// mood off and the face goes back to speech and blinks alone. The face goes over to a new mood in about a second.
+    func setMood(_ mood: Int32?, intensity: Float) {
+        if let mood {
+            avc_controller_set_mood(handle, Int32(AVC_FACE_MOOD), mood, intensity)
+        } else {
+            avc_controller_clear_mood(handle, Int32(AVC_FACE_MOOD))
+        }
+    }
+
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).
     var liveActivity: Float { avc_controller_live_activity(handle, Int32(AVC_FACE_LIVE)) }
 

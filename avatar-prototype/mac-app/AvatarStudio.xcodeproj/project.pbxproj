@@ -22,6 +22,7 @@
 		20AF2765E3B68EFF1268EA9F /* speech_model.txt in Resources */ = {isa = PBXBuildFile; fileRef = 53E182C86C057C283D2F4B17 /* speech_model.txt */; };
 		221DFFA9274994A3165B760F /* FaceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48F8DED975E0F34851A5E4E1 /* FaceController.swift */; };
 		233CD306705B73CA721AA7F1 /* skin.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 073DD530946D961F843306C9 /* skin.filamat */; };
+		24F3BE407B651FE7B67EC521 /* MoodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F56A1652D8A3AC373C622FD6 /* MoodCard.swift */; };
 		250D655B634583BEC23CE358 /* 06_Neural2-H.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = ED4ABCB5F845ECB429672F3B /* 06_Neural2-H.closures.json */; };
 		25444D4B845B0A867A96514E /* 10_Wavenet-F.wav in Resources */ = {isa = PBXBuildFile; fileRef = 290CAB3CAA3BE24730D08076 /* 10_Wavenet-F.wav */; };
 		25C6E16194FC23CCCE6A85AC /* ev_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = F71EE95777591E6C73B2B013 /* ev_ibl.ktx */; };
@@ -211,6 +212,7 @@
 		F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStudioApp.swift; sourceTree = "<group>"; };
 		F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarRenderView.swift; sourceTree = "<group>"; };
 		F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = texture.cpp; sourceTree = "<group>"; };
+		F56A1652D8A3AC373C622FD6 /* MoodCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodCard.swift; sourceTree = "<group>"; };
 		F71EE95777591E6C73B2B013 /* ev_ibl.ktx */ = {isa = PBXFileReference; path = ev_ibl.ktx; sourceTree = "<group>"; };
 		F823AC8ABB9C786F7846C869 /* hair.filamat */ = {isa = PBXFileReference; path = hair.filamat; sourceTree = "<group>"; };
 		FF634161E185F9719CE054BE /* uvs.f32 */ = {isa = PBXFileReference; path = uvs.f32; sourceTree = "<group>"; };
@@ -283,6 +285,7 @@
 				DA711628016DE9FE9C262FAF /* ContentView.swift */,
 				2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */,
 				A013DB20BBDB0F28B1021610 /* MeshPanel.swift */,
+				F56A1652D8A3AC373C622FD6 /* MoodCard.swift */,
 				6F67935783AE8778782105DA /* Theme.swift */,
 				0B5B06741C8F9DB75108D25E /* Timings.swift */,
 			);
@@ -615,6 +618,7 @@
 				E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */,
 				2ABB5E141757CD82602B233E /* MelSpectromConverter.swift in Sources */,
 				8B8B1E3E847EF8E70A0D6E20 /* MeshPanel.swift in Sources */,
+				24F3BE407B651FE7B67EC521 /* MoodCard.swift in Sources */,
 				E3F07F618159EBD07A2571FE /* Paths.swift in Sources */,
 				BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */,
 				B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */,
