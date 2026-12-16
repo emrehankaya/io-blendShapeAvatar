@@ -1,0 +1,4 @@
+out/
+viewer
+*.filamat
+__pycache__/

@@ -28,6 +28,14 @@ targets:
       - path: ../core/include
       - path: ../filament_renderer
         includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
+      # The game-hero look, a trial here only (cartoon_lab/README.md): its renderer, its materials and its studio.
+      - path: ../cartoon_lab
+        includes: ["hero_renderer.cpp", "hero_renderer.h"]
+      - path: ../cartoon_lab/materials
+        includes: ["*.filamat"]
+        buildPhase: resources
+      - path: ../cartoon_lab/kahraman.scene
+        buildPhase: resources
       # What the renderer and the speech code read at run time (Bundle.main): drawing data, scenes, the Mac's materials.
       - path: ../assets/core/render_ict
         buildPhase: resources
@@ -66,9 +74,9 @@ targets:
         AvatarPrototypeRoot: $(SRCROOT)/..
     settings:
       base:
-        SWIFT_OBJC_BRIDGING_HEADER: ../ios-capture/Sources/Bridge.h
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/MacBridge.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/../ios-capture/Sources", "$(SRCROOT)/../core/include", "$(SRCROOT)/../core/src",
-                              "$(SRCROOT)/../filament_renderer", "$(SRCROOT)/../assets/filament/filament/include"]
+                              "$(SRCROOT)/../filament_renderer", "$(SRCROOT)/../cartoon_lab", "$(SRCROOT)/../assets/filament/filament/include"]
         LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/../assets/filament/filament/lib/arm64"]
         OTHER_LDFLAGS: ["-lfilament", "-lbackend", "-lbluegl", "-lbluevk", "-lfilabridge", "-lfilaflat", "-lutils", "-lgeometry",
                         "-lsmol-v", "-libl", "-lktxreader", "-limage", "-lbasis_transcoder", "-lzstd", "-lperfetto", "-labseil", "-lmikktspace"]

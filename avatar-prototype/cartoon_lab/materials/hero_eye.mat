@@ -1,0 +1,20 @@
+// The eye: a painted iris under a clear, wet coat; the picture is laid on by uv (the cornea's top at 0.5, 0.5). Vertex
+// colour red: the lid's shade on the ball.
+material {
+    name : hero_eye, flipUV : false, shadingModel : lit, requires : [ uv0, color ], postLightingBlending : add,
+    parameters : [ { type : sampler2d, name : albedo }, { type : float3, name : spot } ]
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        vec4 t = texture(materialParams_albedo, getUV0());
+        float shade = getColor().r;
+        m.baseColor.rgb = t.rgb * mix(vec3(0.42, 0.36, 0.40), vec3(1.0), shade);
+        m.roughness = 0.35; m.reflectance = 0.4;
+        m.clearCoat = 0.55; m.clearCoatRoughness = 0.05;
+        m.ambientOcclusion = shade;
+        float room = frameUniforms.iblLuminance * dot(frameUniforms.iblSH[0], vec3(0.2126, 0.7152, 0.0722));
+        // alpha: light the painter put in (the glow at the iris' foot, the catch light)
+        m.postLightingColor = vec4(t.rgb * (1.0 - t.a) * 2.2 * room, 0.0);
+    }
+}

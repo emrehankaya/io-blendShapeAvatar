@@ -1,0 +1,16 @@
+// Cloth, buckles and everything else: painted colour, plain lit, a little sheen at the edge. Vertex colour red: occlusion.
+material {
+    name : hero_cloth, flipUV : false, shadingModel : lit, requires : [ uv0, color ], postLightingBlending : add, doubleSided : true,
+    parameters : [ { type : sampler2d, name : albedo }, { type : float, name : roughness }, { type : float, name : metallic } ]
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        m.baseColor.rgb = texture(materialParams_albedo, getUV0()).rgb;
+        m.roughness = materialParams.roughness; m.metallic = materialParams.metallic; m.reflectance = 0.35;
+        m.ambientOcclusion = getColor().r;
+        float NoV = clamp(dot(shading_normal, shading_view), 0.0, 1.0);
+        float room = frameUniforms.iblLuminance * dot(frameUniforms.iblSH[0], vec3(0.2126, 0.7152, 0.0722));
+        m.postLightingColor = vec4((m.baseColor.rgb * 1.4 + 0.03) * pow(1.0 - NoV, 3.5) * getColor().r * room * 0.6, 0.0);
+    }
+}

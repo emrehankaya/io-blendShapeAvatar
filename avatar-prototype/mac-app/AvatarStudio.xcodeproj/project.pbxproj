@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		04241FEC8E3BEDE65005A415 /* speech_model.pack in Resources */ = {isa = PBXBuildFile; fileRef = 613E54275C1F05B2B94B50B8 /* speech_model.pack */; };
+		06A2D669FEBE2D556947D6BF /* HeroFilament.mm in Sources */ = {isa = PBXBuildFile; fileRef = D66728FC59B304A7A1F2EC44 /* HeroFilament.mm */; };
 		0B5C7D32E49F38C7422E57D2 /* 05_Neural2-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */; };
 		0E1415A6DE682AF4A62375A2 /* rig.txt in Resources */ = {isa = PBXBuildFile; fileRef = C534029A952271C5358923D6 /* rig.txt */; };
 		0E47CE21FE28547F4515FEEE /* ao.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 8A04EA4287F774487AADACF0 /* ao.u8 */; };
@@ -45,6 +46,7 @@
 		52E0EDCCA3A868652C3A2CC8 /* PlainPocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 47BEFD1501B7048665A12A67 /* PlainPocketFFT */; };
 		53D9EBD6B444791ABAC7B4D5 /* mesh.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8BA48B0F71F82A64B337D3E7 /* mesh.txt */; };
 		54E9D6D171ABA98F7C67FA06 /* blendshape_names.json in Resources */ = {isa = PBXBuildFile; fileRef = 692794D2EF5A3FEFB1E76792 /* blendshape_names.json */; };
+		5575C4297359B86174B00836 /* hero_cloth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = C3B8EC75C03388894389EB24 /* hero_cloth.filamat */; };
 		5CBEC8E853C203C3DCA18268 /* parts.txt in Resources */ = {isa = PBXBuildFile; fileRef = 054F1819F4D59A78670B5E94 /* parts.txt */; };
 		621F484038018074C6D616FE /* 03_Chirp3-HD-Sulafat.wav in Resources */ = {isa = PBXBuildFile; fileRef = BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */; };
 		623083D56C985DC02E13AE66 /* ofis.scene in Resources */ = {isa = PBXBuildFile; fileRef = C5A7304A583CB0DECAE92C25 /* ofis.scene */; };
@@ -57,20 +59,25 @@
 		717B266BF22618F0DFA28991 /* PocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 1DEAFA68AE0C105EB883BD94 /* PocketFFT */; };
 		74591A2634E8AF6305641A4E /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F09AC258753E1BF5B9C274F /* IOKit.framework */; };
 		75BF23E9A344F744B5FA33A9 /* AvatarRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */; };
+		7716A980C32F1346C4D78FAA /* hero_hair.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 8676AD792D294D09521D41F5 /* hero_hair.filamat */; };
 		7A383EEF7566A2C415A535DA /* SceneLight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */; };
 		7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA711628016DE9FE9C262FAF /* ContentView.swift */; };
 		7AC620C9D3CCFEACB05A4FD5 /* 01_Chirp3-HD-Leda.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 0288D4745AAA0AAFD43F3750 /* 01_Chirp3-HD-Leda.closures.json */; };
 		7AD0C83927C490933B260156 /* 03_Chirp3-HD-Sulafat.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */; };
 		7E018D3E03AFC0C8CD8E9947 /* speech.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DAA8657E5A6A4B2AA2B62F4F /* speech.cpp */; };
 		7F7718A346828EE5409FC0E3 /* AvatarLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */; };
+		7FD5D88447EB272931D77DF7 /* hero_mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 717F478C77D6792E834F5730 /* hero_mouth.filamat */; };
 		85E8A86A98560ABA8A9C6EF4 /* lashes.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA247F99BC8275C9EE17D4D0 /* lashes.txt */; };
 		8666EB6881EB7E446458499E /* control.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A7D6085C1A87C1A7A5321ED9 /* control.cpp */; };
 		89D159B655ABB78BB1FE58E7 /* lidback.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 41EEFB30C333F3E4A2447067 /* lidback.filamat */; };
 		8A061A3E590C4921A1C3830B /* studyo.scene in Resources */ = {isa = PBXBuildFile; fileRef = 5D5BEC82D1E6071029A1AD1B /* studyo.scene */; };
 		8F5B88F04BD61759BBAC70C5 /* texture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */; };
+		8FEC72030BA68BCB46522316 /* hero_flat.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 6505F28FF4A24CC1A4F76216 /* hero_flat.filamat */; };
+		914AECD1239C47A4F950A64D /* kahraman.scene in Resources */ = {isa = PBXBuildFile; fileRef = C04F669F55AC110AD46ADC42 /* kahraman.scene */; };
 		92FD1257886256D272FF553D /* dis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CEE07EAB204001BD2C2573A7 /* dis_ibl.ktx */; };
 		93597BB62785891398CABA20 /* ev_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */; };
 		9480DA0133B5FACE962D9FB5 /* AvatarStudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */; };
+		965964BC9925C1E17479CA3F /* hero_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B607CFC41C89673DEC7F6D5C /* hero_renderer.cpp */; };
 		97539718DA7BB030874025C5 /* capture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 604206E994E2437C19227FFE /* capture.cpp */; };
 		9786E915FE2386632AAE2C91 /* SpeechDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D5FD89E3120CF6D70A6AF9 /* SpeechDriver.swift */; };
 		98D1DCCD78FED9A5D0B13FDD /* LiveBrows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */; };
@@ -85,11 +92,13 @@
 		B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31553DB72F29857AC988986 /* QALogger.swift */; };
 		BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */; };
 		BCD88E9167C2B2A26540F9DA /* 02_Chirp3-HD-Achernar.wav in Resources */ = {isa = PBXBuildFile; fileRef = 99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */; };
+		C176A7BFCFDA436532321F28 /* hero_eye.filamat in Resources */ = {isa = PBXBuildFile; fileRef = DB395D93A5424586F271A04B /* hero_eye.filamat */; };
 		C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 84D0320553BBAA8C7825FD6A /* mouth.filamat */; };
 		CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FF634161E185F9719CE054BE /* uvs.f32 */; };
 		CEE2661E8D762A2B6C509681 /* ofis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 4D611933520825612E7D1F53 /* ofis_ibl.ktx */; };
 		CF3A880BEC7C0AF7A6FF7464 /* blendshapes.txt in Resources */ = {isa = PBXBuildFile; fileRef = 220F1FC4F9A2780108535A52 /* blendshapes.txt */; };
 		D1169F067E7DD3F0EA62CF1F /* hairscan.filamat in Resources */ = {isa = PBXBuildFile; fileRef = DAA3E00ED4B67481C166C91B /* hairscan.filamat */; };
+		D1E56F8DA889504F77E73555 /* hero_skin.filamat in Resources */ = {isa = PBXBuildFile; fileRef = A3BEB99A980154C09084B44A /* hero_skin.filamat */; };
 		DBF24052DC46796A468D87E1 /* 08_Studio-O.wav in Resources */ = {isa = PBXBuildFile; fileRef = 71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */; };
 		E27C0E7C7A27E9F94341E61E /* AudioProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */; };
 		E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */; };
@@ -99,15 +108,18 @@
 		F9B032A0479E9D5E92483CA2 /* lash.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 648D311B4343407FB58B9DCB /* lash.filamat */; };
 		FA163BA24F7D8724D2782739 /* fixture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C45A0E2DCD76320D95D95AB6 /* fixture.cpp */; };
 		FE0699F2C4F5B1106F35332A /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */; };
+		FE268BABCEBFFB5A153DAB3E /* Hero.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A17E25D81ED7CB878DAE88 /* Hero.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		01A17E25D81ED7CB878DAE88 /* Hero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hero.swift; sourceTree = "<group>"; };
 		0288D4745AAA0AAFD43F3750 /* 01_Chirp3-HD-Leda.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "01_Chirp3-HD-Leda.closures.json"; sourceTree = "<group>"; };
 		02BF1C0CE489201F8CEA7D6B /* indices.u32 */ = {isa = PBXFileReference; path = indices.u32; sourceTree = "<group>"; };
 		03AD099201BD218710D58252 /* tear.filamat */ = {isa = PBXFileReference; path = tear.filamat; sourceTree = "<group>"; };
 		05424616B69E3A391CB87846 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		054F1819F4D59A78670B5E94 /* parts.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = parts.txt; sourceTree = "<group>"; };
 		073DD530946D961F843306C9 /* skin.filamat */ = {isa = PBXFileReference; path = skin.filamat; sourceTree = "<group>"; };
+		07A5B34386F19A169B5594FC /* MacBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacBridge.h; sourceTree = "<group>"; };
 		0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarLibrary.swift; sourceTree = "<group>"; };
 		11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "03_Chirp3-HD-Sulafat.closures.json"; sourceTree = "<group>"; };
 		163F16B905BD6325198352E4 /* avatar_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_core.cpp; sourceTree = "<group>"; };
@@ -139,6 +151,7 @@
 		613E54275C1F05B2B94B50B8 /* speech_model.pack */ = {isa = PBXFileReference; path = speech_model.pack; sourceTree = "<group>"; };
 		6188CB11D08E7E1FA057F1D3 /* avatar_core_quality.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_quality.h; sourceTree = "<group>"; };
 		648D311B4343407FB58B9DCB /* lash.filamat */ = {isa = PBXFileReference; path = lash.filamat; sourceTree = "<group>"; };
+		6505F28FF4A24CC1A4F76216 /* hero_flat.filamat */ = {isa = PBXFileReference; path = hero_flat.filamat; sourceTree = "<group>"; };
 		654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "05_Neural2-G.closures.json"; sourceTree = "<group>"; };
 		68CD50529F64874386550675 /* 07_News-K.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "07_News-K.closures.json"; sourceTree = "<group>"; };
 		692794D2EF5A3FEFB1E76792 /* blendshape_names.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = blendshape_names.json; sourceTree = "<group>"; };
@@ -149,6 +162,7 @@
 		6F09AC258753E1BF5B9C274F /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		6F67935783AE8778782105DA /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		7058D330735219687FDBB55B /* quality.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = quality.cpp; sourceTree = "<group>"; };
+		717F478C77D6792E834F5730 /* hero_mouth.filamat */ = {isa = PBXFileReference; path = hero_mouth.filamat; sourceTree = "<group>"; };
 		71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "08_Studio-O.wav"; sourceTree = "<group>"; };
 		7A29099BF56F944863EF7730 /* 02_Chirp3-HD-Achernar.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "02_Chirp3-HD-Achernar.closures.json"; sourceTree = "<group>"; };
 		7B781DA34100E38310125DB9 /* FilamentBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = FilamentBridge.mm; sourceTree = "<group>"; };
@@ -156,6 +170,7 @@
 		7D9912A7DF02CE413C605853 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
 		8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "10_Wavenet-F.closures.json"; sourceTree = "<group>"; };
 		84D0320553BBAA8C7825FD6A /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
+		8676AD792D294D09521D41F5 /* hero_hair.filamat */ = {isa = PBXFileReference; path = hero_hair.filamat; sourceTree = "<group>"; };
 		8757E89BBC9FFC2167260851 /* skin_grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = skin_grain.cpp; sourceTree = "<group>"; };
 		8A04EA4287F774487AADACF0 /* ao.u8 */ = {isa = PBXFileReference; path = ao.u8; sourceTree = "<group>"; };
 		8BA48B0F71F82A64B337D3E7 /* mesh.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = mesh.txt; sourceTree = "<group>"; };
@@ -167,29 +182,37 @@
 		978B6FBD42BE9053BFDF6C60 /* hair.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = hair.cpp; sourceTree = "<group>"; };
 		994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBrows.swift; sourceTree = "<group>"; };
 		99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "02_Chirp3-HD-Achernar.wav"; sourceTree = "<group>"; };
+		A3BEB99A980154C09084B44A /* hero_skin.filamat */ = {isa = PBXFileReference; path = hero_skin.filamat; sourceTree = "<group>"; };
 		A7D6085C1A87C1A7A5321ED9 /* control.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = control.cpp; sourceTree = "<group>"; };
 		AA247F99BC8275C9EE17D4D0 /* lashes.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = lashes.txt; sourceTree = "<group>"; };
 		AED7DE6611377837AB1EA684 /* avatar_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core.h; sourceTree = "<group>"; };
 		AF858830D1F0F38014E787E7 /* AvatarStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStudioView.swift; sourceTree = "<group>"; };
+		B607CFC41C89673DEC7F6D5C /* hero_renderer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = hero_renderer.cpp; sourceTree = "<group>"; };
 		B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCamera.swift; sourceTree = "<group>"; };
 		BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "03_Chirp3-HD-Sulafat.wav"; sourceTree = "<group>"; };
 		C04E536F640D1A644A8B8AA7 /* avatar_renderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_renderer.h; sourceTree = "<group>"; };
+		C04F669F55AC110AD46ADC42 /* kahraman.scene */ = {isa = PBXFileReference; path = kahraman.scene; sourceTree = "<group>"; };
 		C2F1099E468D1DA238206582 /* avatar_core_avatar.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_avatar.h; sourceTree = "<group>"; };
 		C3184E60D75DF945225304A7 /* dis.scene */ = {isa = PBXFileReference; path = dis.scene; sourceTree = "<group>"; };
 		C3AA700FE2EFEC1A0463CE96 /* 09_Wavenet-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "09_Wavenet-G.closures.json"; sourceTree = "<group>"; };
+		C3B8EC75C03388894389EB24 /* hero_cloth.filamat */ = {isa = PBXFileReference; path = hero_cloth.filamat; sourceTree = "<group>"; };
 		C40FA5EE8E031CC9191342E0 /* MelSpectromConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MelSpectromConverter.swift; sourceTree = "<group>"; };
 		C45A0E2DCD76320D95D95AB6 /* fixture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = fixture.cpp; sourceTree = "<group>"; };
+		C4C7A67165C787E0312F655A /* HeroFilament.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HeroFilament.h; sourceTree = "<group>"; };
 		C534029A952271C5358923D6 /* rig.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = rig.txt; sourceTree = "<group>"; };
 		C5A7304A583CB0DECAE92C25 /* ofis.scene */ = {isa = PBXFileReference; path = ofis.scene; sourceTree = "<group>"; };
 		C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarScene.swift; sourceTree = "<group>"; };
 		CBF5EAA7DE9BF2A3C755C2B0 /* avatar_renderer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_renderer.cpp; sourceTree = "<group>"; };
 		CC6CEF48FF0B60A6A35790C7 /* ofis_sky.ktx */ = {isa = PBXFileReference; path = ofis_sky.ktx; sourceTree = "<group>"; };
 		CEE07EAB204001BD2C2573A7 /* dis_ibl.ktx */ = {isa = PBXFileReference; path = dis_ibl.ktx; sourceTree = "<group>"; };
+		D66728FC59B304A7A1F2EC44 /* HeroFilament.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = HeroFilament.mm; sourceTree = "<group>"; };
 		D76E1AE2242BB005AED8C092 /* avatar_core_texture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_texture.h; sourceTree = "<group>"; };
 		D7E13984D438FE5BEC9CB8DB /* Paths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Paths.swift; sourceTree = "<group>"; };
 		DA711628016DE9FE9C262FAF /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		DAA3E00ED4B67481C166C91B /* hairscan.filamat */ = {isa = PBXFileReference; path = hairscan.filamat; sourceTree = "<group>"; };
 		DAA8657E5A6A4B2AA2B62F4F /* speech.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = speech.cpp; sourceTree = "<group>"; };
+		DB06A9E010A87296573B6C27 /* hero_renderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hero_renderer.h; sourceTree = "<group>"; };
+		DB395D93A5424586F271A04B /* hero_eye.filamat */ = {isa = PBXFileReference; path = hero_eye.filamat; sourceTree = "<group>"; };
 		DFFCA4F8EFDA7A11BE528AC3 /* dis_sky.ktx */ = {isa = PBXFileReference; path = dis_sky.ktx; sourceTree = "<group>"; };
 		E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */ = {isa = PBXFileReference; path = ev_sky.ktx; sourceTree = "<group>"; };
 		E31553DB72F29857AC988986 /* QALogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QALogger.swift; sourceTree = "<group>"; };
@@ -226,6 +249,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0626C66C8397FE73DC4FF77D /* materials */ = {
+			isa = PBXGroup;
+			children = (
+				3877D1A921DA2B51F59203E1 /* eye.filamat */,
+				F823AC8ABB9C786F7846C869 /* hair.filamat */,
+				DAA3E00ED4B67481C166C91B /* hairscan.filamat */,
+				648D311B4343407FB58B9DCB /* lash.filamat */,
+				41EEFB30C333F3E4A2447067 /* lidback.filamat */,
+				30BDDF27991BF7771E857273 /* lidshade.filamat */,
+				84D0320553BBAA8C7825FD6A /* mouth.filamat */,
+				073DD530946D961F843306C9 /* skin.filamat */,
+				03AD099201BD218710D58252 /* tear.filamat */,
+			);
+			name = materials;
+			path = ../filament_renderer/materials;
+			sourceTree = "<group>";
+		};
 		12B412B0C4583E77379D53D6 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -242,10 +282,12 @@
 			isa = PBXGroup;
 			children = (
 				F5218DBB16BAE766866D1DAC /* Audio */,
+				601C529424E964BA4C0A9A53 /* cartoon_lab */,
 				6346DA745652EDEE66062B7C /* core */,
 				4ADB6F62F730AD0D1275DE95 /* filament_renderer */,
 				CE39F3BE7B27E245E0CAEA25 /* include */,
 				9E59CDC9D67F5ACA65F42F70 /* materials */,
+				0626C66C8397FE73DC4FF77D /* materials */,
 				666CE923718FC424A3009963 /* render_ict */,
 				DEBEF095CB77CE74DF0BA8BC /* Resources */,
 				C16FE26C155BB56F988FE0A0 /* scenes */,
@@ -288,6 +330,17 @@
 				2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		601C529424E964BA4C0A9A53 /* cartoon_lab */ = {
+			isa = PBXGroup;
+			children = (
+				B607CFC41C89673DEC7F6D5C /* hero_renderer.cpp */,
+				DB06A9E010A87296573B6C27 /* hero_renderer.h */,
+				C04F669F55AC110AD46ADC42 /* kahraman.scene */,
+			);
+			name = cartoon_lab;
+			path = ../cartoon_lab;
 			sourceTree = "<group>";
 		};
 		6346DA745652EDEE66062B7C /* core */ = {
@@ -341,18 +394,15 @@
 		9E59CDC9D67F5ACA65F42F70 /* materials */ = {
 			isa = PBXGroup;
 			children = (
-				3877D1A921DA2B51F59203E1 /* eye.filamat */,
-				F823AC8ABB9C786F7846C869 /* hair.filamat */,
-				DAA3E00ED4B67481C166C91B /* hairscan.filamat */,
-				648D311B4343407FB58B9DCB /* lash.filamat */,
-				41EEFB30C333F3E4A2447067 /* lidback.filamat */,
-				30BDDF27991BF7771E857273 /* lidshade.filamat */,
-				84D0320553BBAA8C7825FD6A /* mouth.filamat */,
-				073DD530946D961F843306C9 /* skin.filamat */,
-				03AD099201BD218710D58252 /* tear.filamat */,
+				C3B8EC75C03388894389EB24 /* hero_cloth.filamat */,
+				DB395D93A5424586F271A04B /* hero_eye.filamat */,
+				6505F28FF4A24CC1A4F76216 /* hero_flat.filamat */,
+				8676AD792D294D09521D41F5 /* hero_hair.filamat */,
+				717F478C77D6792E834F5730 /* hero_mouth.filamat */,
+				A3BEB99A980154C09084B44A /* hero_skin.filamat */,
 			);
 			name = materials;
-			path = ../filament_renderer/materials;
+			path = ../cartoon_lab/materials;
 			sourceTree = "<group>";
 		};
 		C16FE26C155BB56F988FE0A0 /* scenes */ = {
@@ -380,8 +430,12 @@
 				F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */,
 				C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */,
 				F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */,
+				01A17E25D81ED7CB878DAE88 /* Hero.swift */,
+				C4C7A67165C787E0312F655A /* HeroFilament.h */,
+				D66728FC59B304A7A1F2EC44 /* HeroFilament.mm */,
 				994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */,
 				B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */,
+				07A5B34386F19A169B5594FC /* MacBridge.h */,
 				D7E13984D438FE5BEC9CB8DB /* Paths.swift */,
 				2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */,
 				8BDCB23CB684F8EFD4B0131F /* SceneLight.swift */,
@@ -557,7 +611,14 @@
 				3D7D5FDFE046B908FFC0D8FE /* eye.filamat in Resources */,
 				31436F1FC7E99C4D88C2BBD4 /* hair.filamat in Resources */,
 				D1169F067E7DD3F0EA62CF1F /* hairscan.filamat in Resources */,
+				5575C4297359B86174B00836 /* hero_cloth.filamat in Resources */,
+				C176A7BFCFDA436532321F28 /* hero_eye.filamat in Resources */,
+				8FEC72030BA68BCB46522316 /* hero_flat.filamat in Resources */,
+				7716A980C32F1346C4D78FAA /* hero_hair.filamat in Resources */,
+				7FD5D88447EB272931D77DF7 /* hero_mouth.filamat in Resources */,
+				D1E56F8DA889504F77E73555 /* hero_skin.filamat in Resources */,
 				1F48AF81B84B5F256C239140 /* indices.u32 in Resources */,
+				914AECD1239C47A4F950A64D /* kahraman.scene in Resources */,
 				F9B032A0479E9D5E92483CA2 /* lash.filamat in Resources */,
 				85E8A86A98560ABA8A9C6EF4 /* lashes.txt in Resources */,
 				9AF271106B09BB18DC9E14C4 /* lashes.u8 in Resources */,
@@ -596,6 +657,8 @@
 				7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */,
 				221DFFA9274994A3165B760F /* FaceController.swift in Sources */,
 				B3E0AB8CFFEA6C916A9AB22B /* FilamentBridge.mm in Sources */,
+				FE268BABCEBFFB5A153DAB3E /* Hero.swift in Sources */,
+				06A2D669FEBE2D556947D6BF /* HeroFilament.mm in Sources */,
 				98D1DCCD78FED9A5D0B13FDD /* LiveBrows.swift in Sources */,
 				42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */,
 				E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */,
@@ -614,6 +677,7 @@
 				8666EB6881EB7E446458499E /* control.cpp in Sources */,
 				FA163BA24F7D8724D2782739 /* fixture.cpp in Sources */,
 				9E70899E4D64F3CC51A26887 /* hair.cpp in Sources */,
+				965964BC9925C1E17479CA3F /* hero_renderer.cpp in Sources */,
 				2C3E8877FB8FD42132CA0D3B /* mel2blendshape.mlpackage in Sources */,
 				6F00A4331EF0878FE080718F /* quality.cpp in Sources */,
 				450FCA42BA81AAC9A052CBEF /* skin_grain.cpp in Sources */,
@@ -642,6 +706,7 @@
 					"$(SRCROOT)/../core/include",
 					"$(SRCROOT)/../core/src",
 					"$(SRCROOT)/../filament_renderer",
+					"$(SRCROOT)/../cartoon_lab",
 					"$(SRCROOT)/../assets/filament/filament/include",
 				);
 				INFOPLIST_FILE = Generated/Info.plist;
@@ -674,7 +739,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.AvatarStudio;
 				SDKROOT = macosx;
-				SWIFT_OBJC_BRIDGING_HEADER = "../ios-capture/Sources/Bridge.h";
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/MacBridge.h;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -696,6 +761,7 @@
 					"$(SRCROOT)/../core/include",
 					"$(SRCROOT)/../core/src",
 					"$(SRCROOT)/../filament_renderer",
+					"$(SRCROOT)/../cartoon_lab",
 					"$(SRCROOT)/../assets/filament/filament/include",
 				);
 				INFOPLIST_FILE = Generated/Info.plist;
@@ -728,7 +794,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.emrehan.AvatarStudio;
 				SDKROOT = macosx;
-				SWIFT_OBJC_BRIDGING_HEADER = "../ios-capture/Sources/Bridge.h";
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/MacBridge.h;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

@@ -1,0 +1,12 @@
+// Not lit: the backdrop, and the fine dark strokes (lashes, lid lines), their alpha from the picture.
+material {
+    name : hero_flat, flipUV : false, shadingModel : unlit, requires : [ uv0 ], blending : transparent, doubleSided : true,
+    parameters : [ { type : sampler2d, name : albedo }, { type : float, name : light } ]
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        vec4 t = texture(materialParams_albedo, getUV0());
+        m.baseColor = vec4(t.rgb * materialParams.light * t.a, t.a);
+    }
+}

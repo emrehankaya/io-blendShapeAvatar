@@ -1,0 +1,13 @@
+// The mouth's inside: teeth, gums and tongue; darker the deeper (vertex colour red).
+material {
+    name : hero_mouth, flipUV : false, shadingModel : lit, requires : [ uv0, color ], doubleSided : true,
+    parameters : [ { type : sampler2d, name : albedo } ]
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        m.baseColor.rgb = texture(materialParams_albedo, getUV0()).rgb * getColor().r;
+        m.roughness = 0.38; m.reflectance = 0.35 * getColor().r;
+        m.ambientOcclusion = getColor().r;
+    }
+}

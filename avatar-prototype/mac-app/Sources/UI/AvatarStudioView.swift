@@ -13,6 +13,10 @@ struct AvatarStudioView: View {
     @StateObject private var export = ExportModel()
     @StateObject private var performance = PerformanceModel()
     @State private var scene = "ofis"
+    @State private var style: String
+    @StateObject private var heroMaker = HeroMaker()
+    @State private var heroStamp = 0
+    @State private var sceneBefore = "ofis"          // the scene shown before the hero's studio
     @State private var framing = 1.25
     @State private var sway = true
     @State private var turn = 0.0
@@ -41,6 +45,9 @@ struct AvatarStudioView: View {
         self.maker = maker
         let inputs = FaceInputs()
         self.inputs = inputs
+        let style = AvatarScene.style(of: item.avatarFolder)
+        _style = State(initialValue: style)
+        _scene = State(initialValue: style == Hero.style ? Hero.scene : "ofis")
         _speech = StateObject(wrappedValue: SpeechModel(inputs: inputs))
     }
 
@@ -50,6 +57,7 @@ struct AvatarStudioView: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
+                    styleCard
                     sceneCard
                     performanceCard
                     lightCard
@@ -78,6 +86,7 @@ struct AvatarStudioView: View {
             speech.stop()
             live.stop()
             performance.stop()
+            heroMaker.cancel()
         }
         .fileImporter(isPresented: $choosingSound, allowedContentTypes: [.wav, .audio]) { result in
             if case .success(let url) = result { speech.add(file: url) }
@@ -89,7 +98,7 @@ struct AvatarStudioView: View {
     private var canvas: some View {
         ZStack(alignment: .topLeading) {
             Theme.canvas
-            AvatarCanvas(avatarFolder: item.avatarFolder, scene: scene, framing: framing, inputs: inputs, onProblem: { message in
+            AvatarCanvas(avatarFolder: item.avatarFolder, scene: scene, style: style, stamp: heroStamp, framing: framing, inputs: inputs, onProblem: { message in
                 DispatchQueue.main.async { problem = message }
             }, onLighting: { own in
                 DispatchQueue.main.async { sceneLoaded(own) }
@@ -103,7 +112,9 @@ struct AvatarStudioView: View {
                 .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(spacing: 8) {
-                Chip(text: (AvatarScene.scenes.first { $0.key == scene }?.label ?? scene) + (lightChanged ? " · ışık ayarlı" : ""), symbol: "lightbulb")
+                Chip(text: (AvatarScene.scenes(for: style).first { $0.key == scene }?.label ?? scene) + (lightChanged ? " · ışık ayarlı" : ""), symbol: "lightbulb")
+                if style != "gercekci" { Chip(text: AvatarScene.styles.first { $0.key == style }?.label ?? style, symbol: "theatermasks", tint: Theme.accent) }
+                if let step = heroMaker.step { Chip(text: "Kahraman: \(step)…", symbol: "hammer", tint: Theme.warn) }
                 if live.state == .running {
                     Chip(text: live.tracking ? (live.measuringRest ? "Dinlenme yüzü ölçülüyor…" : "Yüz takip ediliyor") : "Yüz aranıyor",
                          symbol: "camera.fill", tint: live.tracking ? Theme.good : Theme.warn)
@@ -144,10 +155,42 @@ struct AvatarStudioView: View {
 
     // MARK: the panels
 
+    private var styleCard: some View {
+        Card(title: "Görünüm", symbol: "theatermasks") {
+            // The choice goes into the avatar's folder before the view is told of it: the drawing reads it from there.
+            Picker("Görünüm", selection: Binding(get: { style }, set: { choose(style: $0) })) {
+                ForEach(AvatarScene.styles, id: \.key) { Text($0.label).tag($0.key) }
+            }
+            .pickerStyle(.segmented).labelsHidden().disabled(heroMaker.step != nil)
+            if let step = heroMaker.step {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("\(step)… (yaklaşık 20 saniye, bir kez)").font(.caption) }
+            }
+            if let problem = heroMaker.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            if style == Hero.style && heroMaker.step == nil {
+                Button { heroMaker.make(item.avatarFolder) { heroStamp += 1 } } label: { Label("Yeniden hazırla", systemImage: "arrow.clockwise") }.controlSize(.small)
+            }
+            Text(style == Hero.style ? "Deneme: oyun kahramanı. Kafanın biçimi avatardan gelir; saç, sakal, kaş ve renkler şimdilik tek kişiye göre ayarlı."
+                 : "Kişinin fotoğraflarından gelen görünüm.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The hero is made the first time he is asked for; the avatar stays as it is drawn until he is there.
+    private func choose(style wanted: String) {
+        guard wanted != style else { return }
+        if wanted == Hero.style && !Hero.isReady(item.avatarFolder) {
+            heroMaker.make(item.avatarFolder) { choose(style: Hero.style) }
+            return
+        }
+        AvatarScene.setStyle(wanted, of: item.avatarFolder)
+        if wanted == Hero.style { sceneBefore = scene; scene = Hero.scene } else if scene == Hero.scene { scene = sceneBefore }
+        style = wanted
+    }
+
     private var sceneCard: some View {
         Card(title: "Sahne", symbol: "lightbulb") {
             Picker("Işık", selection: $scene) {
-                ForEach(AvatarScene.scenes, id: \.key) { Text($0.label).tag($0.key) }
+                ForEach(AvatarScene.scenes(for: style), id: \.key) { Text($0.label).tag($0.key) }
             }
             .pickerStyle(.segmented).labelsHidden()
             SliderRow(label: "Uzaklık", value: $framing, range: 0.8...1.8, shown: String(format: "%.2f×", framing),
@@ -404,7 +447,7 @@ struct AvatarStudioView: View {
             Button { NSWorkspace.shared.open(item.hairUSDZ) } label: { Label("Saçı 3B aç (USDZ)", systemImage: "cube") }
                 .disabled(!FileManager.default.fileExists(atPath: item.hairUSDZ.path))
             HStack {
-                Button { export.render(item: item, scene: scene, head: videoHead, light: lightChanged ? light : nil) } label: { Label("Konuşma videosu üret", systemImage: "film") }
+                Button { export.render(item: item, style: style, scene: scene, head: videoHead, light: lightChanged ? light : nil) } label: { Label("Konuşma videosu üret", systemImage: "film") }
                     .disabled(export.running)
                 if export.running { ProgressView(value: export.progress).frame(width: 90) }
             }
@@ -644,7 +687,7 @@ final class ExportModel: ObservableObject {
     var pid: pid_t? { running ? process?.pid : nil }
 
     /// `light`: the light set by hand in the lighting panel; the video is drawn with the scene's file changed to it.
-    func render(item: AvatarItem, scene: String, head: Bool = true, light: SceneLight? = nil) {
+    func render(item: AvatarItem, style: String, scene: String, head: Bool = true, light: SceneLight? = nil) {
         if let problem = Paths.problem { self.problem = problem; return }
         var sceneArgument = scene
         if let light, let url = Bundle.main.url(forResource: scene, withExtension: "scene"),
@@ -658,7 +701,9 @@ final class ExportModel: ObservableObject {
         running = true
         progress = 0
         problem = nil
-        let process = ToolProcess(Paths.python, ["-u", Paths.tool("avatar_video.py").path, item.folder.path, item.talkVideo.path, "--scene", sceneArgument]
+        // The hero's video comes from his workshop, always in his own studio.
+        let hero = ["-u", Hero.film.path, item.avatarFolder.path, item.talkVideo.path] + (head ? [] : ["--still"])
+        let process = ToolProcess(Paths.python, style == Hero.style ? hero : ["-u", Paths.tool("avatar_video.py").path, item.folder.path, item.talkVideo.path, "--scene", sceneArgument]
                                   + (head ? ["--head", "--swing", "35"] : []),
                                   line: { [weak self] line in
                                       let words = line.split(separator: " ")

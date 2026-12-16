@@ -36,11 +36,13 @@ final class FaceInputs {
 /// steps as the iPhone app's AvatarMetalView: the shared controller gives the face for the moment (the speech take at
 /// the sound's time, the person's own face while the camera follows it, blinks on top), the renderer draws it.
 final class AvatarNSView: NSView {
-    private var renderer: AvatarFilament?
+    private var renderer: (any AvatarDrawing)?
     private var link: CADisplayLink?
     private var started = CACurrentMediaTime()
     private var avatarFolder: URL?
     private var scene = "ofis"
+    private var style = ""
+    var stamp = 0
     private var framing = 1.25
     private let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
     var inputs = FaceInputs()
@@ -71,16 +73,20 @@ final class AvatarNSView: NSView {
         return metal
     }
 
-    func show(avatarFolder: URL, scene: String, framing: Double) {
-        guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || renderer == nil else { return }
+    /// Draws the avatar anew though nothing the caller names has changed (its files have: the hero made again).
+    func again() { if renderer != nil { rebuild() } }
+
+    func show(avatarFolder: URL, scene: String, style: String, framing: Double) {
+        guard avatarFolder != self.avatarFolder || scene != self.scene || style != self.style || framing != self.framing || renderer == nil else { return }
         // The camera's distance is in the job the renderer is built from, so a new distance means a new renderer
         // (the avatar loaded again, about a third of a second). While the distance slider is dragged that happened at
         // every step: 27 frames a second and the app's memory up to 705 MB (14 Dec 2026). Only the distance
         // changing: build once it has stood still for a quarter of a second.
-        let onlyFraming = renderer != nil && avatarFolder == self.avatarFolder && scene == self.scene
+        let onlyFraming = renderer != nil && avatarFolder == self.avatarFolder && scene == self.scene && style == self.style
         if scene != self.scene { inputs.lighting = nil }     // another scene: its own light until the panel says otherwise
         self.avatarFolder = avatarFolder
         self.scene = scene
+        self.style = style                                  // the job takes it from the avatar's folder (AvatarScene.style)
         self.framing = framing
         pendingRebuild?.cancel()
         if onlyFraming {
@@ -106,10 +112,12 @@ final class AvatarNSView: NSView {
         let (w, h) = pixelSize()
         metal.contentsScale = window?.backingScaleFactor ?? 2
         metal.drawableSize = CGSize(width: w, height: h)
-        let fresh = AvatarFilament(layer: metal, width: Int32(w), height: Int32(h))
+        let isHero = style == Hero.style
+        let fresh: any AvatarDrawing = isHero ? HeroFilament(layer: metal, width: Int32(w), height: Int32(h)) : AvatarFilament(layer: metal, width: Int32(w), height: Int32(h))
         var problem: String?
         do {
-            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing))
+            problem = fresh.loadJob(isHero ? try AvatarScene.heroJob(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing)
+                                           : try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing))
         } catch {
             problem = error.localizedDescription
         }
@@ -232,7 +240,7 @@ final class AvatarNSView: NSView {
     }
 
     /// One frame drawn: how long the processor took for it, and how long the GPU took to finish the last one known.
-    private func count(_ began: CFTimeInterval, _ renderer: AvatarFilament) {
+    private func count(_ began: CFTimeInterval, _ renderer: any AvatarDrawing) {
         let now = CACurrentMediaTime()
         framesCounted += 1
         stepSeconds += now - began
@@ -251,6 +259,8 @@ final class AvatarNSView: NSView {
 struct AvatarCanvas: NSViewRepresentable {
     let avatarFolder: URL
     let scene: String
+    let style: String
+    var stamp = 0                     // counted up when the avatar's files were made anew
     var framing = 1.25
     let inputs: FaceInputs
     var onProblem: (String?) -> Void = { _ in }
@@ -266,6 +276,7 @@ struct AvatarCanvas: NSViewRepresentable {
         view.inputs = inputs
         view.onProblem = onProblem
         view.onLighting = onLighting
-        view.show(avatarFolder: avatarFolder, scene: scene, framing: framing)
+        view.show(avatarFolder: avatarFolder, scene: scene, style: style, framing: framing)
+        if view.stamp != stamp { view.stamp = stamp; view.again() }
     }
 }
