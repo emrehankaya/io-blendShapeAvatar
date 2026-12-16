@@ -308,3 +308,14 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
     kenarlarda ince parıltılar; diş eti ve dil daha az, yumuşak bir nem. Ağzın derinliği ve boğaz karanlık kalıyor.
   - Avatarı yeniden yapmak gerekmiyor. Testler 22/22; üç uygulama derlendi, Mac uygulaması yeniden açıldı. Telefonlarda
     denenmedi. Önce/sonra görseli ve yakın konuşma videosu çizildi.
+- Avatarlara duygu ve boşta canlılık eklendi (kullanıcının isteği). Mac uygulamasının yan panelinde yeni "Duygu" kartı: Neutral, Happy,
+  Sad, Angry, Surprised. Birine basınca yüz yaklaşık bir saniyede o ifadeye geçiyor; şiddet kaydırıcıyla ayarlanıyor.
+  - İfadeler duygu bilimindeki yüz hareketi tariflerinden (FACS). Mutlu: gülümseme, yanaklar kalkar, gözler kısılır. Üzgün: kaşların
+    içi kalkar, ağız köşeleri düşer, kapaklar ağırlaşır. Kızgın: kaşlar çatılır, gözler kısılıp dikleşir, dudaklar bastırılır.
+    Şaşkın: kaşlar kalkar, gözler açılır, çene biraz düşer.
+  - Yüz dururken de canlı: nefesle burun kanatları hafifçe açılır, kaşlar ve dudak köşeleri yavaşça kıpırdar, ara sıra bakış kayar.
+    Bunlar da duyguya göre değişiyor: üzgünken bakış aşağıda ve nefes yavaş, kızgınken bakış sabit, şaşkınken bakışlar sık.
+  - Konuşurken duygu sürüyor; çene ve dudakları konuşma yönetiyor, gülümseme gibi köşe hareketleri kalıyor.
+  - Ortak C++ denetleyicide; telefonlar aynı kodu kullanıyor ama henüz düğmeleri yok. Duygu seçilmeyince eski davranış birebir aynı.
+  - Testler 22/22; üç uygulama derlendi, Mac uygulamasında beş duygu denendi. Konuşma ve duygu birlikte yalnız videoda denendi, uygulamada değil.
+    Beş duygunun yan yana görseli ve iki video (konuşmasız, konuşurken) çizildi. Bu avatarda mutlu ifade hâlâ biraz hafif.

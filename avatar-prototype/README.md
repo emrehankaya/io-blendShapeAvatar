@@ -4478,6 +4478,30 @@ avatar yeniden yapılmadan:
 Bakılan: IMG_1183 (kendi dişleri), ev ve ofis sahneleri, gülümseme önden ve yandan, açık ağız. Testler 22/22; Mac, iPhone
 (imzasız) ve Android derlendi. Telefonda denenmedi. Önce/sonra görseli ve videosu: `out/wet_teeth/`.
 
+## Duygular ve boşta canlılık (16 Aralık 2026)
+
+Yüz denetleyicisinin yeni katmanı (`core/include/avatar_core_control.h`, `avc_controller_set_mood`): bir duygu ve yüzün
+boşta kendi canlılığı. `avc_controller_create_face` yığınında `AVC_FACE_MOOD` (3); konuşmanın üstüne eklenir, canlı yüzün ve
+göz kırpmanın altında kalır. Duygu verilene kadar kapalıdır, hiçbir şey eklemez: eski davranış ve testler aynı.
+
+- **Duygular** (`AVC_MOOD_NEUTRAL … SURPRISED`): FACS'teki temel duygu tariflerinden, dinlenen bir yüz olarak okunsun diye uçlarda
+  değil. Mutlu: AU6 + AU12 (gülümseme, yanak, kısık göz); üzgün: AU1 + 4 + 15 + 17, kapaklar ağır, bakış aşağıda; kızgın: AU4 +
+  5 + 7 + 9 + 23/24; şaşkın: AU1 + 2 + 5 + 26. Nötrün kendi ifadesi yok. Şiddet 0–1. Yeni duyguya yaklaşık bir saniyede geçer.
+- **Canlılık** (her duyguda, duygunun kendi ölçüsüyle): nefes (burun kanatları, `noseSneer`), kaşların ve dudak köşelerinin
+  yavaş kıpırtısı, bakışlar (70 ms'lik sıçrama, 1–6 sn arayla, sık sık karşıdakine geri döner). Saatten ve sabit bir tohumdan
+  hesaplanır: aynı anlar aynı yüzü verir.
+- **Konuşurken:** çene ve dudakların açılması, bastırılması, yuvarlanması konuşmanın; köşeler ve yanaklar üçte iki duygunun.
+  Göz kırpma geniş açılmış ya da kısılmış gözü de kapatır.
+- Bu rigde `noseSneer` üst dudağı da kaldırıyor (birim başına 3 mm): kızgın yüzde 0,3'te bastırılmış dudaklar dişlerin üstünde
+  aralanıyordu; 0,14'e indi ve biraz `mouthClose` eklendi.
+- **Mac uygulaması:** yan panelin başında "Duygu" kartı (`mac-app/Sources/UI/MoodCard.swift`): beş çizili yüz, şiddet, ve
+  hepsini kapatan anahtar (önceki davranış). Uygulama Neutral ile açılır.
+- **Araçlar:** `core/build/mood_cli` (duyguları zamanla denetleyiciden geçirir; `core/build.sh`) ve `tools/avatar_video.py --moods
+  "neutral:5,happy@0.7:5" [--silent]`.
+
+Bakılan: IMG_1183, beş duygu önden ve 25°'den, konuşmasız ve konuşurken video; Mac uygulamasında beş düğme. Testler 22/22.
+Telefon uygulamalarında düğme yok, denenmedi. Bu avatarda mutlu ifade hafif kalıyor. Görsel ve videolar: `out/moods/`.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve
