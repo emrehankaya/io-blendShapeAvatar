@@ -303,3 +303,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - IMG_1220'nin kopyasında saç 91.035 → 15.000 üçgen, avatar 144.191 → 68.156; yüzey en çok 0,44 mm oynuyor. Dört açıdan yan yana
     bakıldı, gözle ayırt edilmiyor. Çizicinin belleği 530 → 433 MB (üç ölçümün ortancası).
   - Mac kitaplığına ayrı bir avatar olarak kondu ("az poly"); asıl avatar değişmedi. Üretim düğmesine eklenmedi, telefonlarda denenmedi.
+- Dişler artık ıslak (kullanıcının isteği: dişler ıslak olur, daha doğal görünsün). Önceden mat, tebeşir gibiydi.
+  - Dişlerin, diş etinin ve dilin üstüne ince bir tükürük tabakası eklendi: ön dişlerde keskin, pencere gibi yansımalar ve
+    kenarlarda ince parıltılar; diş eti ve dil daha az, yumuşak bir nem. Ağzın derinliği ve boğaz karanlık kalıyor.
+  - Avatarı yeniden yapmak gerekmiyor. Testler 22/22; üç uygulama derlendi, Mac uygulaması yeniden açıldı. Telefonlarda
+    denenmedi. Önce/sonra görseli ve yakın konuşma videosu çizildi.

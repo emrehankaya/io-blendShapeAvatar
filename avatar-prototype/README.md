@@ -4462,6 +4462,22 @@ yapılmadan:
 Bakılan: iki avatar, dört sahne, önden ve iki yandan, yarı kapalı göz. Ofis sahnesinde göz akının yanağa göre parlaklığı
 0,41'di; ara ayarda (1,45 kat) 0,65 ölçüldü, son ayar ayrıca ölçülmedi. Testler 22/22. Telefonda denenmedi.
 
+## Islak diş (16 Aralık 2026)
+
+Dişler yalnız kendi yüzeyiyle çiziliyordu (pürüzlülük 0,3, cila yok): kuru, tebeşir ya da alçı gibi duruyordu (kullanıcı).
+Ağzın içi hep ıslaktır; dişi diş gibi gösteren, üstündeki tükürük tabakasındaki küçük, keskin yansımalardır. Ortak çizicide,
+avatar yeniden yapılmadan:
+
+- **`mouth.mat`:** tabaka bir clear coat. Miktarı `wet`, pürüzlülüğü `film` (çizici veriyor): dişlerde 1,0 / 0,06, diş eti
+  ve dilde 0,7 / 0,2 (yumuşak doku; dilin yüzeyi tüylü). Yüzeyi 1–3 mm'lik sığ dalgalarla hafif eğik, yoksa porselen gibi;
+  dalgalar dişin uv'sinde, dişle birlikte hareket ediyor. Daha kısa ve dik dalgalar yansımayı buruşuk jelatine çeviriyordu.
+- Tabaka yalnız ağza giren ışığı yansıtır: miktarı `shade` ile azalır (dudaklar kapalıyken ve boğazda hiç). Ağzın içinin
+  speküler ortam gölgesi de açıldı (`specularAmbientOcclusion : simple`), Mac'te ve telefonda aynı olsun diye.
+- Eski `mouth.filamat` ile de çalışır (`wet` yoksa verilmez).
+
+Bakılan: IMG_1183 (kendi dişleri), ev ve ofis sahneleri, gülümseme önden ve yandan, açık ağız. Testler 22/22; Mac, iPhone
+(imzasız) ve Android derlendi. Telefonda denenmedi. Önce/sonra görseli ve videosu: `out/wet_teeth/`.
+
 ## Sahne ve ışık (Filament)
 
 Avatar, ürün için seçilen çizim motoru Filament ile (Apache-2.0) çizilir; aynı motor kodu iOS ve
