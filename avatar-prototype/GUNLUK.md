@@ -373,4 +373,8 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Göz hareketleri yumuşatıldı (kullanıcının isteği: gözler çok ani dönüyor). Gözler saniyede 600 dereceye varan hızla sıçrıyordu;
   videoda bu bir iki karelik ışınlanma gibi görünüyordu. Artık sıçramalar daha yavaş (20 derecelik bakış 0,2 sn), daha seyrek
   ve daha küçük; göz kenara sert değil yumuşakça varıyor. Testler 22/22; üç uygulama derlendi; video çizildi.
+- Konuşurken baş tarzları da yumuşatıldı (kullanıcının isteği). Super Excited saniyede 146 dereceye varan, sarsıntılı başı
+  sallamalar yapıyordu; artık en çok 63. Calm, Happy ve Excited de buna göre sakinleşti. Vurgular daha geniş bir pencereden
+  ölçülüyor, zıplama ve sallama daha yavaş, poz da her tarzın canlılığına göre ayarlanmış bir yay süzgecinden geçiyor.
+  Tarzlar arasındaki fark korundu. Testler 22/22; üç uygulama derlendi; dört tarzın yan yana videosu çizildi.
 

@@ -4528,6 +4528,16 @@ Bir örnek klipte en hızlı eğilme: Calm 14°/sn, Happy 30, Excited 51, Super 
   kullanır (`tools/avatar_video.py --head-style calm|happy|excited|super`).
 - `core/build/mood_cli` baş pozlarını da yazar (`[<clip.f32> [<tarz> <head.f32>]]`); bir klip verildiğinde çıktı klip kadar
   sürer.
+- **Yumuşatıldı (17 Aralık 2026).** Kullanıcı konuşma başını da ani buldu. Aynı iki ses dosyasıyla ölçüm: Super Excited
+  saniyede 146°'ye, ivmesi 1800 °/sn²'ye çıkıyordu; Happy'de bile eğilmenin ivmesi 557 °/sn²'ydi. Değişiklikler:
+  - Vurgu 0,2 yerine 0,4 sn'lik pencerede ölçülüyor (dokuz nokta, ortası ağır). Bunu dengelemek için eğilme 1,5 katı.
+  - Hecelerle zıplama saniyede 2,3 yerine 1,5 kez, vurguda sallama 3,1 yerine 2 kez.
+  - Poz kritik sönümlü bir yaydan geçiyor; tarz canlandıkça daha çevik (ω: Calm 3,5, Happy 4, Excited 5, Super Excited 6).
+    Klip baştan başlayınca, atlayınca ya da tarz değişince yay yeniden kuruluyor.
+
+  Sonuç (en yüksek hız / en yüksek ivme): Calm 5 °/sn / 20 °/sn², Happy 14 / 57, Excited 32 / 93, Super Excited 63 / 232.
+  Dönüş genişlikleri büyük ölçüde korundu (yana 9, 18, 29, 43°); eğilme biraz azaldı. Video:
+  `out/head_styles/bas_tarzlari_yumusak.mp4`.
 
 Bakılan: IMG_1183, aynı iki ses dosyasıyla dört tarz yan yana (`out/head_styles/bas_tarzlari.mp4`). Testler 22/22; üç
 uygulama derlendi. Uygulamada sesle denenmedi; telefonlarda düğme yok.
