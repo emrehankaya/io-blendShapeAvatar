@@ -4482,14 +4482,15 @@ Bakılan: IMG_1183 (kendi dişleri), ev ve ofis sahneleri, gülümseme önden ve
 
 Yüz denetleyicisinin yeni katmanı (`core/include/avatar_core_control.h`, `avc_controller_set_mood`): bir duygu ve yüzün
 boşta kendi canlılığı. `avc_controller_create_face` yığınında `AVC_FACE_MOOD` (3); konuşmanın üstüne eklenir, canlı yüzün ve
-göz kırpmanın altında kalır. Duygu verilene kadar kapalıdır, hiçbir şey eklemez: eski davranış ve testler aynı.
+göz kırpmanın altında kalır. Duygu verilene kadar kapalıdır, hiçbir şey eklemez: eski davranış ve testler aynı. Duygular
+arasındaki geçiş: "Duygu geçişleri" (aşağıda).
 
 - **Duygular** (`AVC_MOOD_NEUTRAL … SURPRISED`): FACS'teki temel duygu tariflerinden, dinlenen bir yüz olarak okunsun diye uçlarda
   değil. Mutlu: AU6 + AU12 (gülümseme, yanak, kısık göz); üzgün: AU1 + 4 + 15 + 17, kapaklar ağır, bakış aşağıda; kızgın: AU4 +
-  5 + 7 + 9 + 23/24; şaşkın: AU1 + 2 + 5 + 26. Nötrün kendi ifadesi yok. Şiddet 0–1. Yeni duyguya yaklaşık bir saniyede geçer.
+  5 + 7 + 9 + 23/24; şaşkın: AU1 + 2 + 5 + 26. Nötrün kendi ifadesi yok. Şiddet 0–1.
 - **Canlılık** (her duyguda, duygunun kendi ölçüsüyle): nefes (burun kanatları, `noseSneer`), kaşların ve dudak köşelerinin
-  yavaş kıpırtısı, bakışlar (70 ms'lik sıçrama, 1–6 sn arayla, sık sık karşıdakine geri döner). Saatten ve sabit bir tohumdan
-  hesaplanır: aynı anlar aynı yüzü verir.
+  yavaş kıpırtısı, bakışlar. Saatten ve sabit bir tohumdan hesaplanır: aynı anlar aynı yüzü verir. 17 Aralık'tan beri bakışlar,
+  göz kırpma ve baş "Bekleme"nin (aşağıda); eski rastgele bakışlar kaldırıldı.
 - **Konuşurken:** çene ve dudakların açılması, bastırılması, yuvarlanması konuşmanın; köşeler ve yanaklar üçte iki duygunun.
   Göz kırpma geniş açılmış ya da kısılmış gözü de kapatır.
 - Bu rigde `noseSneer` üst dudağı da kaldırıyor (birim başına 3 mm): kızgın yüzde 0,3'te bastırılmış dudaklar dişlerin üstünde
@@ -4508,7 +4509,7 @@ Avatar ses dosyasıyla konuşurken başını konuşmaya göre oynatır (`avc_con
 (yana dönüş), eğim (aşağı) ve yatma derece olarak, `avatar::Renderer::setHeadPose` için. Konuşma klibinin kendisinden
 hesaplanır: çene ve alt dudak açıklığı son 0,7 sn'nin ortalamasını aştığında vurgu sayılır ve baş o hecede hafifçe eğilir;
 ses sürdükçe yavaş dönüş, eğim ve yatma dalgaları genişler. Klibin ilk yarım saniyesinde girer, son 0,6 sn'sinde çıkar;
-klip çalmıyorken 0 (sessizken baş durur). Vurgu ve ses beş noktada, ±0,1 sn'de ortalanır: tek kareden bakınca sakin baş bile
+klip çalmıyorken 0 (sessizken başı bekleme oynatır, aşağıda). Vurgu ve ses beş noktada, ±0,1 sn'de ortalanır: tek kareden bakınca sakin baş bile
 saniyede 36° ile eğiliyordu.
 
 | Tarz | Dönüş | Eğim | Yatma | Tempo | Vurguda eğilme | Hecelerle zıplama | Vurguda sallama | Çene |
@@ -4530,6 +4531,122 @@ Bir örnek klipte en hızlı eğilme: Calm 14°/sn, Happy 30, Excited 51, Super 
 
 Bakılan: IMG_1183, aynı iki ses dosyasıyla dört tarz yan yana (`out/head_styles/bas_tarzlari.mp4`). Testler 22/22; üç
 uygulama derlendi. Uygulamada sesle denenmedi; telefonlarda düğme yok.
+
+## Bekleme: iki dakikalık boşta davranış (17 Aralık 2026)
+
+Bir duygu seçiliyken avatar, karşısındakini bekleyen biri gibi davranır. İki dakikalık turlar halinde (`AVC_IDLE_SECONDS`);
+her tur o duygu için ayrı üretilir, ilk tur hep aynıdır, sonrakiler birbirinden farklıdır (tohum: duygu ve tur no). Ortak
+denetleyicide, duygu katmanının içinde (`core/src/control.cpp`, "waiting"); telefonlar da aynı kodu kullanır.
+
+- **Bakış:** çoğu zaman karşıdakine bakar ve onun gözleriyle ağzı arasında 1–2°'lik küçük adımlarla gezinir. Ara sıra başka
+  yere bakar: yana kısa bir bakış (8–18°, 0,5–1,4 sn), uzağa (16–32°, 1,4–4 sn; bazen bir yandan öbür yana), aşağı (düşünür
+  gibi, 10–20°) ya da yukarı. Gözler önce gider: süre 21 ms + derece başına 2,2 ms. Baş 30–100 ms sonra yola çıkar ve
+  0,3–0,8 sn sürer; geniş bakışlarda dönüşün çoğunu (%60 kadar) baş üstlenir. Baş dönerken gözler yuvasında geri döner
+  ve hedefte kalır (vestibülo-oküler refleks). Gözler 25° yana, 20° yukarı, 24° aşağı ile sınırlı.
+- **Göz kırpma:** düzensiz aralıklarla (çarpık bir dağılım; hiçbiri 0,9 sn'den önce gelmez). Kapanma yaklaşık 75 ms, açılma
+  165 ms sürer. Geniş bakış değişimlerinde çoğu zaman bir kırpma da gelir; arada bir iki kırpma üst üste, bazısı yarım.
+  Duygu seçiliyken bekleme kırpmaları, sabit 3,2 sn'lik kırpma katmanının yerini alır. Konuşma çalarken konuşmanın kendi
+  kırpmaları geçerli olur.
+- **Yüzün küçük anları:** hafif gülümseme (çoğu zaman karşıdakine dönerken), kaşları kısa kaldırma, dudakları bastırma ya da
+  ıslatma (içe alma), yutkunma, iç çekme, tek yana gülümseme, uzağa bakarken gözleri kısma. Ayrıca duygulara özgü anlar
+  var: üzgünken kaşların içi kalkar, kızgınken burun kırışır, şaşkınken gözler açılır. Bu anlar duygunun ifadesinin üstüne,
+  1'e kadar kalan pay ölçüsünde eklenir.
+- **Baş:** hiç tam durmaz. Bir dereceye yakın yavaş salınır, nefes alırken çene biraz kalkar, yarım dakikada bir duruşunu
+  değiştirir (birkaç derece dönük ya da eğik, çene yukarı ya da aşağı). Tur sonundaki duruş bir sonraki turun başındakidir.
+  `avc_controller_idle_head_pose`, konuşmanın baş pozuna eklenir.
+- **Konuşurken:** bakış karşıdakine, bekleme başı dinlenme konumuna döner (yaklaşık yarım saniyede). Konuşmanın baş
+  tarzı devreye girer; yüzün küçük anları susar.
+
+| Duygu | Karşıdakine bakma | Başka yere bakış (yana / uzağa / aşağı / yukarı) | Kırpma / dk (ölçülen) | Baş dönüşü (ölçülen) | Ayrıca |
+| --- | --- | --- | --- | --- | --- |
+| Neutral | 3,5–9 sn | %30 / 35 / 22 / 13 | 18,5 | −24° … +18° | ara sıra gülümseme, dudak |
+| Happy | 3–8 sn | %35 / 35 / 15 / 15 | 20 | −22° … +19° | dönüşte sık gülümseme ve kaş; çene yukarı, daha eğik |
+| Sad | 1,8–4,5 sn | %10 / 20 / 62 / 8 | 17,5 | ±5°, aşağı 11° | yavaş; iç çekme, yutkunma, iç kaş |
+| Angry | 6–14 sn | %55 / 30 / 15 / 0 | 13 | −11° … +8° | uzun dik bakış; dudak bastırma, burun |
+| Surprised | 2–5 sn | %50 / 38 / 6 / 6 | 14 | −16° … +22° | hızlı; kaş kaldırma, göz açılması |
+
+Ölçüm: her duygunun ilk turu, `core/build/mood_cli`'den (`neutral:120 - none head.f32`). En hızlı baş dönüşü 63°/sn
+(neutral) ile 104°/sn (surprised) arasında, tipik (%95) 12–20°/sn.
+
+- **Mac uygulaması:** "Duygu" kartında "Bekleme" bölümü (`mac-app/Sources/UI/MoodCard.swift`): tur no ve süre (0:37 / 2:00),
+  avatarın şu an ne yaptığı ("Aşağı bakıyor, düşünür gibi · dudaklarını bastırıyor"), turun planı üç şeritte (bakış, yüz,
+  baş) ve oynatma çizgisi. Anahtarın adı artık "Bekleme ve duygu". Bekleme başı, konuşma başına ve elle verilen başa
+  eklenir; kamera yüzü izlerken susar.
+- **API** (`avatar_core_control.h`): `avc_controller_idle_head_pose`, `avc_controller_idle_time` (turdaki saniye ve tur no),
+  `avc_controller_idle_beats` (bir duygunun bir turundaki bakışlar, anlar ve duruşlar).
+- **Araçlar:** `mood_cli` artık bekleme başını da yazar (`[<clip.f32>|- [<tarz>|none <head.f32>]]`); `tools/avatar_video.py
+  --moods` videoda başı bekleme hareketiyle oynatır.
+
+Bakılan: IMG_1183, beş duygu iki dakika konuşmasız (`out/idle/`); en geniş dönüşlerde kare kare göz ve baş sırası; Mac
+uygulamasında Bekleme bölümü. Testler 22/22; üç uygulama derlendi. Konuşmaya geçiş uygulamada sesle denenmedi; telefonlarda
+düğme yok.
+
+## Duygular sıfırdan: kas grupları ve performans (17 Aralık 2026)
+
+Kullanıcı, sabit pozlar arasında yumuşak geçişleri (iki deneme: önce 0,3–1,3 sn, sonra 2,5 katı ve güçlü gürültü) hâlâ
+robot gibi buldu ve duyguları blendshape'lerden sıfırdan kurmamızı istedi. Önceki sabit duygu pozları ve şekil şekil
+geçiş kaldırıldı. Yerine (`core/src/control.cpp`, "feelings"):
+
+- **Kas grupları (FACS AU):** 18 kas grubu bu rigin şekillerine eşlendi:
+  - Kaş: AU1 (iç kaş), AU2 (dış kaş), AU4 (kaş indirme).
+  - Göz: AU5 (üst kapak açma), AU6 (yanak kaldırma), AU7 (kapak sıkma), AU43 (kapak düşmesi).
+  - Burun ve dudak: AU9 (burun kırıştırma), AU10 (üst dudak), AU12 (dudak köşesi çekme), AU14 (gamze), AU15 (köşe
+    indirme), AU17 (çene kaldırma), AU20 (dudak germe), AU23 (dudak sıkma), AU24 (dudak bastırma).
+  - Ağız açıklığı: AU25 (dudak aralama), AU26 (çene düşmesi).
+
+  Her grubun sol ve sağ yanı ayrı.
+- **Her duygu bir performans:** Her kas kendi gecikmesi ve yükselme süresiyle tepeye çıkıyor, tepede kalıyor, sonra
+  duygu sürdükçe tuttuğu daha hafif düzeye iniyor.
+  - Mutlu: önce köşeler, 0,25 sn sonra yanaklar ve gözler. Tepede dudaklar aralanıyor, kaşlar hafif kalkıyor; sonra
+    daha yumuşak bir gülümseme.
+  - Üzgün: önce iç kaşlar, sonra kapaklar, en son ağız köşeleri ve çene; 2–2,6 sn'de.
+  - Kızgın: kaşlar hemen iniyor; önce bir an göz açılıp dik bakış, sonra kapaklar sıkılıyor, burun ve üst dudak
+    kalkıyor, dudaklar bastırılıp sıkılıyor.
+  - Şaşkın: kaşlar ve kapaklar 0,35 sn'de kalkıyor, çene arkadan düşüyor; 1 sn kalıp şaşkın, meraklı bir yüze iniyor.
+- **Bütün yüz birlikte dalgalanıyor:** Duygu 6,5 ve 2,9 sn'lik iki yavaş dalgayla toptan kabarıp yumuşuyor; her kas
+  ayrıca biraz kendi başına oynuyor. Yüzün bir yanı önde; bu fark yavaşça değişiyor.
+- **Duygunun kendi anları:**
+  - Mutlu: 5–12 sn'de bir gülümseme yeniden kabarıyor; dörtte birinde sessiz bir gülme (çene ve baş saniyede 4 kez).
+  - Üzgün: 6–14 sn'de bir keder dalgası; iç kaşlar ve çene kalkıyor, çene titriyor, baş iniyor.
+  - Kızgın: 5–11 sn'de bir kabarma; burun, üst dudak ve bastırılan dudaklarda.
+  - Şaşkın: 3,5–8 sn'de bir yeniden bakış.
+- **Geçiş:** Eski duygu bırakılıyor; her kas kendi süresinde gevşiyor (1–3 sn). Yüz 0,4–0,9 sn dinlenip yeni duyguya
+  geçiyor; şaşkınlık beklemiyor. İki duygunun pozu artık karışmıyor. Geçişle birlikte göz kırpma ve baş hareketi geliyor.
+- "Geçiş süresi" ve "Gürültü" kaydırıcıları bu performansı ölçekliyor: süreler, kasların dağınıklığı, dalgaların ve
+  anların gücü.
+- Bekleme davranışı (bakışlar, kırpma, küçük anlar, baş) önceki gibi sürüyor.
+
+Ölçüm (`mood_cli`, Neutral → Happy → Sad): gülümseme 1,5 sn'de 0,8'e çıkıyor, 5 sn'de 0,6'ya iniyor, 9,5. sn'de
+0,88'e yeniden kabarıyor. Üzgüne geçince gülümseme 2 sn'de bırakılıyor; iç kaşlar ondan sonra kalkıyor. Testler 22/22;
+üç uygulama derlendi. Video: `out/idle/duygu_performans.mp4`.
+
+**Baş yumuşatıldı (17 Aralık 2026).** Kullanıcı baş hareketlerini çok ani buldu. Ölçüm (`mood_cli`, 2 dk): bekleme
+başı saniyede 63–104°'ye, ivmesi 313–584 °/sn²'ye çıkıyordu. Değişiklikler:
+
+- Baş bakışın ardından 0,08–0,25 sn sonra yola çıkıyor ve 20°'lik dönüşü 1,4 sn'de yapıyor (önceden 0,55 sn).
+- Geniş bakışlarda başın payı %62'den %50'ye, kısa bakışlarda %25'ten %12'ye indi; gerisini gözler yapıyor.
+- Duygu jestleri daha yavaş ve küçük; şaşkınlıkta geri çekilme 3,5° yerine 2,5°.
+- Gülme sallanması sivri `|sin|` yerine yumuşak bir dalga, saniyede 2 kez.
+- Bütün bekleme başı sonunda kritik sönümlü bir yaydan geçiyor (ω = 4,5/sn, yaklaşık 0,4 sn'de yolun çoğu). Hiçbir
+  dönüş ya da jest sarsıntıyla başlayıp bitmiyor. Gözler süzülmüş başa göre hedefte kalıyor.
+
+Sonuç: en yüksek hız 3–27 °/sn (tipik %95: 1,5–12), en yüksek ivme 5–51 °/sn². Baş hâlâ 15–20° dönüyor. Konuşurken
+baş tarzlarına dokunulmadı. Video: `out/idle/duygu_performans_yumusak_bas.mp4`.
+
+**Gözler yumuşatıldı (17 Aralık 2026).** Kullanıcı gözlerin de çok ani döndüğünü söyledi. Ölçüm (`mood_cli`, 2 dk):
+gözler saniyede 435–677°'ye varan sıçramalar yapıyordu, dakikada 20–26 kez. Gerçek göz böyle sıçrar; ama 30–60
+kare/sn'de bu bir ya da iki kare demek, göz yerinden ışınlanmış gibi görünüyordu. Değişiklikler:
+
+- Sıçrama süresi 21 ms + derece başına 2,2 ms yerine 80 ms + 6 ms (`saccade_time`): 20°'lik bakış 0,2 sn sürüyor.
+- Karşıdakine bakarken göz–ağız arasındaki küçük adımlar 0,9–2,6 sn yerine 2–5 sn'de bir, ±1° içinde.
+- Başka yere bakışlar küçüldü: yana 6–13°, uzağa 12–24°, aşağı 8–15°, yukarı 5–10°.
+- Gözün erişimi sert bir sınırda durmuyor, yumuşakça yaklaşıyor (`tanh`): yana 22°, yukarı 17°, aşağı 21°.
+
+Sonuç: gözün en yüksek hızı 146–213 °/sn, hızlı sıçramalar dakikada 0–10. Göz 20°'yi geçmiyor (önceden zamanın %5'i).
+Video: `out/idle/bekleme_yumusak_goz.mp4`.
+
+**Sınır:** Bu rigde ifadeye bağlı kırışık yok: göz kenarı, burun–dudak çizgisi, alın çizgileri oluşmuyor.
+Gülümseme bu yüzden hâlâ hafif okunuyor.
 
 ## Sahne ve ışık (Filament)
 

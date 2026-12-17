@@ -328,3 +328,49 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Ortak C++ denetleyicide; dışa aktarılan konuşma videosu da seçili tarzı kullanıyor. Telefonlarda düğmesi yok.
   - Testler 22/22; üç uygulama derlendi, kart Mac uygulamasında açıldı. Hareketin kendisine uygulamada ses çalarak bakılmadı,
     aynı ses dosyasıyla dört tarzın yan yana videosu çizildi.
+- Örnek seslere yeni bir klip eklendi (kullanıcının isteği): `11_af_heart_3` (29 sn, İngilizce, 24 kHz). M/B/P dudak kapanmaları
+  diğer kliplerdeki gibi bulundu (19 kapanma). Mac, iPhone ve Android uygulamalarına girdi; Mac uygulamasının listesinde görünüyor.
+  Ses dosyaları depoda değil (`ios-capture/Resources/`, `android-app/app/src/main/assets/`), yalnız bu Mac'te.
+
+## 17 Aralık 2026
+
+- Avatar artık beklerken gerçek bir insan gibi davranıyor (kullanıcının isteği: iki dakikalık doğal bir bekleme, sağa sola
+  bakan gözler, oynayan baş). Bir duygu seçiliyken iki dakikalık turlar halinde oynuyor; her tur farklı.
+  - Çoğu zaman karşısındakine bakıyor; ara sıra yana, uzağa, aşağı (düşünür gibi) ya da yukarı bakıyor. Önce gözler gidiyor,
+    baş arkasından geliyor; baş dönerken gözler hedefte kalıyor.
+  - Göz kırpma artık sabit aralıklı değil: düzensiz, bazen bakışla birlikte, bazen iki kez üst üste ya da yarım.
+  - Arada gülümsüyor, kaşlarını kaldırıyor, dudaklarını bastırıyor ya da ıslatıyor, yutkunuyor, iç çekiyor.
+  - Baş hiç tam durmuyor: hafif salınım, nefesle küçük hareket, yarım dakikada bir duruş değişikliği.
+  - Duyguya göre değişiyor: üzgün aşağı bakıyor ve yavaş, kızgın uzun uzun dik bakıyor ve az kırpıyor, şaşkın etrafa hızlı bakıyor.
+  - Konuşmaya başlayınca bakış karşıdakine dönüyor, baş konuşmanın hareketine geçiyor.
+  - Mac uygulamasının Duygu kartında yeni "Bekleme" bölümü: turun süresi, avatarın o an ne yaptığı ve turun planı bir şeritte.
+  - Ortak C++ denetleyicide; telefonlar aynı kodu kullanıyor ama düğmeleri yok. Testler 22/22; üç uygulama derlendi, Mac
+    uygulamasında bölüm çalışıyor. Beş duygunun iki dakikalık videoları çizildi. Konuşmaya geçiş uygulamada sesle denenmedi.
+- Duygu geçişleri doğallaştı (kullanıcının isteği: geçişler çok ani, robot gibi). Önceden yüzün her yeri aynı anda ve en
+  hızlı başta değişiyordu; nefes de geçişte bir an titriyordu.
+  - Şimdi her bölge yumuşak başlayıp yumuşak bitiyor ve duygunun kendi sırasıyla geliyor: gülümsemede önce dudak köşeleri,
+    sonra yanaklar ve gözler; şaşkınlıkta önce kaşlar ve gözler, sonra çene; üzüntü yavaş.
+  - Her geçiş biraz farklı (küçük rastgele gecikme ve hız), yüzün bir yanı biraz geride, yolda hafif dalgalanma var.
+  - Geçişle birlikte çoğu zaman bir göz kırpma ve kısa bir baş hareketi: şaşkınlıkta baş geri çekiliyor, üzüntüde iniyor.
+  - Gözler yeni duygunun bakışına tek sıçramayla geçiyor; baş duruşu da yavaşça değişiyor.
+  - Testler 22/22; üç uygulama derlendi; Mac uygulamasında denendi. Yedi duygu arası geçiş videosu çizildi.
+- Geçişler yavaşlatıldı ve gürültüsü artırıldı (kullanıcının isteği: geçişler hâlâ hızlı, gürültü olabildiğince artsın).
+  - Süreler yaklaşık 2,5 katı: şaşkınlık 0,7 sn, mutluluk 1,5–2 sn, üzüntü 2,5–3 sn; giden ifade 2–2,6 sn'de çekiliyor.
+  - Gürültü: her bölge ve her şekil ayrı gecikme ve hızla geliyor, yolun ortasında duraksıyor, dalgalanıyor; bir yan
+    0,2 sn'ye kadar geride; vardıktan sonra ifade daha çok kıpırdıyor.
+  - Mac uygulamasının Duygu kartına "Geçiş süresi" (0,25×–3×) ve "Gürültü" (%0–200) kaydırıcıları eklendi.
+  - Testler 22/22; üç uygulama derlendi. Gürültü %100 ve %200 yan yana video çizildi.
+- Duygular sıfırdan kuruldu (kullanıcının isteği: geçişler hâlâ robot gibi; blendshape'lerle yüzü istediğimiz gibi kuralım).
+  - Sabit duygu pozları kaldırıldı. Yüz 18 kas grubundan (FACS) kuruluyor; her duygu zamana yayılan bir performans: kaslar
+    sırayla tepeye çıkıyor, sonra daha hafif bir düzeyde kalıp dalga dalga kabarıp yumuşuyor.
+  - Duygunun kendi anları var: mutlulukta gülümseme yeniden kabarıyor ve arada sessiz gülme; üzüntüde keder dalgası ve
+    titreyen çene; kızgınlıkta burun ve dudakta kabarma; şaşkınlıkta ilk irkilmeden sonra meraklı bir yüz ve yeniden bakış.
+  - Geçişte eski duygu önce gevşiyor, yüz kısa bir an duruyor, sonra yenisi geliyor; iki duygu artık karışmıyor.
+  - Testler 22/22; üç uygulama derlendi. 68 saniyelik video çizildi. Sınır: rigde ifade kırışıkları yok.
+- Baş hareketleri yumuşatıldı (kullanıcının isteği: baş çok ani hareket ediyor). Baş saniyede 100 dereceye varan hızla dönüyordu;
+  artık en çok 15–27. Baş gözlerden biraz sonra ve daha yavaş geliyor, bakışlarda daha çok gözler dönüyor. Bütün baş hareketi
+  ağır bir baş gibi yumuşak bir yay süzgecinden geçiyor. Testler 22/22; üç uygulama derlendi; video çizildi.
+- Göz hareketleri yumuşatıldı (kullanıcının isteği: gözler çok ani dönüyor). Gözler saniyede 600 dereceye varan hızla sıçrıyordu;
+  videoda bu bir iki karelik ışınlanma gibi görünüyordu. Artık sıçramalar daha yavaş (20 derecelik bakış 0,2 sn), daha seyrek
+  ve daha küçük; göz kenara sert değil yumuşakça varıyor. Testler 22/22; üç uygulama derlendi; video çizildi.
+
