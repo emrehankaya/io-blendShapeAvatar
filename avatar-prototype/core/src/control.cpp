@@ -57,6 +57,11 @@ struct Layer {
     std::vector<float> frames;
     int frame_count = 0;
     double fps = 30, time = -1;
+    // The head with the speech (avc_controller_head_pose) through its spring: where it is and how fast it goes, at which
+    // clip time and in which style it was last asked for.
+    mutable float talk_head[3] = {0, 0, 0}, talk_speed[3] = {0, 0, 0};
+    mutable double talk_seen = -1;
+    mutable int talk_style = -1;
     // Blink
     double period = 3.2, duration = 0.16;
     // Values
@@ -1454,26 +1459,50 @@ void avc_controller_head_pose(const avc_controller* controller, int clip_layer, 
     // The voice: lately (the phrase) and now (the syllable); a stress is the syllable above the phrase.
     // Each looked at over a fifth of a second around now, so that a nod takes about as long as a syllable and does not
     // jump from frame to frame (taken at the frame alone, a calm head dipped at 36 degrees a second).
-    float voiced = 0, stress = 0;
-    for (int k = -2; k <= 2; ++k) {
+    // Over 0.4 s since 17 Dec 2026 (nine looks, weighted to the middle): over 0.2 s the nods still came and went in a
+    // jolt, up to 1800 degrees a second squared.
+    float voiced = 0, stress = 0, weights = 0;
+    for (int k = -4; k <= 4; ++k) {
         double at = t + 0.05 * k;
         float phrase = voice_between(controller, l, at - 0.7, at);
         float syllable = voice_between(controller, l, at - 0.15, at + 0.05);
-        float weight = k == 0 ? 0.3f : std::abs(k) == 1 ? 0.2f : 0.15f;
+        float weight = 5.0f - float(std::abs(k));
         voiced += weight * smoothstep(phrase / 0.15f);
         stress += weight * smoothstep((syllable - phrase) / 0.12f);
+        weights += weight;
     }
+    voiced /= weights;
+    stress /= weights;
     double w = t * s.tempo;
     float yaw = s.yaw * float(0.65 * std::sin(tau * w / 6.1 + 0.6) + 0.35 * std::sin(tau * w / 2.9 + 2.0)) * (0.55f + 0.45f * voiced);
     float pitch = s.pitch * float(0.6 * std::sin(tau * w / 4.3 + 1.9) + 0.4 * std::sin(tau * w / 2.3 + 0.4)) * (0.6f + 0.4f * voiced);
     float roll = s.roll * float(0.7 * std::sin(tau * w / 5.3 + 0.3) + 0.3 * std::sin(tau * w / 3.1 + 2.6)) * (0.6f + 0.4f * voiced);
-    pitch += s.nod * stress + s.chin;
-    pitch += s.bob * voiced * float(std::sin(tau * t * 2.3));
-    yaw += s.shake * stress * float(std::sin(tau * t * 3.1 + 1.0));
+    pitch += 1.5f * s.nod * stress + s.chin;      // half as much again: the spring below takes much of a quick nod
+    pitch += s.bob * voiced * float(std::sin(tau * t * 1.5));               // 1.5 and 2 a second (were 2.3 and 3.1)
+    yaw += s.shake * stress * float(std::sin(tau * t * 2.0 + 1.0));
     float k = in * std::max(amount, 0.0f);
-    pose[0] = yaw * k;
-    pose[1] = pitch * k;
-    pose[2] = roll * k;
+    float want[3] = {yaw * k, pitch * k, roll * k};
+    // A head is heavy: the pose goes through a critically damped spring, quicker the livelier the style, so that no nod
+    // or turn starts or stops with a jolt. Anew when the clip starts again, jumps, or the style changes.
+    const float stiffness[4] = {3.5f, 4.0f, 5.0f, 6.0f};
+    double dt = t - l.talk_seen;
+    if (l.talk_seen < 0 || dt < 0 || dt > 0.25 || l.talk_style != style) {
+        std::copy(want, want + 3, l.talk_head);
+        std::fill(l.talk_speed, l.talk_speed + 3, 0.0f);
+        dt = 0;
+    }
+    l.talk_seen = t;
+    l.talk_style = style;
+    const float spring = stiffness[style];
+    const int steps = std::max(1, int(std::ceil(dt * 240)));
+    const float h = float(dt) / float(steps);
+    for (int i = 0; i < steps; ++i)
+        for (int a = 0; a < 3; ++a) {
+            float accel = spring * spring * (want[a] - l.talk_head[a]) - 2 * spring * l.talk_speed[a];
+            l.talk_speed[a] += accel * h;
+            l.talk_head[a] += l.talk_speed[a] * h;
+        }
+    std::copy(l.talk_head, l.talk_head + 3, pose);
 }
 
 float avc_controller_live_activity(const avc_controller* controller, int layer) {
