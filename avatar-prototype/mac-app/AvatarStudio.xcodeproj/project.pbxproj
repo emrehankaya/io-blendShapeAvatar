@@ -50,6 +50,7 @@
 		621F484038018074C6D616FE /* 03_Chirp3-HD-Sulafat.wav in Resources */ = {isa = PBXBuildFile; fileRef = BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */; };
 		623083D56C985DC02E13AE66 /* ofis.scene in Resources */ = {isa = PBXBuildFile; fileRef = C5A7304A583CB0DECAE92C25 /* ofis.scene */; };
 		640E8515D7B520BD060C5DD4 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EACEAE921BAA6CF841ECBD7 /* SpeechModel.swift */; };
+		6547A67CA282AC75318F88DB /* 11_af_heart_3.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */; };
 		65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 6E53F54292138B78AB2F9CE1 /* thickness.u8 */; };
 		65DA570AC4F910D695A2C7DC /* 06_Neural2-H.wav in Resources */ = {isa = PBXBuildFile; fileRef = EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */; };
 		672B0890CEC5DB7952C7A56F /* AvatarScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */; };
@@ -90,6 +91,7 @@
 		B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31553DB72F29857AC988986 /* QALogger.swift */; };
 		BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */; };
 		BCD88E9167C2B2A26540F9DA /* 02_Chirp3-HD-Achernar.wav in Resources */ = {isa = PBXBuildFile; fileRef = 99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */; };
+		C312BBC11442D0031AF93513 /* 11_af_heart_3.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */; };
 		C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 84D0320553BBAA8C7825FD6A /* mouth.filamat */; };
 		CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FF634161E185F9719CE054BE /* uvs.f32 */; };
 		CEE2661E8D762A2B6C509681 /* ofis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 4D611933520825612E7D1F53 /* ofis_ibl.ktx */; };
@@ -151,6 +153,7 @@
 		654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "05_Neural2-G.closures.json"; sourceTree = "<group>"; };
 		68CD50529F64874386550675 /* 07_News-K.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "07_News-K.closures.json"; sourceTree = "<group>"; };
 		692794D2EF5A3FEFB1E76792 /* blendshape_names.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = blendshape_names.json; sourceTree = "<group>"; };
+		6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = 11_af_heart_3.wav; sourceTree = "<group>"; };
 		6D7AFCE544C5F6E6A47D8FA8 /* 05_Neural2-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "05_Neural2-G.wav"; sourceTree = "<group>"; };
 		6DF9F7EE4116A5C963CEFC64 /* avatar_core_speech.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_speech.h; sourceTree = "<group>"; };
 		6E53F54292138B78AB2F9CE1 /* thickness.u8 */ = {isa = PBXFileReference; path = thickness.u8; sourceTree = "<group>"; };
@@ -204,6 +207,7 @@
 		DFFCA4F8EFDA7A11BE528AC3 /* dis_sky.ktx */ = {isa = PBXFileReference; path = dis_sky.ktx; sourceTree = "<group>"; };
 		E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */ = {isa = PBXFileReference; path = ev_sky.ktx; sourceTree = "<group>"; };
 		E31553DB72F29857AC988986 /* QALogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QALogger.swift; sourceTree = "<group>"; };
+		E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 11_af_heart_3.closures.json; sourceTree = "<group>"; };
 		EB6A72150AB4AC9073DFE627 /* 07_News-K.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "07_News-K.wav"; sourceTree = "<group>"; };
 		EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "06_Neural2-H.wav"; sourceTree = "<group>"; };
 		ED28ED0F6F04F62902C18406 /* pack.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pack.h; sourceTree = "<group>"; };
@@ -449,6 +453,8 @@
 				4F27795C5508679673EFA8B8 /* 09_Wavenet-G.wav */,
 				8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */,
 				290CAB3CAA3BE24730D08076 /* 10_Wavenet-F.wav */,
+				E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */,
+				6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */,
 				692794D2EF5A3FEFB1E76792 /* blendshape_names.json */,
 				6EBF037D6E5F909DF5BAB8EE /* mel2blendshape.mlpackage */,
 				53E182C86C057C283D2F4B17 /* speech_model.txt */,
@@ -562,6 +568,8 @@
 				1C3574E159125BFE28499C61 /* 09_Wavenet-G.wav in Resources */,
 				3C7605F16165306F3BF09DF6 /* 10_Wavenet-F.closures.json in Resources */,
 				25444D4B845B0A867A96514E /* 10_Wavenet-F.wav in Resources */,
+				6547A67CA282AC75318F88DB /* 11_af_heart_3.closures.json in Resources */,
+				C312BBC11442D0031AF93513 /* 11_af_heart_3.wav in Resources */,
 				0E47CE21FE28547F4515FEEE /* ao.u8 in Resources */,
 				54E9D6D171ABA98F7C67FA06 /* blendshape_names.json in Resources */,
 				CF3A880BEC7C0AF7A6FF7464 /* blendshapes.txt in Resources */,
