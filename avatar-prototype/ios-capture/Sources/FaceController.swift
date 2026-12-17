@@ -122,6 +122,12 @@ final class FaceController {
         }
     }
 
+    /// How the face goes over from one feeling to another (avc_controller_set_mood_feel): pace scales how long it takes
+    /// (1 as made; 0.25...4), noise how unevenly (0: smooth and in order; 1 as made; up to 2).
+    func setMoodFeel(pace: Float, noise: Float) {
+        avc_controller_set_mood_feel(handle, Int32(AVC_FACE_MOOD), pace, noise)
+    }
+
     /// The head while the speech plays, for the renderer's setHeadPose: yaw, pitch, roll in degrees (avc_controller_head_pose:
     /// nods on the stresses, turns and tilts, more and faster the livelier the style, AVC_HEAD_CALM ... AVC_HEAD_SUPER_EXCITED).
     /// 0, 0, 0 while nothing plays. Call after weights(now:heard:), which sets the speech's time.
@@ -129,6 +135,35 @@ final class FaceController {
         var pose: [Float] = [0, 0, 0]
         avc_controller_head_pose(handle, speechLayer, style, amount, &pose)
         return pose
+    }
+
+    /// The waiting's head while a mood is set (avc_controller_idle_head_pose: where it turns after the eyes, how it is
+    /// held, its sway and breath), yaw, pitch, roll in degrees, to add to headPose; 0, 0, 0 without a mood. Call after
+    /// weights(now:heard:).
+    func idleHeadPose() -> [Float] {
+        var pose: [Float] = [0, 0, 0]
+        avc_controller_idle_head_pose(handle, Int32(AVC_FACE_MOOD), &pose)
+        return pose
+    }
+
+    /// Where the waiting is: seconds into its two-minute round and which round (from 0); nil without a mood.
+    func idleTime() -> (seconds: Double, round: Int)? {
+        var round: Int32 = 0
+        let seconds = avc_controller_idle_time(handle, Int32(AVC_FACE_MOOD), &round)
+        return seconds < 0 ? nil : (seconds, Int(round))
+    }
+
+    /// One thing the waiting does in a round (avc_idle_beat): from `start` seconds for `length`, of kind AVC_IDLE_*.
+    struct IdleBeat { let start: Double; let length: Double; let kind: Int32 }
+
+    /// What a feeling's round of the waiting does: its looks elsewhere, the face's moments and the head's new ways of
+    /// holding itself, in order of start.
+    func idleBeats(mood: Int32, round: Int) -> [IdleBeat] {
+        let count = Int(avc_controller_idle_beats(handle, Int32(AVC_FACE_MOOD), mood, Int32(round), nil, 0))
+        guard count > 0 else { return [] }
+        var beats = [avc_idle_beat](repeating: avc_idle_beat(), count: count)
+        _ = avc_controller_idle_beats(handle, Int32(AVC_FACE_MOOD), mood, Int32(round), &beats, Int32(count))
+        return beats.map { IdleBeat(start: Double($0.start), length: Double($0.length), kind: $0.kind) }
     }
 
     /// 0...1: how much the live face counts right now (0 when no tracker is feeding it).

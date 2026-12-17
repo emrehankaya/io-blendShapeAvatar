@@ -1,11 +1,14 @@
 import SwiftUI
 
 /// The feeling on the avatar's face and its idle life (the shared controller's mood layer): five faces to pick from, how
-/// strongly the feeling shows, and a switch to see the avatar without any of it (speech and blinks alone, as before).
+/// strongly the feeling shows, the waiting (two-minute rounds of looks, blinks, the face's small moments and the head)
+/// as it plays, and a switch to see the avatar without any of it (speech and blinks alone, as before).
 struct MoodCard: View {
     let inputs: FaceInputs
     @State private var mood = Mood.neutral
     @State private var intensity = 1.0
+    @State private var pace = 1.0
+    @State private var noise = 1.0
     @State private var alive = true
 
     var body: some View {
@@ -32,9 +35,18 @@ struct MoodCard: View {
                       tip: "İfadenin ne kadar güçlü olacağı. Canlılık (nefes, bakışlar) her şiddette sürer.")
                 .onChange(of: intensity) { apply() }
                 .disabled(!alive || mood == .neutral)
-            Toggle("Boşta canlılık ve duygu", isOn: $alive)
+            SliderRow(label: "Geçiş süresi", value: $pace, range: 0.25...3, shown: String(format: "%.2g×", pace),
+                      tip: "Bir duygudan ötekine geçişin ne kadar sürdüğü. 1×: şaşkınlıkta kaşlar 0,7 sn, üzüntüde ağız 3 sn; 2×: iki katı.")
+                .onChange(of: pace) { apply() }
+                .disabled(!alive)
+            SliderRow(label: "Gürültü", value: $noise, range: 0...2, shown: "\(Int((noise * 100).rounded()))%",
+                      tip: "Geçişin ne kadar düzensiz olduğu: yüzün her bölümü ve her şekil kendi gecikmesi ve hızıyla gelir, yolda duraksar ve dalgalanır, bir yan biraz geride kalır; vardıktan sonra ifade de daha çok kıpırdar. %0: pürüzsüz ve sıralı.")
+                .onChange(of: noise) { apply() }
+                .disabled(!alive)
+            if alive { IdleSection(inputs: inputs, mood: mood) }
+            Toggle("Bekleme ve duygu", isOn: $alive)
                 .onChange(of: alive) { apply() }
-                .help("Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar (önceki davranış). Açık: seçilen duygu ve boştaki canlılık eklenir; konuşurken de sürer, çene ve dudakları konuşma yönetir.")
+                .help("Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.")
         }
         .onAppear { apply() }
     }
@@ -42,6 +54,8 @@ struct MoodCard: View {
     private func apply() {
         inputs.mood = alive ? mood : nil
         inputs.moodIntensity = Float(intensity)
+        inputs.moodPace = Float(pace)
+        inputs.moodNoise = Float(noise)
         inputs.moodStamp += 1
     }
 }
@@ -135,6 +149,163 @@ struct MoodFace: View {
                 m.move(to: p(0.5 - width, y))
                 m.addQuadCurve(to: p(0.5 + width, y), control: p(0.5, y + 2 * bend))
                 context.stroke(m, with: ink, style: stroke)
+            }
+        }
+    }
+}
+
+/// The waiting as it plays: where the two-minute round is, what the avatar does now, and the round's plan on a strip
+/// (where it looks, the face's moments, the head's new ways of holding itself), with the moment shown.
+private struct IdleSection: View {
+    let inputs: FaceInputs
+    let mood: Mood
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let clock = inputs.idleClock
+            let beats = inputs.idleBeatsOf?.mood == mood.rawValue ? inputs.idleBeats : []
+            let talking = inputs.speech?.isPlaying == true
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Image(systemName: "hourglass").foregroundStyle(mood.tint)
+                    Text("Bekleme").font(.callout.weight(.semibold))
+                    Spacer()
+                    if let clock {
+                        Text("Tur \(clock.round + 1)").font(.caption).foregroundStyle(.secondary)
+                        Text("\(IdleSection.minutes(clock.seconds)) / 2:00").font(.caption.monospacedDigit())
+                    }
+                }
+                Text(talking ? "Konuşuyor: bakış size döndü, baş konuşmanın hareketinde." : IdleSection.now(beats, at: clock?.seconds ?? 0, mood: mood))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                IdleStrip(beats: beats, seconds: clock?.seconds, tint: mood.tint)
+                    .frame(height: 58)
+                IdleLegend()
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+        }
+        .help("Avatar sizi bekleyen biri gibi davranır: çoğu zaman size bakar; ara sıra yana, uzağa, aşağı ya da yukarı bakar. Önce gözler gider, baş arkasından gelir. Düzensiz aralıklarla göz kırpar; arada gülümser, kaşlarını kaldırır, dudaklarını bastırır ya da ıslatır, iç çeker, yutkunur. Baş hafifçe salınır, nefesle oynar, yarım dakikada bir duruşunu değiştirir. Her tur 2 dakikadır ve her tur başkadır.")
+    }
+
+    static func minutes(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// What the round has the avatar do at `at`: where it looks, and the face's moments under way.
+    static func now(_ beats: [FaceController.IdleBeat], at: Double, mood: Mood) -> String {
+        let under = beats.filter { $0.start <= at && at < $0.start + $0.length }
+        let look = under.first { IdleKind(rawValue: Int($0.kind))?.lane == 0 }.flatMap { IdleKind(rawValue: Int($0.kind)) }
+        var parts = [look?.doing(mood) ?? "Size bakıyor"]
+        for beat in under {
+            if let kind = IdleKind(rawValue: Int(beat.kind)), kind.lane != 0 { parts.append(kind.doing(mood)) }
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The kinds of beat (AVC_IDLE_*), as the card names and colours them.
+enum IdleKind: Int, CaseIterable {
+    case look = 0, glance, away, down, up, smile, brows, press, lips, sigh, swallow, sneer, wide, smirk, squint, posture
+    /// 0: where it looks; 1: the face; 2: the head.
+    var lane: Int { self == .posture ? 2 : rawValue <= 4 ? 0 : 1 }
+    func doing(_ mood: Mood) -> String {
+        switch self {
+        case .look: "Size bakıyor"
+        case .glance: "Yana kısa bir bakış"
+        case .away: "Uzağa bakıyor"
+        case .down: "Aşağı bakıyor, düşünür gibi"
+        case .up: "Yukarı bakıyor"
+        case .smile: "gülümsüyor"
+        case .brows: mood == .sad ? "kaşlarının içi kalkıyor" : "kaşlarını kaldırıyor"
+        case .press: "dudaklarını bastırıyor"
+        case .lips: "dudaklarını ıslatıyor"
+        case .sigh: "iç çekiyor"
+        case .swallow: "yutkunuyor"
+        case .sneer: "burnunu kırıştırıyor"
+        case .wide: "gözleri açılıyor"
+        case .smirk: "yarım gülümsüyor"
+        case .squint: "gözlerini kısıyor"
+        case .posture: "duruşunu değiştiriyor"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .look: .clear
+        case .glance: Color(red: 0.45, green: 0.78, blue: 0.85)
+        case .away: Color(red: 0.30, green: 0.55, blue: 0.95)
+        case .down: Color(red: 0.42, green: 0.40, blue: 0.85)
+        case .up: Color(red: 0.55, green: 0.85, blue: 0.95)
+        case .smile, .smirk: Color(red: 0.98, green: 0.76, blue: 0.22)
+        case .brows, .wide: Color(red: 0.70, green: 0.48, blue: 0.96)
+        case .press, .lips, .swallow: Color(red: 0.93, green: 0.45, blue: 0.62)
+        case .sigh: Color(red: 0.55, green: 0.65, blue: 0.75)
+        case .sneer: Color(red: 0.94, green: 0.36, blue: 0.32)
+        case .squint: Color(red: 0.72, green: 0.56, blue: 0.40)
+        case .posture: Color(red: 0.35, green: 0.75, blue: 0.62)
+        }
+    }
+}
+
+/// The round on three lanes (looks, face, head) over two minutes, the half minutes marked, and the moment shown.
+private struct IdleStrip: View {
+    let beats: [FaceController.IdleBeat]
+    let seconds: Double?
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let label: CGFloat = 34
+            let width = max(geo.size.width - label, 1)
+            let laneHeight = (geo.size.height - 10) / 3
+            let x = { (t: Double) in label + CGFloat(t / 120) * width }
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<3, id: \.self) { lane in
+                    Text(["Bakış", "Yüz", "Baş"][lane]).font(.system(size: 9)).foregroundStyle(.secondary)
+                        .frame(width: label - 4, height: laneHeight, alignment: .leading)
+                        .offset(y: CGFloat(lane) * laneHeight)
+                    RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.06))
+                        .frame(width: width, height: laneHeight - 3)
+                        .offset(x: label, y: CGFloat(lane) * laneHeight + 1.5)
+                }
+                ForEach([30.0, 60.0, 90.0], id: \.self) { t in
+                    Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 1, height: 3 * laneHeight)
+                        .offset(x: x(t), y: 0)
+                }
+                ForEach(Array(beats.enumerated()), id: \.offset) { _, beat in
+                    if let kind = IdleKind(rawValue: Int(beat.kind)) {
+                        RoundedRectangle(cornerRadius: 2).fill(kind.color.opacity(0.9))
+                            .frame(width: max(CGFloat(beat.length / 120) * width, 2.5), height: laneHeight - 7)
+                            .offset(x: x(beat.start), y: CGFloat(kind.lane) * laneHeight + 3.5)
+                    }
+                }
+                if let seconds {
+                    Rectangle().fill(tint).frame(width: 2, height: 3 * laneHeight + 2).offset(x: x(seconds) - 1, y: -1)
+                    Circle().fill(tint).frame(width: 7, height: 7).offset(x: x(seconds) - 3.5, y: -4)
+                }
+                ForEach(Array(["0:30", "1:00", "1:30"].enumerated()), id: \.offset) { k, t in
+                    Text(t).font(.system(size: 8).monospacedDigit()).foregroundStyle(.tertiary)
+                        .offset(x: x(Double(k + 1) * 30) - 9, y: 3 * laneHeight + 0.5)
+                }
+            }
+        }
+    }
+}
+
+/// What the strip's colours mean.
+private struct IdleLegend: View {
+    private let items: [(String, IdleKind)] = [("Yana", .glance), ("Uzağa", .away), ("Aşağı", .down), ("Yukarı", .up),
+                                               ("Gülümseme", .smile), ("Kaş/göz", .brows), ("Dudak", .press), ("İç çekme", .sigh),
+                                               ("Duruş", .posture)]
+    var body: some View {
+        let columns = [GridItem(.adaptive(minimum: 62), spacing: 4, alignment: .leading)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 3) {
+            ForEach(items, id: \.0) { name, kind in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(kind.color).frame(width: 9, height: 6)
+                    Text(name).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
         }
     }

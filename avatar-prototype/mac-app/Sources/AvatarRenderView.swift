@@ -14,7 +14,7 @@ final class FaceInputs {
     var followHead = true             // the person's head turns the avatar's head (not the camera)
     /// The head moves with the speech while a sound file plays, in this style (the shared controller's head pose: nods on
     /// the stresses, turns and tilts, livelier from calm to super excited), times `headMotionAmount`; nil for a still head.
-    /// Still while it is silent.
+    /// While it is silent the mood's waiting moves the head instead.
     var headStyle: HeadStyle? = .happy
     var headMotionAmount: Float = 1
     /// The scene's light as set in the lighting panel (SceneLight.values), or nil for the scene file's own light.
@@ -31,7 +31,15 @@ final class FaceInputs {
     /// changes.
     var mood: Mood? = .neutral
     var moodIntensity: Float = 1
+    /// How slowly and how unevenly the face goes over from one feeling to another (FaceController.setMoodFeel).
+    var moodPace: Float = 1
+    var moodNoise: Float = 1
     var moodStamp = 0
+    /// Where the waiting is (seconds into its two-minute round, and the round), nil without a mood; and what the round of
+    /// the feeling shown does (FaceController.idleBeats), for the mood card. Set by the view as it draws.
+    fileprivate(set) var idleClock: (seconds: Double, round: Int)?
+    fileprivate(set) var idleBeats: [FaceController.IdleBeat] = []
+    fileprivate(set) var idleBeatsOf: (mood: Int, round: Int)?
     /// The weights drawn last, for the panel that shows them.
     private(set) var lastWeights: [Float] = []
     /// How the avatar was drawn over the last second, for the performance card.
@@ -113,11 +121,11 @@ enum Mood: Int, CaseIterable, Identifiable {
     /// What the face does in this mood, for the card's note.
     var note: String {
         switch self {
-        case .neutral: "İfade yok; yüz yine de canlı: nefes alır, kaşları ve dudak köşeleri hafifçe oynar, ara sıra bakışını kaydırır."
-        case .happy: "Gülümser; yanaklar kalkar, gözler kısılır (gözlerle gelen gülümseme). Bakışlar sık ve rahat."
-        case .sad: "Kaşların içi kalkar, ağız köşeleri düşer, göz kapakları ağırlaşır; bakış aşağıda, nefes yavaş."
-        case .angry: "Kaşlar çatılır, gözler kısılıp dikleşir, burun kanatları kalkar, dudaklar bastırılır; bakış sabit."
-        case .surprised: "Kaşlar kalkar, gözler açılır, çene biraz düşer; bakışlar sık ve hızlı."
+        case .neutral: "İfade yok; sakin bekler: çoğu zaman size bakar, ara sıra etrafa göz atar, arada hafifçe gülümser ya da dudaklarını bastırır."
+        case .happy: "Gülümser; yanaklar kalkar, gözler kısılır. Size dönerken sık sık gülümser, kaş kaldırır; baş dik ve daha eğik."
+        case .sad: "Kaşların içi kalkar, ağız köşeleri düşer, göz kapakları ağırlaşır; çoğunlukla aşağı bakar, yavaş kırpar, iç çeker."
+        case .angry: "Kaşlar çatılır, gözler kısılıp dikleşir, dudaklar bastırılır; uzun uzun dik bakar, az kırpar, kısa kaçamak bakışlar."
+        case .surprised: "Kaşlar kalkar, gözler açılır, çene biraz düşer; etrafa sık ve hızlı bakar, kaşları tekrar tekrar kalkar."
         }
     }
     var tint: Color {
@@ -296,6 +304,7 @@ final class AvatarNSView: NSView {
         }
         if inputs.moodStamp != moodShown {
             moodShown = inputs.moodStamp
+            controller.setMoodFeel(pace: inputs.moodPace, noise: inputs.moodNoise)
             controller.setMood(inputs.mood.map { Int32($0.rawValue) }, intensity: inputs.moodIntensity)
         }
         if inputs.lightingStamp != lightingShown {
@@ -309,6 +318,13 @@ final class AvatarNSView: NSView {
         }
         inputs.note(w)
         renderer.setWeights(w, count: Int32(w.count))
+        // The waiting: where it is, and its round's plan when another feeling or round begins.
+        let clock = controller.idleTime()
+        inputs.idleClock = clock
+        if let clock, let mood = inputs.mood, inputs.idleBeatsOf?.mood != mood.rawValue || inputs.idleBeatsOf?.round != clock.round {
+            inputs.idleBeats = controller.idleBeats(mood: Int32(mood.rawValue), round: clock.round)
+            inputs.idleBeatsOf = (mood.rawValue, clock.round)
+        }
         // The slow sway gives way to the person's own head turn while the camera follows their face: the avatar turns its
         // head on its neck as the person does (or, with followHead off, the camera goes round it as on the phones).
         let followed = live?.tracking == true ? controller.liveActivity : 0
@@ -328,10 +344,13 @@ final class AvatarNSView: NSView {
         if let style = inputs.headStyle, speechShown?.isPlaying == true {
             wantedOwn = controller.headPose(style: Int32(style.rawValue), amount: inputs.headMotionAmount)
         }
+        // And the waiting's head while a mood is set (it turns after the eyes, settles new ways, sways and breathes; it
+        // goes back to rest while the speech plays), already smooth.
+        let waiting = controller.idleHeadPose()
         var own: [Float] = [0, 0, 0]
         for k in 0..<3 {
             ownShown[k] += 0.3 * (wantedOwn[k] - ownShown[k])
-            own[k] = ownShown[k] * (1 - followed)
+            own[k] = (ownShown[k] + waiting[k]) * (1 - followed)
         }
         let hand = inputs.manualHead
         if inputs.followHead {

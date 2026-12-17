@@ -11,6 +11,44 @@
 
 namespace {
 
+// ---- a round of the waiting (see "waiting" below) ---------------------------------------------------------------------
+// Where the eyes go and the head after them, from `at` seconds into the round until the next look.
+struct IdleLook {
+    double at = 0;
+    float sacc = 0;                                     // seconds the eyes take to get there
+    float gaze_from[2] = {0, 0}, gaze_to[2] = {0, 0};   // where they look, degrees: x to the avatar's left, y up
+    double head_at = 0;                                 // when the head sets off after them
+    float head_for = 0.5f;                              // and how long it takes
+    float head_from[3] = {0, 0, 0}, head_to[3] = {0, 0, 0};   // the head's share of the look: yaw, pitch (down), roll
+    int kind = 0;                                       // AVC_IDLE_LOOK ... AVC_IDLE_UP
+};
+// A moment of the face: in over `attack` seconds, held, out over `release`.
+struct IdleMoment { double at = 0; float attack = 0, hold = 0, release = 0, amount = 1; int kind = 0, side = 0; };
+// A blink: shut over `close` seconds (`depth` of the way), held, open over `open`.
+struct IdleBlink { double at = 0; float depth = 1, close = 0.08f, hold = 0.03f, open = 0.17f; };
+// The head held a new way: from `from` to `to` (yaw, pitch, roll) over `lasts` seconds.
+struct IdleHold { double at = 0; float lasts = 0; float from[3] = {0, 0, 0}, to[3] = {0, 0, 0}; };
+struct IdleScript {
+    int mood = -1, round = -1;
+    std::vector<IdleLook> looks;
+    std::vector<IdleMoment> moments;
+    std::vector<IdleBlink> blinks;
+    std::vector<IdleHold> holds;
+};
+// Shape lists beyond the kinds' own: the smile to the right, and the sad's brows (inner brows up, not a flash).
+// The face's action units this controller drives (see "feelings").
+enum { AU1, AU2, AU4, AU5, AU6, AU7, AU9, AU10, AU12, AU14, AU15, AU17, AU20, AU23, AU24, AU25, AU26, AU43, AU_COUNT };
+// A feeling on the face: since when it comes (on) and since when it is let go (off, or never), where each of its
+// muscles was when it came (start: what was left of it from before), its own noise (seed) and which side leads.
+struct Feeling {
+    bool ever = false, held = false;
+    double on = -1e9, off = 1e18;
+    float start[AU_COUNT] = {};
+    unsigned int seed = 1;
+    float side = 0;
+};
+const int IDLE_SMIRK_RIGHT = AVC_IDLE_KIND_COUNT, IDLE_SAD_BROWS = AVC_IDLE_KIND_COUNT + 1, IDLE_LISTS = AVC_IDLE_KIND_COUNT + 2;
+
 struct Layer {
     enum Kind { Clip, Blink, Values, Live, Mood } kind = Clip;
     int blend = AVC_BLEND_REPLACE;
@@ -46,20 +84,44 @@ struct Layer {
     std::vector<float> upper_mm;        // Live: mm of the upper incisors each avatar shape uncovers per unit
     float upper_rest = 0;               // and how much of them the avatar's lip leaves bare at rest
     int yields_to = -1;                 // a layer that silences this one in proportion to its activity (blinks under a live face)
-    // Mood (avc_controller_set_mood): the feeling asked for, and how much of each feeling the face shows now (it goes
-    // over to the one asked for in about a second); off until a mood is first set. `values` here: per shape, the five
-    // feelings' weights for it at full intensity (shape * MOOD_COUNT + mood). `set`: how far the shape is the mouth's
-    // and left to the speech while it talks (2: all of it, 1: a third of it, 0: none).
+    // Mood (avc_controller_set_mood): the feeling asked for, and each feeling's share of the face's life now (the
+    // waiting, the breath); off until a mood is first set. The feelings' faces: `feelings` below. `set`: how far a shape
+    // is the mouth's and left to the speech while it talks (2: all of it, 1: a third of it, 0: none).
     bool mood_on = false;
     int mood = 0;
     float intensity = 1;
     mutable float mix[5] = {0, 0, 0, 0, 0};
     mutable float talk = 0;              // 0..1: how much a clip below this layer is playing (eases in and out)
     mutable double mood_seen = -1e9;     // the clock at the last evaluate
-    // Where the eyes look (x: to the avatar's left, y: up, as eyeLook weights) and the glance under way.
-    mutable float gaze_from[2] = {0, 0}, gaze_to[2] = {0, 0};
-    mutable double glance_at = -1e9, next_glance = 0;
-    mutable unsigned int seed = 0x9e3779b9u;
+    // Waiting: per kind of moment its shapes (shape, weight); each feeling's round, made when first needed; when the
+    // waiting began on the controller's clock; and what it gave at the last evaluate.
+    std::vector<std::pair<int, float>> idle_face[IDLE_LISTS];
+    mutable IdleScript scripts[5];
+    mutable double idle_origin = -1, idle_now = -1;
+    mutable int idle_round = 0;
+    mutable float idle_head[3] = {0, 0, 0};
+    mutable float idle_share = 0;        // how far the waiting's blinks stand in for a blink layer's
+    mutable float settle = 0;            // 0..1: the speech under way, eased over half a second (eyes back, head to rest)
+    // The feelings on the face (see "feelings"): each one's performance, the action units' shapes on each side and on
+    // both, the feeling asked for last and its intensity (and the intensity shown, following it); the feelings' shares
+    // of the life; and the blink, the head's gesture and the eyes' jump that come with a change.
+    mutable Feeling feelings[5];
+    std::vector<std::pair<int, float>> au_left[AU_COUNT], au_right[AU_COUNT], au_both[AU_COUNT];
+    mutable int face_mood = -1;
+    mutable float face_amount = 0, amount_shown = 1;
+    mutable double mix_at = -1e9;
+    mutable float mix_for = 1, mix_from[5] = {0, 0, 0, 0, 0};
+    mutable unsigned int change_seed = 0x2545f491u;
+    mutable double change_at = -1e9, change_blink = -1e9;
+    mutable int change_to = -1;
+    mutable float change_side = 1, change_blink_for = 1;
+    mutable int gaze_owner = -1;         // the feeling whose round the eyes follow, and when they last jumped to another's
+    mutable double gaze_switch = -1e9;
+    mutable float gaze_switch_from[2] = {0, 0}, gaze_last[2] = {0, 0};
+    float pace = 1, noise = 1;           // avc_controller_set_mood_feel
+    mutable float head_at[3] = {0, 0, 0}, head_speed[3] = {0, 0, 0};    // the waiting's head through its spring
+    mutable bool head_sprung = false;
+    mutable double breath_phase = 0;     // breaths so far (each feeling breathes at its own pace; the phase goes on)
 };
 
 // "eyeBlink_L" (ARKit's spelling) -> "eyeBlinkLeft"; with mirror, left and right change places.
@@ -119,53 +181,142 @@ float smoothstep(float x) {
     return x * x * (3 - 2 * x);
 }
 
-// ---- moods (avc_controller_set_mood) ---------------------------------------------------------------------------------
-// Each feeling's face at full intensity, from the Facial Action Coding System's prototypes of the basic emotions
-// (Ekman and Friesen), in this rig's shapes, kept short of the extremes so that the face still reads as a resting one:
-//   happy: the cheeks raised and the lids narrowed with the smile (AU6 + AU12; a smile without the eyes reads as polite);
-//   sad: the inner brows up and drawn together, the mouth's corners down, the chin up a little, lids heavy, eyes lowered
-//        (AU1 + AU4 + AU15 + AU17);
-//   angry: brows down and together, lids tight, the upper lid raised into a stare, nostrils up, lips pressed (AU4 + AU5 +
-//        AU7 + AU9 + AU23/24). This rig's noseSneer lifts the upper lip too (3 mm per unit), and with 0.3 of it the
-//        pressed lips stood apart over the teeth: so little of it, and a little mouthClose to keep the lips together;
-//   surprised: brows up, eyes wide, jaw dropped a little, lips parted (AU1 + AU2 + AU5 + AU26).
-// Neutral has no shapes of its own, only the life below. Left and right sides alike; the face's own unrest makes them
-// differ.
-struct MoodShape { const char* name; float weight; };
-const MoodShape MOOD_HAPPY[] = {
-    {"mouthSmileLeft", 0.68f}, {"mouthSmileRight", 0.68f}, {"cheekSquintLeft", 0.55f}, {"cheekSquintRight", 0.55f},
-    {"eyeSquintLeft", 0.3f}, {"eyeSquintRight", 0.3f}, {"mouthDimpleLeft", 0.15f}, {"mouthDimpleRight", 0.15f},
-    {"browOuterUpLeft", 0.08f}, {"browOuterUpRight", 0.08f}, {nullptr, 0}};
-const MoodShape MOOD_SAD[] = {
-    {"browInnerUpLeft", 0.6f}, {"browInnerUpRight", 0.6f}, {"browDownLeft", 0.18f}, {"browDownRight", 0.18f},
-    {"mouthFrownLeft", 0.5f}, {"mouthFrownRight", 0.5f}, {"mouthShrugLower", 0.3f}, {"mouthPressLeft", 0.12f},
-    {"mouthPressRight", 0.12f}, {"eyeBlinkLeft", 0.18f}, {"eyeBlinkRight", 0.18f}, {"eyeSquintLeft", 0.1f},
-    {"eyeSquintRight", 0.1f}, {nullptr, 0}};
-const MoodShape MOOD_ANGRY[] = {
-    {"browDownLeft", 0.75f}, {"browDownRight", 0.75f}, {"eyeSquintLeft", 0.35f}, {"eyeSquintRight", 0.35f},
-    {"eyeWideLeft", 0.18f}, {"eyeWideRight", 0.18f}, {"noseSneerLeft", 0.14f}, {"noseSneerRight", 0.14f},
-    {"mouthPressLeft", 0.4f}, {"mouthPressRight", 0.4f}, {"mouthFrownLeft", 0.18f}, {"mouthFrownRight", 0.18f},
-    {"mouthClose", 0.06f}, {nullptr, 0}};
-const MoodShape MOOD_SURPRISED[] = {
-    {"browInnerUpLeft", 0.8f}, {"browInnerUpRight", 0.8f}, {"browOuterUpLeft", 0.75f}, {"browOuterUpRight", 0.75f},
-    {"eyeWideLeft", 0.7f}, {"eyeWideRight", 0.7f}, {"jawOpen", 0.2f}, {"mouthLowerDownLeft", 0.12f},
-    {"mouthLowerDownRight", 0.12f}, {"mouthFunnel", 0.1f}, {nullptr, 0}};
-const MoodShape* const MOOD_FACES[5] = {nullptr, MOOD_HAPPY, MOOD_SAD, MOOD_ANGRY, MOOD_SURPRISED};
+// ---- feelings (avc_controller_set_mood) -------------------------------------------------------------------------------
+// A feeling is not a pose but a performance: the face's muscles (the Facial Action Coding System's action units, AU)
+// each come on in their own time, rise to a peak, relax to what the face holds while the feeling lasts, and keep
+// living there: the whole expression swelling and easing together in slow waves, each muscle a little on its own, the
+// two sides not quite alike; and now and then the feeling's own moments (a smile that comes back stronger, a silent
+// laugh; a wave of grief with a trembling chin; a flare of anger at the nose and lips; surprise looking again). Going
+// over to another feeling, the face first lets the old one go (each muscle relaxing in its own time) and, for a
+// moment, rests; the new one comes after (surprise does not wait). Built here from scratch over this rig's 51 shapes.
+//
+// The action units, as this rig's shapes (weights at the unit's full strength; L/R: the unit's side).
+struct AUShape { const char* name; float weight; };
+struct AUDef { AUShape left[4], right[4], both[3]; };
+const AUDef AU_DEFS[AU_COUNT] = {
+    // AU1 inner brow raiser
+    {{{"browInnerUpLeft", 1}}, {{"browInnerUpRight", 1}}, {}},
+    // AU2 outer brow raiser
+    {{{"browOuterUpLeft", 1}}, {{"browOuterUpRight", 1}}, {}},
+    // AU4 brow lowerer
+    {{{"browDownLeft", 1}}, {{"browDownRight", 1}}, {}},
+    // AU5 upper lid raiser
+    {{{"eyeWideLeft", 1}}, {{"eyeWideRight", 1}}, {}},
+    // AU6 cheek raiser (and the lower lid with it)
+    {{{"cheekSquintLeft", 1}, {"eyeSquintLeft", 0.35f}}, {{"cheekSquintRight", 1}, {"eyeSquintRight", 0.35f}}, {}},
+    // AU7 lid tightener
+    {{{"eyeSquintLeft", 1}}, {{"eyeSquintRight", 1}}, {}},
+    // AU9 nose wrinkler (this rig's noseSneer lifts the upper lip 3 mm per unit: half of it, the lips kept together)
+    {{{"noseSneerLeft", 0.5f}}, {{"noseSneerRight", 0.5f}}, {{"mouthClose", 0.06f}}},
+    // AU10 upper lip raiser
+    {{{"mouthUpperUpLeft", 0.6f}}, {{"mouthUpperUpRight", 0.6f}}, {}},
+    // AU12 lip corner puller
+    {{{"mouthSmileLeft", 1}}, {{"mouthSmileRight", 1}}, {}},
+    // AU14 dimpler
+    {{{"mouthDimpleLeft", 1}}, {{"mouthDimpleRight", 1}}, {}},
+    // AU15 lip corner depressor
+    {{{"mouthFrownLeft", 1}}, {{"mouthFrownRight", 1}}, {}},
+    // AU17 chin raiser
+    {{}, {}, {{"mouthShrugLower", 1}, {"mouthShrugUpper", 0.25f}}},
+    // AU20 lip stretcher
+    {{{"mouthStretchLeft", 1}}, {{"mouthStretchRight", 1}}, {}},
+    // AU23 lip tightener
+    {{}, {}, {{"mouthRollLower", 0.4f}, {"mouthRollUpper", 0.3f}, {"mouthPucker", 0.1f}}},
+    // AU24 lip pressor
+    {{{"mouthPressLeft", 1}}, {{"mouthPressRight", 1}}, {{"mouthClose", 0.05f}}},
+    // AU25 lips part
+    {{{"mouthLowerDownLeft", 0.5f}, {"mouthUpperUpLeft", 0.15f}}, {{"mouthLowerDownRight", 0.5f}, {"mouthUpperUpRight", 0.15f}}, {}},
+    // AU26 jaw drop
+    {{}, {}, {{"jawOpen", 1}}},
+    // AU43 lids drooping
+    {{{"eyeBlinkLeft", 1}}, {{"eyeBlinkRight", 1}}, {}},
+};
+// A muscle's part in a feeling: its peak and what it holds (strength), and when (seconds, at pace 1): after the feeling
+// begins (delay), rising to the peak (rise), staying there (hold), easing to what it holds (settle); how much it
+// swells and eases with the feeling's waves (wave, a share), and how long it takes to let go (release).
+struct AUPart { int au; float peak, keep, delay, rise, hold, settle, wave, release; };
+struct FeelingDef {
+    AUPart parts[9];
+    int count;
+    float rest_before;              // seconds the face rests between letting the last feeling go and this one coming
+};
+const FeelingDef FEELINGS[5] = {
+    // neutral: nothing of its own; the face at rest (the waiting's life goes on).
+    {{}, 0, 0.4f},
+    // happy: a felt smile. The corners first, the cheeks and the eyes after (the Duchenne smile: without the eyes it
+    // reads as polite); at the peak the lips part and the brows lift a little; then a softer smile that keeps coming back.
+    {{{AU12, 0.78f, 0.55f, 0.00f, 1.3f, 1.0f, 2.8f, 0.30f, 2.2f},
+      {AU6, 0.62f, 0.42f, 0.25f, 1.4f, 1.0f, 2.8f, 0.30f, 2.6f},
+      {AU25, 0.30f, 0.06f, 0.35f, 0.9f, 0.7f, 1.8f, 0.40f, 1.2f},
+      {AU26, 0.05f, 0.00f, 0.40f, 0.9f, 0.6f, 1.6f, 0.40f, 1.0f},
+      {AU14, 0.18f, 0.12f, 0.15f, 1.2f, 1.0f, 2.5f, 0.30f, 2.0f},
+      {AU2, 0.12f, 0.05f, 0.30f, 1.0f, 0.8f, 2.0f, 0.30f, 1.5f},
+      {AU10, 0.08f, 0.02f, 0.35f, 1.0f, 0.6f, 1.8f, 0.30f, 1.2f}}, 7, 0.4f},
+    // sad: the inner brows up and drawn in (the grief muscles) first, the lids heavy, then the corners down and the chin
+    // up, the lips pressed a little; slowly.
+    {{{AU1, 0.70f, 0.50f, 0.00f, 2.2f, 1.6f, 3.2f, 0.35f, 2.8f},
+      {AU4, 0.30f, 0.20f, 0.25f, 2.2f, 1.6f, 3.0f, 0.30f, 2.6f},
+      {AU43, 0.24f, 0.18f, 0.50f, 2.6f, 1.5f, 3.0f, 0.20f, 2.4f},
+      {AU15, 0.55f, 0.40f, 0.70f, 2.6f, 1.5f, 3.0f, 0.30f, 3.0f},
+      {AU17, 0.40f, 0.25f, 0.90f, 2.4f, 1.5f, 3.0f, 0.35f, 2.6f},
+      {AU24, 0.15f, 0.10f, 1.10f, 2.0f, 1.5f, 3.0f, 0.30f, 2.2f}}, 6, 0.9f},
+    // angry: brows down at once, a hard stare (the upper lids up, then tightening), the nose and upper lip up, the lips
+    // pressed and tightened.
+    {{{AU4, 0.85f, 0.65f, 0.00f, 1.0f, 1.2f, 2.2f, 0.25f, 2.4f},
+      {AU5, 0.28f, 0.08f, 0.10f, 0.7f, 0.8f, 1.6f, 0.30f, 1.2f},
+      {AU7, 0.50f, 0.36f, 0.20f, 1.0f, 1.2f, 2.0f, 0.30f, 2.0f},
+      {AU9, 0.22f, 0.08f, 0.25f, 0.9f, 0.7f, 1.8f, 0.40f, 1.6f},
+      {AU10, 0.12f, 0.05f, 0.30f, 0.9f, 0.7f, 1.8f, 0.40f, 1.4f},
+      {AU24, 0.55f, 0.40f, 0.35f, 1.1f, 1.2f, 2.0f, 0.30f, 2.0f},
+      {AU23, 0.30f, 0.20f, 0.45f, 1.1f, 1.2f, 2.0f, 0.30f, 2.0f},
+      {AU17, 0.20f, 0.15f, 0.50f, 1.2f, 1.2f, 2.0f, 0.30f, 2.0f}}, 8, 0.5f},
+    // surprised: brows and lids up at once, the jaw dropping after; held only a moment, then easing to an amazed,
+    // interested face.
+    {{{AU1, 0.90f, 0.35f, 0.00f, 0.38f, 1.0f, 2.6f, 0.30f, 2.0f},
+      {AU2, 0.85f, 0.30f, 0.00f, 0.38f, 1.0f, 2.6f, 0.30f, 2.0f},
+      {AU5, 0.75f, 0.15f, 0.03f, 0.32f, 0.8f, 2.0f, 0.30f, 1.6f},
+      {AU26, 0.28f, 0.06f, 0.12f, 0.45f, 0.9f, 2.2f, 0.30f, 1.6f},
+      {AU25, 0.30f, 0.10f, 0.10f, 0.40f, 0.9f, 2.2f, 0.30f, 1.6f},
+      {AU20, 0.10f, 0.03f, 0.15f, 0.45f, 0.8f, 2.0f, 0.30f, 1.4f}}, 6, 0.0f},
+};
+// The feelings' own moments, coming every so often while the feeling lasts (seconds, at pace 1): in, held (least to
+// most), out; and what they add to the muscles. Happy: the smile comes back stronger (and one time in four a silent
+// laugh: the jaw and the head bobbing four times a second); sad: a wave of grief, the inner brows and the chin rising, the
+// chin trembling; angry: a flare at the nose and lips; surprised: looking again.
+struct FeelingMoment { float every_min, every_max, in, hold_min, hold_max, out, head; struct { int au; float add; } adds[5]; };
+const FeelingMoment FEELING_MOMENTS[5] = {
+    {0, 0, 0, 0, 0, 0, 0, {}},
+    {5.0f, 12.0f, 0.7f, 0.8f, 2.0f, 1.6f, -0.8f, {{AU12, 0.25f}, {AU6, 0.28f}, {AU25, 0.12f}, {AU26, 0.03f}, {AU2, 0.05f}}},
+    {6.0f, 14.0f, 1.1f, 1.0f, 2.2f, 2.2f, 1.2f, {{AU1, 0.30f}, {AU4, 0.15f}, {AU17, 0.25f}, {AU15, 0.15f}, {AU43, 0.10f}}},
+    {5.0f, 11.0f, 0.45f, 0.6f, 1.2f, 1.6f, 1.0f, {{AU4, 0.15f}, {AU9, 0.25f}, {AU10, 0.10f}, {AU24, 0.20f}, {AU7, 0.15f}}},
+    {3.5f, 8.0f, 0.3f, 0.3f, 0.6f, 1.3f, -1.0f, {{AU1, 0.25f}, {AU2, 0.25f}, {AU5, 0.30f}, {AU26, 0.04f}, {AU25, 0.05f}}},
+};
 
 // The face's own life while it idles, per feeling (neutral, happy, sad, angry, surprised):
 //   breath: seconds a breath takes, and how far the nostrils flare with it (noseSneer);
 //   unrest: how much each of the feeling's shapes wanders about its weight (a share of it), and how far the brows and
 //           the mouth's corners wander on their own (weight);
-//   glances: seconds between them (the least and the most), how far they go (eyeLook weight), where the eyes rest up
-//            or down (+ up), and how often a glance comes back to the one looked at (eye contact);
-//   speed: how quickly the face goes over to the feeling (seconds to most of the way).
-struct MoodLife { float breath, nostril, wander, drift, glance_min, glance_max, reach, rest_y, contact, speed; };
+//   rest_y: where the eyes rest up or down from the one looked at (+ up, degrees);
+//   speed: seconds the feeling's share of the life (the waiting, the breath, where the eyes rest) takes to come in.
+struct MoodLife { float breath, nostril, wander, drift, rest_y, speed; };
 const MoodLife MOOD_LIFE[5] = {
-    {4.2f, 0.05f, 0.10f, 0.05f, 1.2f, 3.6f, 0.22f, 0.00f, 0.45f, 0.35f},
-    {3.8f, 0.05f, 0.12f, 0.06f, 1.0f, 3.0f, 0.24f, 0.02f, 0.50f, 0.30f},
-    {5.4f, 0.04f, 0.08f, 0.04f, 2.4f, 5.5f, 0.14f, -0.32f, 0.20f, 0.55f},
-    {3.2f, 0.08f, 0.07f, 0.03f, 2.8f, 6.0f, 0.08f, 0.00f, 0.80f, 0.25f},
-    {3.4f, 0.07f, 0.10f, 0.06f, 0.6f, 1.8f, 0.28f, 0.04f, 0.40f, 0.12f},
+    {4.2f, 0.05f, 0.10f, 0.04f, 0.0f, 2.5f},
+    {3.8f, 0.05f, 0.12f, 0.05f, 0.5f, 2.2f},
+    {5.4f, 0.04f, 0.08f, 0.03f, -7.5f, 3.2f},
+    {3.2f, 0.08f, 0.07f, 0.03f, 0.0f, 2.0f},
+    {3.4f, 0.07f, 0.10f, 0.05f, 1.0f, 1.4f},
+};
+
+// With a new feeling the head moves too, and comes back to how the feeling holds it: down (+) or up, tilted to one side
+// or the other; seconds in, held, out. Surprise pulls the head back quickly; joy lifts and tilts it; sadness lowers it
+// slowly; anger lowers the chin. And often a blink (seconds after the change; its length; how often).
+struct Gesture { float pitch, roll, in, hold, out, blink_after, blink_for, blink_chance; };
+const Gesture FEELING_GESTURE[5] = {
+    {0.6f, 1.0f, 1.6f, 1.0f, 2.6f, 0.30f, 1.0f, 0.6f},
+    {-1.4f, 2.0f, 1.6f, 1.2f, 2.8f, 0.40f, 1.0f, 0.6f},
+    {1.8f, 1.5f, 2.6f, 2.0f, 3.8f, 0.50f, 1.5f, 0.8f},
+    {1.4f, 0.5f, 1.2f, 1.2f, 2.8f, 0.30f, 0.9f, 0.5f},
+    {-2.5f, 0.6f, 0.8f, 0.6f, 2.6f, 1.20f, 1.0f, 0.5f},
 };
 
 // Smooth noise in -1..1: values at whole seconds / period, eased between them. Each `channel` its own.
@@ -184,6 +335,417 @@ float wander(double t, float period, unsigned int channel) {
 float next_random(unsigned int& seed) {
     seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
     return float(seed & 0xffffff) / float(0xffffff);
+}
+
+// ---- waiting (avc_controller_idle_*) ---------------------------------------------------------------------------------
+// A person waiting for someone, from what is known of how people look and move when nothing is asked of them:
+//   - Gaze: they look at the one in front of them most of the time, moving between that person's eyes and mouth in
+//     steps of a degree or two, and look away every several seconds for one to four (gaze aversion; longer and more
+//     often down when sad, seldom and briefly when angry). The eyes jump to the new place in a saccade that takes
+//     about 21 ms plus 2.2 ms per degree; for a shift of more than about ten degrees the head follows 30 to 100 ms
+//     later and takes much of it (more the wider it is), over 0.3 to 0.8 s, while the eyes turn back in their
+//     sockets to keep on the target (the vestibulo-ocular reflex). So the eyes lead and the head settles after them.
+//   - Blinks: about 15 to 20 a minute at rest, at uneven intervals (never two the same), each about a quarter of a
+//     second, the lid coming down faster than it goes up; wide shifts of the gaze bring a blink with them more often
+//     than not; now and then two close together, or one that does not shut the eye fully. Fewer when angry or startled
+//     (a stare), slower when sad.
+//   - The head: never still (a slow sway of a degree or so, and the breath lifting the chin a little), and every
+//     half minute or so it settles a new way: turned or tilted a few degrees, the chin up or down.
+//   - The face: small moments that come and go, a soft smile (often on looking back at the one waited for), a quick
+//     raise of the brows, the lips pressed or rolled in (moistened), a swallow, a sigh (a deeper breath in, the brows
+//     up a little, the lips parting as it goes out), a smile to one side; and the feelings' own.
+// Per feeling (neutral, happy, sad, angry, surprised):
+//   look_min, look_max: seconds on the one looked at before looking elsewhere;
+//   glance, away, down, up: how often each kind of look elsewhere comes (shares);
+//   reach: how far those looks go (1 = as made below); head: the head's share of them (1 = as made below);
+//   tempo: how slowly the head moves (1 = as made below); chin: the head held lower (+) or higher (-), degrees;
+//   tilt: how far it tilts each time it settles a new way, degrees;
+//   blink_every: mean seconds between blinks; blink_for: how long they take (1 = about 0.27 s);
+//   rate: per minute, the face's moments by kind (AVC_IDLE_SMILE ... AVC_IDLE_SQUINT; looks and posture unused);
+//   back_smile, back_brows: the chance of a smile, a flash of the brows, on looking back at the one waited for.
+struct IdleStyle {
+    float look_min, look_max, glance, away, down, up, reach, head, tempo, chin, tilt, blink_every, blink_for;
+    float rate[AVC_IDLE_KIND_COUNT];
+    float back_smile, back_brows;
+};
+const IdleStyle IDLE_STYLES[5] = {
+    // neutral: calm; looks at the one waited for, now and then about the room.
+    {3.5f, 9.0f, 0.30f, 0.35f, 0.22f, 0.13f, 1.0f, 1.0f, 1.1f, 0.0f, 3.0f, 4.3f, 1.0f,
+     {0, 0, 0, 0, 0, 0.6f, 0.7f, 1.2f, 1.0f, 0.7f, 0.8f, 0, 0, 0.6f, 0.3f, 0}, 0.12f, 0.12f},
+    // happy: smiles come often, mostly on looking back; the head held higher and tilted more.
+    {3.0f, 8.0f, 0.35f, 0.35f, 0.15f, 0.15f, 1.0f, 1.1f, 0.95f, -1.5f, 4.5f, 4.0f, 0.95f,
+     {0, 0, 0, 0, 0, 1.6f, 1.0f, 0.4f, 0.7f, 0.4f, 0.6f, 0, 0, 0.8f, 0.2f, 0}, 0.45f, 0.25f},
+    // sad: looks down most of the time it looks away, and back for short; slow; sighs and swallows.
+    {1.8f, 4.5f, 0.10f, 0.20f, 0.62f, 0.08f, 0.8f, 0.85f, 1.45f, 4.0f, 3.5f, 4.4f, 1.3f,
+     {0, 0, 0, 0, 0, 0, 1.0f, 1.4f, 0.8f, 2.0f, 1.2f, 0, 0, 0.1f, 0, 0}, 0, 0},
+    // angry: stares long, glances off briefly with little of the head, blinks seldom; presses the lips, sneers.
+    {6.0f, 14.0f, 0.55f, 0.30f, 0.15f, 0.0f, 0.7f, 0.6f, 0.85f, 1.5f, 1.5f, 5.5f, 0.9f,
+     {0, 0, 0, 0, 0, 0, 0, 2.4f, 0.4f, 1.0f, 0.5f, 1.4f, 0, 0, 0.6f, 0}, 0, 0},
+    // surprised: looks about quickly and often, brows up again and again, eyes widening, few blinks.
+    {2.0f, 5.0f, 0.50f, 0.38f, 0.06f, 0.06f, 1.1f, 1.0f, 0.8f, -1.0f, 2.5f, 6.5f, 0.9f,
+     {0, 0, 0, 0, 0, 0.3f, 2.0f, 0.5f, 0.7f, 0.5f, 0.9f, 0, 1.4f, 0.2f, 0.2f, 0}, 0.1f, 0.35f},
+};
+// The face's moments: their shapes at full amount (left and right alike unless said), and how they go
+// (attack, the least and the most held, release; seconds). The sigh is worked out on its own (idle_moment).
+struct IdleShape { const char* name; float weight; };
+const IdleShape IDLE_SMILE_SHAPES[] = {{"mouthSmileLeft", 0.3f}, {"mouthSmileRight", 0.3f}, {"cheekSquintLeft", 0.15f},
+    {"cheekSquintRight", 0.15f}, {"eyeSquintLeft", 0.06f}, {"eyeSquintRight", 0.06f}, {"mouthDimpleLeft", 0.05f},
+    {"mouthDimpleRight", 0.05f}, {nullptr, 0}};
+const IdleShape IDLE_BROWS_SHAPES[] = {{"browInnerUpLeft", 0.32f}, {"browInnerUpRight", 0.32f}, {"browOuterUpLeft", 0.3f},
+    {"browOuterUpRight", 0.3f}, {"eyeWideLeft", 0.08f}, {"eyeWideRight", 0.08f}, {nullptr, 0}};
+const IdleShape IDLE_PRESS_SHAPES[] = {{"mouthPressLeft", 0.32f}, {"mouthPressRight", 0.32f}, {"mouthShrugLower", 0.1f},
+    {"mouthClose", 0.02f}, {nullptr, 0}};
+const IdleShape IDLE_LIPS_SHAPES[] = {{"mouthRollLower", 0.38f}, {"mouthRollUpper", 0.12f}, {nullptr, 0}};
+const IdleShape IDLE_SWALLOW_SHAPES[] = {{"mouthRollLower", 0.14f}, {"mouthPressLeft", 0.18f}, {"mouthPressRight", 0.18f},
+    {"mouthShrugLower", 0.16f}, {nullptr, 0}};
+// This rig's noseSneer lifts the upper lip (see the angry face): little of it, and the lips kept together.
+const IdleShape IDLE_SNEER_SHAPES[] = {{"noseSneerLeft", 0.12f}, {"noseSneerRight", 0.12f}, {"browDownLeft", 0.15f},
+    {"browDownRight", 0.15f}, {"mouthClose", 0.04f}, {"mouthPressLeft", 0.1f}, {"mouthPressRight", 0.1f}, {nullptr, 0}};
+const IdleShape IDLE_WIDE_SHAPES[] = {{"eyeWideLeft", 0.3f}, {"eyeWideRight", 0.3f}, {"browOuterUpLeft", 0.12f},
+    {"browOuterUpRight", 0.12f}, {"browInnerUpLeft", 0.1f}, {"browInnerUpRight", 0.1f}, {nullptr, 0}};
+const IdleShape IDLE_SMIRK_SHAPES[] = {{"mouthSmileLeft", 0.2f}, {"mouthDimpleLeft", 0.12f}, {"cheekSquintLeft", 0.08f},
+    {"mouthLeft", 0.05f}, {nullptr, 0}};
+const IdleShape IDLE_SMIRK_RIGHT_SHAPES[] = {{"mouthSmileRight", 0.2f}, {"mouthDimpleRight", 0.12f}, {"cheekSquintRight", 0.08f},
+    {"mouthRight", 0.05f}, {nullptr, 0}};
+const IdleShape IDLE_SQUINT_SHAPES[] = {{"eyeSquintLeft", 0.16f}, {"eyeSquintRight", 0.16f}, {"browDownLeft", 0.08f},
+    {"browDownRight", 0.08f}, {"cheekSquintLeft", 0.04f}, {"cheekSquintRight", 0.04f}, {nullptr, 0}};
+const IdleShape IDLE_SAD_BROWS_SHAPES[] = {{"browInnerUpLeft", 0.35f}, {"browInnerUpRight", 0.35f}, {"browDownLeft", 0.1f},
+    {"browDownRight", 0.1f}, {nullptr, 0}};
+const IdleShape IDLE_SIGH_SHAPES[] = {{nullptr, 0}};
+const IdleShape* const IDLE_SHAPES[IDLE_LISTS] = {
+    nullptr, nullptr, nullptr, nullptr, nullptr, IDLE_SMILE_SHAPES, IDLE_BROWS_SHAPES, IDLE_PRESS_SHAPES, IDLE_LIPS_SHAPES,
+    IDLE_SIGH_SHAPES, IDLE_SWALLOW_SHAPES, IDLE_SNEER_SHAPES, IDLE_WIDE_SHAPES, IDLE_SMIRK_SHAPES, IDLE_SQUINT_SHAPES, nullptr,
+    IDLE_SMIRK_RIGHT_SHAPES, IDLE_SAD_BROWS_SHAPES};
+struct IdleTiming { float attack, hold_min, hold_max, release; };
+const IdleTiming IDLE_TIMING[AVC_IDLE_KIND_COUNT] = {
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0.5f, 1.0f, 3.5f, 0.9f},       // smile
+    {0.12f, 0.15f, 0.3f, 0.35f},    // brows (sad: below)
+    {0.25f, 0.5f, 1.8f, 0.5f},      // press
+    {0.2f, 0.25f, 0.6f, 0.35f},     // lips
+    {1.2f, 0.2f, 0.3f, 2.0f},       // sigh: in, held, out
+    {0.15f, 0.2f, 0.3f, 0.3f},      // swallow
+    {0.2f, 0.3f, 0.8f, 0.6f},       // sneer
+    {0.15f, 0.3f, 0.6f, 0.6f},      // wide
+    {0.4f, 0.8f, 2.0f, 0.7f},       // smirk
+    {0.3f, 0.8f, 2.0f, 0.5f},       // squint
+    {0, 0, 0, 0}};
+const IdleTiming IDLE_SAD_BROWS_TIMING = {0.6f, 1.5f, 3.0f, 1.0f};
+
+float minimum_jerk(float x) {
+    x = std::min(std::max(x, 0.0f), 1.0f);
+    return x * x * x * (10 + x * (6 * x - 15));
+}
+unsigned int idle_seed(int mood, int round, unsigned int salt) {
+    unsigned int x = unsigned(mood) * 0x9e3779b9u ^ unsigned(round) * 0x85ebca6bu ^ salt * 0xc2b2ae35u;
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x ? x : 1u;
+}
+float uniform(unsigned int& seed, float a, float b) { return a + (b - a) * next_random(seed); }
+
+// How long the eyes take to jump `amplitude` degrees. A real saccade takes about 21 ms plus 2.2 ms a degree (up to 600
+// degrees a second); drawn at 30 to 60 frames a second that is one or two pictures, and the eyes seemed to jump about
+// (17 Dec 2026). So: 80 ms plus 6 ms a degree (a 20-degree look in 0.2 s, at most about 190 degrees a second).
+float saccade_time(float amplitude) { return 0.08f + 0.006f * amplitude; }
+
+// Where a look has the head (its share of the look) at `u`.
+void idle_look_head(const IdleLook& k, double u, float head[3]) {
+    float f = k.head_for > 0 ? minimum_jerk(float((u - k.head_at) / k.head_for)) : 1.0f;
+    for (int a = 0; a < 3; ++a) head[a] = k.head_from[a] + (k.head_to[a] - k.head_from[a]) * f;
+}
+
+// A feeling's round of the waiting. The same feeling and round give the same round.
+IdleScript make_idle(int mood, int round) {
+    const IdleStyle& st = IDLE_STYLES[mood];
+    const double length = AVC_IDLE_SECONDS;
+    unsigned int s = idle_seed(mood, round, 1);
+    IdleScript sc;
+    sc.mood = mood;
+    sc.round = round;
+
+    // The head's ways of holding itself: the round's first (the last one of the round before), a new one every half
+    // minute or so, and near the end the next round's first.
+    auto held = [&](unsigned int seed, float out[3]) {
+        out[0] = uniform(seed, -3.0f, 3.0f);
+        out[1] = st.chin + uniform(seed, -1.2f, 1.8f);
+        out[2] = uniform(seed, -st.tilt, st.tilt);
+    };
+    IdleHold first;
+    held(idle_seed(mood, round, 2), first.from);
+    std::copy(first.from, first.from + 3, first.to);
+    sc.holds.push_back(first);
+    for (double t = uniform(s, 14, 30); t < length - 30; t += uniform(s, 18, 38)) {
+        IdleHold h;
+        h.at = t;
+        h.lasts = uniform(s, 1.4f, 2.4f) * st.tempo;
+        std::copy(sc.holds.back().to, sc.holds.back().to + 3, h.from);
+        held(s, h.to);
+        next_random(s); next_random(s); next_random(s);
+        sc.holds.push_back(h);
+    }
+    IdleHold last;
+    last.at = length - uniform(s, 10, 16);
+    last.lasts = 2.0f * st.tempo;
+    std::copy(sc.holds.back().to, sc.holds.back().to + 3, last.from);
+    held(idle_seed(mood, round + 1, 2), last.to);
+    sc.holds.push_back(last);
+
+    // The looks: on the one waited for, elsewhere, back.
+    auto look = [&](double at, float gx, float gy, float yaw_share, float pitch_share, float roll, int kind) {
+        IdleLook k;
+        k.at = at;
+        k.kind = kind;
+        if (!sc.looks.empty()) {
+            const IdleLook& before = sc.looks.back();
+            std::copy(before.gaze_to, before.gaze_to + 2, k.gaze_from);
+        }
+        k.gaze_to[0] = gx;
+        k.gaze_to[1] = gy;
+        float amplitude = std::hypot(gx - k.gaze_from[0], gy - k.gaze_from[1]);
+        k.sacc = sc.looks.empty() ? 0.0f : saccade_time(amplitude);
+        k.head_at = at + (amplitude > 4 ? uniform(s, 0.08f, 0.25f) : 0.0f);
+        if (!sc.looks.empty()) idle_look_head(sc.looks.back(), k.head_at, k.head_from);
+        k.head_to[0] = yaw_share * gx;
+        k.head_to[1] = -pitch_share * gy;
+        k.head_to[2] = roll;
+        float move = std::sqrt((k.head_to[0] - k.head_from[0]) * (k.head_to[0] - k.head_from[0]) +
+                               (k.head_to[1] - k.head_from[1]) * (k.head_to[1] - k.head_from[1]) +
+                               (k.head_to[2] - k.head_from[2]) * (k.head_to[2] - k.head_from[2]));
+        // Unhurried: a 20-degree turn over about 1.4 s (at first 0.55 s: up to 104 degrees a second, too abrupt for
+        // someone waiting, 17 Dec 2026).
+        k.head_for = std::min(std::max((0.7f + 0.035f * move) * st.tempo, 0.6f), 2.4f);
+        sc.looks.push_back(k);
+        // Wide shifts of the gaze bring a blink more often than not (it starts with the eyes).
+        if (amplitude > 12 && next_random(s) < std::min((amplitude - 10) / 25.0f, 0.85f)) {
+            IdleBlink b;
+            b.at = at - 0.01;
+            sc.blinks.push_back(b);
+        }
+    };
+    auto moment = [&](unsigned int& r, double at, int kind, float amount) {
+        IdleMoment m;
+        const IdleTiming& tm = kind == AVC_IDLE_BROWS && mood == AVC_MOOD_SAD ? IDLE_SAD_BROWS_TIMING : IDLE_TIMING[kind];
+        m.at = at;
+        m.kind = kind;
+        m.attack = tm.attack;
+        m.hold = uniform(r, tm.hold_min, tm.hold_max);
+        m.release = tm.release;
+        m.amount = amount;
+        m.side = next_random(r) < 0.5f ? 0 : 1;
+        if (at > 0.5 && at + m.attack + m.hold + m.release < length - 0.5) sc.moments.push_back(m);
+    };
+    look(0, 0, 0, 0, 0, 0, AVC_IDLE_LOOK);
+    float side = next_random(s) < 0.5f ? 1.0f : -1.0f;
+    double t = 0;
+    for (;;) {
+        double until = t + uniform(s, st.look_min, st.look_max);
+        if (until > length - 4) break;
+        // On the one waited for: small steps between their eyes and mouth.
+        for (double u = t + uniform(s, 1.5f, 3.5f); u < until - 1.0; u += uniform(s, 2.0f, 5.0f))
+            look(u, uniform(s, -1.0f, 1.0f), uniform(s, -1.6f, 0.4f), 0, 0, 0, AVC_IDLE_LOOK);
+        // Elsewhere: which way and how.
+        float pick = next_random(s) * (st.glance + st.away + st.down + st.up);
+        int kind = pick < st.glance ? AVC_IDLE_GLANCE : pick < st.glance + st.away ? AVC_IDLE_AWAY
+                 : pick < st.glance + st.away + st.down ? AVC_IDLE_DOWN : AVC_IDLE_UP;
+        if (next_random(s) < 0.62f) side = -side;
+        float gx = 0, gy = 0, yaw_share = 0, pitch_share = 0, roll = 0, stay = 0;
+        switch (kind) {
+        case AVC_IDLE_GLANCE:
+            gx = side * uniform(s, 6, 13) * st.reach; gy = uniform(s, -3, 3);
+            yaw_share = 0.12f * st.head; pitch_share = 0.1f * st.head; stay = uniform(s, 0.5f, 1.4f);
+            break;
+        case AVC_IDLE_AWAY:
+            gx = side * uniform(s, 12, 24) * st.reach; gy = uniform(s, -5, 4);
+            yaw_share = 0.5f * st.head; pitch_share = 0.3f * st.head; roll = -side * uniform(s, 0, 2.0f);
+            stay = uniform(s, 1.4f, 4.0f);
+            break;
+        case AVC_IDLE_DOWN:
+            gx = side * uniform(s, 0, 10) * st.reach; gy = -uniform(s, 8, 15) * std::max(st.reach, 0.9f);
+            yaw_share = 0.25f * st.head; pitch_share = 0.35f * st.head; roll = side * uniform(s, 0, 1.5f);
+            stay = uniform(s, 1.5f, 4.5f) * (mood == AVC_MOOD_SAD ? 1.3f : 1.0f);
+            break;
+        default:
+            gx = side * uniform(s, 6, 13) * st.reach; gy = uniform(s, 5, 10);
+            yaw_share = 0.2f * st.head; pitch_share = 0.12f * st.head; stay = uniform(s, 0.9f, 2.2f);
+            break;
+        }
+        double back = until + stay;
+        if (back > length - 3) break;
+        look(until, gx, gy, yaw_share, pitch_share, roll, kind);
+        if (kind == AVC_IDLE_DOWN) {
+            float r = next_random(s);
+            if (r < 0.35f) moment(s, until + uniform(s, 0.2f, 0.8f), AVC_IDLE_PRESS, uniform(s, 0.7f, 1.0f));
+            else if (r < 0.55f) moment(s, until + uniform(s, 0.2f, 0.8f), AVC_IDLE_LIPS, uniform(s, 0.7f, 1.0f));
+        } else if (kind == AVC_IDLE_AWAY && st.rate[AVC_IDLE_SQUINT] > 0 && next_random(s) < 0.25f) {
+            moment(s, until + 0.2, AVC_IDLE_SQUINT, uniform(s, 0.7f, 1.0f));
+        }
+        // Now and then a look away goes on: to the other side (looking about), or further the same way.
+        if (kind == AVC_IDLE_AWAY && next_random(s) < 0.35f) {
+            bool across = next_random(s) < 0.5f;
+            float gx2 = across ? -side * uniform(s, 10, 20) * st.reach : gx + side * uniform(s, 3, 6) * st.reach;
+            float more = uniform(s, 1.0f, 2.6f);
+            if (back + more < length - 3) {
+                look(back, gx2, uniform(s, -6, 4), yaw_share, pitch_share, across ? side * uniform(s, 0, 2.2f) : roll, AVC_IDLE_AWAY);
+                back += more;
+            }
+        }
+        // Back on the one waited for, often with a smile or the brows.
+        look(back, uniform(s, -1, 1), uniform(s, -1.5f, 0.3f), 0, 0, 0, AVC_IDLE_LOOK);
+        if (next_random(s) < st.back_smile) moment(s, back + uniform(s, 0.1f, 0.5f), AVC_IDLE_SMILE, uniform(s, 0.6f, 1.0f));
+        if (next_random(s) < st.back_brows) moment(s, back + 0.05, AVC_IDLE_BROWS, uniform(s, 0.6f, 1.0f));
+        t = back;
+    }
+
+    // The face's other moments, at their own rates, no two of a kind within 9 s.
+    for (int kind = AVC_IDLE_SMILE; kind <= AVC_IDLE_SQUINT; ++kind) {
+        float rate = st.rate[kind];
+        if (rate <= 0) continue;
+        unsigned int k = idle_seed(mood, round, 10u + unsigned(kind));
+        for (double at = uniform(k, 2, 60 / rate); at < length - 5; at += std::max(9.0, -std::log(double(std::max(1e-4f, next_random(k)))) * 60 / rate))
+            moment(k, at, kind, uniform(k, 0.7f, 1.05f));
+    }
+    std::sort(sc.moments.begin(), sc.moments.end(), [](const IdleMoment& a, const IdleMoment& b) { return a.at < b.at; });
+
+    // Blinks between the looks' own: at uneven intervals (a skewed spread about the mean, none sooner than 0.9 s), not
+    // within a second of one that came with the eyes; a few in pairs, a few not all the way.
+    std::vector<IdleBlink> looked = sc.blinks;
+    unsigned int b = idle_seed(mood, round, 3);
+    for (double at = uniform(b, 0.4f, 2.0f); at < length - 0.5;) {
+        bool near = false;
+        for (const IdleBlink& o : looked) near = near || std::abs(o.at - at) < 1.0;
+        if (!near) {
+            IdleBlink one;
+            one.at = at;
+            if (next_random(b) < 0.15f) one.depth = uniform(b, 0.55f, 0.8f);
+            sc.blinks.push_back(one);
+            if (next_random(b) < 0.07f) {
+                IdleBlink two;
+                two.at = at + uniform(b, 0.3f, 0.45f);
+                sc.blinks.push_back(two);
+            }
+        }
+        float spread = (next_random(b) + next_random(b) + next_random(b) - 1.5f) * 0.9f;    // about -1.35 .. 1.35
+        at += std::max(0.9, double(st.blink_every) * double(std::exp(spread * 0.5f)) * 0.92);
+    }
+    for (IdleBlink& one : sc.blinks) {
+        float f = st.blink_for * uniform(b, 0.85f, 1.2f);
+        one.close = 0.075f * f;
+        one.hold = 0.03f * f;
+        one.open = 0.165f * f;
+    }
+    std::sort(sc.blinks.begin(), sc.blinks.end(), [](const IdleBlink& x, const IdleBlink& y) { return x.at < y.at; });
+    return sc;
+}
+
+// How far a moment is in (0..1) at `u`.
+float idle_envelope(const IdleMoment& m, double u) {
+    double v = u - m.at;
+    if (v <= 0 || v >= m.attack + m.hold + m.release) return 0;
+    if (v < m.attack) return smoothstep(float(v / m.attack));
+    if (v < m.attack + m.hold) return 1;
+    return 1 - smoothstep(float((v - m.attack - m.hold) / m.release));
+}
+
+// What a round has the eyes, the head and the lids do at `u`: gaze (degrees, x to the avatar's left, y up), head
+// (yaw, pitch down, roll; degrees) and how far the blinks shut the eyes.
+void idle_pose(const IdleScript& sc, double u, float gaze[2], float head[3], float& shut) {
+    auto k = std::upper_bound(sc.looks.begin(), sc.looks.end(), u, [](double v, const IdleLook& x) { return v < x.at; });
+    const IdleLook& now = k == sc.looks.begin() ? sc.looks.front() : *(k - 1);
+    float f = now.sacc > 0 ? minimum_jerk(float((u - now.at) / now.sacc)) : 1.0f;
+    for (int a = 0; a < 2; ++a) gaze[a] = now.gaze_from[a] + (now.gaze_to[a] - now.gaze_from[a]) * f;
+    idle_look_head(now, u, head);
+    auto h = std::upper_bound(sc.holds.begin(), sc.holds.end(), u, [](double v, const IdleHold& x) { return v < x.at; });
+    const IdleHold& hold = h == sc.holds.begin() ? sc.holds.front() : *(h - 1);
+    float g = hold.lasts > 0 ? minimum_jerk(float((u - hold.at) / hold.lasts)) : 1.0f;
+    for (int a = 0; a < 3; ++a) head[a] += hold.from[a] + (hold.to[a] - hold.from[a]) * g;
+    shut = 0;
+    auto b = std::upper_bound(sc.blinks.begin(), sc.blinks.end(), u, [](double v, const IdleBlink& x) { return v < x.at; });
+    for (auto i = b; i != sc.blinks.begin();) {
+        const IdleBlink& one = *--i;
+        double v = u - one.at;
+        if (v > 1.0) break;
+        float c = v < one.close ? smoothstep(float(v / one.close))
+                : v < one.close + one.hold ? 1.0f
+                : 1 - smoothstep(float((v - one.close - one.hold) / one.open));
+        shut = std::max(shut, one.depth * c);
+    }
+}
+
+// The feeling's own moment under way at `now` (see FEELING_MOMENTS): how far in (0..1), when it began, and whether it is
+// a silent laugh. Worked out from the feeling's seed, so the same moments give the same face.
+float feeling_moment(const Feeling& f, int m, double now, float pace, double* began, bool* laugh) {
+    const FeelingMoment& mo = FEELING_MOMENTS[m];
+    *began = 0;
+    *laugh = false;
+    if (mo.every_max <= 0 || !f.ever) return 0;
+    unsigned int r = f.seed * 977u + 5u;
+    double t = f.on + double(uniform(r, mo.every_min * 0.6f, mo.every_max)) * pace;
+    for (int k = 0; k < 400 && t <= now; ++k) {
+        float in = mo.in * pace, hold = uniform(r, mo.hold_min, mo.hold_max) * pace, out = mo.out * pace;
+        bool laughs = m == AVC_MOOD_HAPPY && next_random(r) < 0.25f;
+        double v = now - t;
+        if (v < in + hold + out) {
+            *began = t;
+            *laugh = laughs;
+            return v < in ? minimum_jerk(float(v / in)) : v < in + hold ? 1.0f : 1 - minimum_jerk(float((v - in - hold) / out));
+        }
+        t += in + hold + out + double(uniform(r, mo.every_min, mo.every_max)) * pace;
+    }
+    return 0;
+}
+
+// How strongly feeling `m` works muscle `a` at `now` (0..1 before the intensity): its curve (from where the muscle was,
+// up to the peak, easing to what it keeps), the feeling's waves and the muscle's own, its moment, and its letting go.
+// `moment`, `began` and `laugh` from feeling_moment.
+float feeling_level(const Feeling& f, int m, int a, double now, float pace, float noise, float moment, double began, bool laugh) {
+    if (!f.ever) return 0;
+    const FeelingDef& def = FEELINGS[m];
+    const AUPart* p = nullptr;
+    for (int i = 0; i < def.count; ++i) if (def.parts[i].au == a) p = &def.parts[i];
+    // This muscle's own timing this time: up to 0.3 s later, a quarter quicker or slower (at noise 1).
+    const float late = hash01(f.seed * 31u + unsigned(a)) * 0.3f * noise;
+    const float rate = 1 + (hash01(f.seed * 37u + unsigned(a)) - 0.5f) * 0.5f * noise;
+    const double u = now - f.on;
+    float level;
+    if (p) {
+        const float delay = (p->delay + late) * pace, rise = p->rise * rate * pace, hold = p->hold * pace, settle = p->settle * rate * pace;
+        const float start = f.start[a];
+        if (u < delay) level = start;
+        else if (u < delay + rise) level = start + (p->peak - start) * minimum_jerk(float((u - delay) / rise));
+        else if (u < delay + rise + hold) level = p->peak;
+        else if (u < delay + rise + hold + settle) level = p->peak + (p->keep - p->peak) * minimum_jerk(float((u - delay - rise - hold) / settle));
+        else level = p->keep;
+        // The feeling swells and eases as a whole (slow, and a little quicker), each muscle a little on its own.
+        if (u > delay) {
+            float in = minimum_jerk(float((u - delay) / rise));
+            float together = wander(now, 6.5f, f.seed) + 0.5f * wander(now, 2.9f, f.seed + 1u);
+            float alone = wander(now, 1.9f, f.seed * 7u + unsigned(a));
+            level *= 1 + noise * in * (0.6f * p->wave * together + 0.08f * alone);
+        }
+    } else {
+        level = f.start[a] * (1 - minimum_jerk(float(u / (1.2 * pace))));     // what was left of it from before
+    }
+    // The feeling's moment.
+    if (moment > 0) {
+        for (const auto& add : FEELING_MOMENTS[m].adds)
+            if (add.au == a && add.add > 0) level += add.add * moment * (0.6f + 0.4f * noise);
+        double v = now - began;
+        if (laugh) {                                  // a silent laugh: the jaw and the cheeks, four times a second
+            float beat = float(std::abs(std::sin(2 * 3.14159265358979323846 * 4.2 * v)));
+            if (a == AU26) level += 0.09f * beat * moment;
+            if (a == AU25) level += 0.12f * beat * moment;
+            if (a == AU6) level += 0.12f * moment;
+        }
+        if (m == AVC_MOOD_SAD && (a == AU17 || a == AU15))      // the chin trembling with grief
+            level += 0.05f * (0.5f + noise) * moment * float(std::sin(2 * 3.14159265358979323846 * 6.3 * v + a));
+    }
+    // Letting go: each muscle in its own time.
+    if (now > f.off) {
+        const float release = (p ? p->release : 1.2f) * rate * pace;
+        const float wait = hash01(f.seed * 41u + unsigned(a)) * 0.25f * noise * pace;
+        level *= 1 - minimum_jerk(float((now - f.off - wait) / release));
+    }
+    return std::max(level, 0.0f);
 }
 
 // ---- the head while it talks (avc_controller_head_pose) --------------------------------------------------------------
@@ -760,12 +1322,23 @@ int avc_controller_add_mood(avc_controller* controller) {
     int i = controller->add(Layer::Mood, AVC_BLEND_ADD);
     Layer& l = controller->layers[size_t(i)];
     int n = controller->count();
-    l.values.assign(size_t(n) * AVC_MOOD_COUNT, 0.0f);
     l.set.assign(size_t(n), 0);
-    for (int m = 0; m < AVC_MOOD_COUNT; ++m)
-        for (const MoodShape* s = MOOD_FACES[m]; s && s->name; ++s) {
+    // Each action unit's shapes in this avatar.
+    auto resolve = [&](const AUShape* list, int most, std::vector<std::pair<int, float>>& out) {
+        for (int i = 0; i < most && list[i].name; ++i) {
+            int k = avc_controller_shape_index(controller, list[i].name);
+            if (k >= 0) out.push_back({k, list[i].weight});
+        }
+    };
+    for (int a = 0; a < AU_COUNT; ++a) {
+        resolve(AU_DEFS[a].left, 4, l.au_left[a]);
+        resolve(AU_DEFS[a].right, 4, l.au_right[a]);
+        resolve(AU_DEFS[a].both, 3, l.au_both[a]);
+    }
+    for (int list = 0; list < IDLE_LISTS; ++list)
+        for (const IdleShape* s = IDLE_SHAPES[list]; s && s->name; ++s) {
             int k = avc_controller_shape_index(controller, s->name);
-            if (k >= 0) l.values[size_t(k) * AVC_MOOD_COUNT + size_t(m)] = s->weight;
+            if (k >= 0) l.idle_face[list].push_back({k, s->weight});
         }
     // What of the mouth the speech decides while it talks: the jaw and how the lips part, round and press (all of it);
     // the corners and the cheeks the feeling keeps, at two thirds (a smile through speech; less of it, as the speech's
@@ -791,6 +1364,14 @@ int avc_controller_set_mood(avc_controller* controller, int layer, int mood, flo
     return 0;
 }
 
+int avc_controller_set_mood_feel(avc_controller* controller, int layer, float pace, float noise) {
+    Layer* l = controller ? controller->layer(layer, Layer::Mood) : nullptr;
+    if (!l) return 1;
+    l->pace = std::min(std::max(std::isfinite(pace) ? pace : 1.0f, 0.25f), 4.0f);
+    l->noise = std::min(std::max(std::isfinite(noise) ? noise : 1.0f, 0.0f), 2.0f);
+    return 0;
+}
+
 void avc_controller_clear_mood(avc_controller* controller, int layer) {
     if (Layer* l = controller ? controller->layer(layer, Layer::Mood) : nullptr) l->mood_on = false;
 }
@@ -799,6 +1380,47 @@ int avc_controller_mood(const avc_controller* controller, int layer) {
     if (!controller || layer < 0 || layer >= int(controller->layers.size())) return -1;
     const Layer& l = controller->layers[size_t(layer)];
     return l.kind == Layer::Mood && l.mood_on ? l.mood : -1;
+}
+
+void avc_controller_idle_head_pose(const avc_controller* controller, int layer, float pose[3]) {
+    if (!pose) return;
+    pose[0] = pose[1] = pose[2] = 0;
+    if (!controller || layer < 0 || layer >= int(controller->layers.size())) return;
+    const Layer& l = controller->layers[size_t(layer)];
+    if (l.kind == Layer::Mood) std::copy(l.idle_head, l.idle_head + 3, pose);
+}
+
+double avc_controller_idle_time(const avc_controller* controller, int layer, int* round) {
+    if (round) *round = 0;
+    if (!controller || layer < 0 || layer >= int(controller->layers.size())) return -1;
+    const Layer& l = controller->layers[size_t(layer)];
+    if (l.kind != Layer::Mood || l.idle_now < 0) return -1;
+    if (round) *round = l.idle_round;
+    return l.idle_now;
+}
+
+int avc_controller_idle_beats(const avc_controller* controller, int layer, int mood, int round, avc_idle_beat* beats, int most) {
+    if (!controller || layer < 0 || layer >= int(controller->layers.size()) || mood < 0 || mood >= AVC_MOOD_COUNT || round < 0) return 0;
+    const Layer& l = controller->layers[size_t(layer)];
+    if (l.kind != Layer::Mood) return 0;
+    IdleScript made;
+    const IdleScript* sc = &l.scripts[mood];
+    if (sc->mood != mood || sc->round != round) {
+        made = make_idle(mood, round);
+        sc = &made;
+    }
+    std::vector<avc_idle_beat> all;
+    for (size_t k = 0; k < sc->looks.size(); ++k) {
+        const IdleLook& look = sc->looks[k];
+        if (look.kind == AVC_IDLE_LOOK) continue;
+        double end = k + 1 < sc->looks.size() ? sc->looks[k + 1].at : AVC_IDLE_SECONDS;
+        all.push_back({float(look.at), float(end - look.at), look.kind});
+    }
+    for (const IdleMoment& m : sc->moments) all.push_back({float(m.at), m.attack + m.hold + m.release, m.kind});
+    for (size_t k = 1; k < sc->holds.size(); ++k) all.push_back({float(sc->holds[k].at), sc->holds[k].lasts, AVC_IDLE_POSTURE});
+    std::stable_sort(all.begin(), all.end(), [](const avc_idle_beat& a, const avc_idle_beat& b) { return a.start < b.start; });
+    for (int k = 0; k < std::min(most, int(all.size())); ++k) beats[k] = all[size_t(k)];
+    return int(all.size());
 }
 
 // How much a frame of a clip speaks: the jaw and the lower lip, which open with the voice.
@@ -894,6 +1516,9 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             break;
         }
         case Layer::Blink: {
+            // While a mood's waiting blinks, its blinks stand in for these.
+            for (const Layer& m : controller->layers)
+                if (m.kind == Layer::Mood) strength *= 1 - m.idle_share;
             float closed = blink_closed(l, now);
             if (controller->blink_left >= 0) blend(controller->blink_left, closed);
             if (controller->blink_right >= 0) blend(controller->blink_right, closed);
@@ -906,56 +1531,278 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
         case Layer::Mood: {
             double dt = l.mood_seen > -1e8 ? std::min(std::max(now - l.mood_seen, 0.0), 0.25) : 0.0;
             l.mood_seen = now;
-            // The feelings shown go over to the one asked for (none while the layer is off), the speech's share likewise.
-            float total = 0;
-            for (int m = 0; m < AVC_MOOD_COUNT; ++m) total += l.mix[m];
-            float speed = 0;
-            for (int m = 0; m < AVC_MOOD_COUNT; ++m) speed += l.mix[m] * MOOD_LIFE[m].speed;
-            speed = total > 0.01f ? speed / total : MOOD_LIFE[l.mood].speed;
-            float follow = float(1 - std::exp(-dt / std::max(speed, 0.05f)));
-            for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
-                float want = l.mood_on && m == l.mood ? 1.0f : 0.0f;
-                l.mix[m] += follow * (want - l.mix[m]);
+            // A change asked for (another feeling, another intensity, or none): each shape sets off towards it in its own
+            // time (changing feeling, above), and the feelings' shares of the life go over in a smooth curve.
+            const int want_mood = l.mood_on ? l.mood : -1;
+            const float want_amount = l.mood_on ? l.intensity : 0.0f;
+            if (want_mood != l.face_mood || want_amount != l.face_amount) {
+                const bool new_feeling = want_mood != l.face_mood;
+                unsigned int& r = l.change_seed;
+                const float slow = l.pace, nz = l.noise;
+                if (new_feeling) {
+                    std::copy(l.mix, l.mix + 5, l.mix_from);
+                    l.mix_at = now;
+                    l.mix_for = (want_mood < 0 ? 3.0f : MOOD_LIFE[want_mood].speed) * slow;
+                }
+                if (new_feeling) {
+                    // Let the feeling shown go; the new one comes once the face has rested a moment (not for surprise).
+                    const int before = l.face_mood;
+                    if (before >= 0 && l.feelings[before].held) {
+                        l.feelings[before].held = false;
+                        l.feelings[before].off = now;
+                    }
+                    if (want_mood >= 0) {
+                        Feeling& f = l.feelings[want_mood];
+                        float start[AU_COUNT];
+                        double began;
+                        bool laugh;
+                        float moment = feeling_moment(f, want_mood, now, slow, &began, &laugh);
+                        for (int a = 0; a < AU_COUNT; ++a)
+                            start[a] = f.ever ? feeling_level(f, want_mood, a, now, slow, nz, moment, began, laugh) : 0.0f;
+                        std::copy(start, start + AU_COUNT, f.start);
+                        const bool rests = before >= 0 && before != AVC_MOOD_NEUTRAL && before != want_mood;
+                        f.on = now + (rests ? double(FEELINGS[want_mood].rest_before * uniform(r, 0.7f, 1.3f + 0.5f * nz) * slow) : 0.0);
+                        f.off = 1e18;
+                        f.held = true;
+                        f.ever = true;
+                        f.seed = idle_seed(want_mood, int(r & 0xffff), r);
+                        next_random(r);
+                        f.side = uniform(r, -0.1f, 0.1f) * nz;
+                    }
+                }
+                if (new_feeling && want_mood >= 0) {
+                    const Gesture& gesture = FEELING_GESTURE[want_mood];
+                    l.change_at = l.feelings[want_mood].on;
+                    l.change_to = want_mood;
+                    l.change_side = next_random(r) < 0.5f ? -1.0f : 1.0f;
+                    if (next_random(r) < gesture.blink_chance) {
+                        l.change_blink = l.feelings[want_mood].on + (gesture.blink_after + uniform(r, 0.0f, 0.3f * nz)) * slow;
+                        l.change_blink_for = gesture.blink_for;
+                    }
+                }
+                l.face_mood = want_mood;
+                l.face_amount = want_amount;
             }
+            {
+                float f = minimum_jerk(float((now - l.mix_at) / std::max(l.mix_for, 0.05f)));
+                for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
+                    float want = m == l.face_mood ? 1.0f : 0.0f;
+                    l.mix[m] = l.mix_from[m] + (want - l.mix_from[m]) * f;
+                }
+            }
+            // The feelings' face now: each action unit on each side, and what their moments do to the head.
+            if (l.face_mood >= 0) l.amount_shown += float(1 - std::exp(-dt / 0.35)) * (l.face_amount - l.amount_shown);
+            float au_side[2][AU_COUNT] = {}, feeling_pitch = 0;
+            bool face_left = false;
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
+                const Feeling& f = l.feelings[m];
+                if (!f.ever || (!f.held && now > f.off + 10.0 * l.pace)) continue;
+                double began;
+                bool laugh;
+                float moment = feeling_moment(f, m, now, l.pace, &began, &laugh);
+                if (f.held || now < f.off + 3.0 * l.pace) {
+                    float fade = now > f.off ? 1 - minimum_jerk(float((now - f.off) / (2.0 * l.pace))) : 1.0f;
+                    feeling_pitch += FEELING_MOMENTS[m].head * moment * fade;
+                    if (laugh) feeling_pitch += 0.5f * moment * fade * float(0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * 2.1 * (now - began)));
+                }
+                const float lean = f.side + 0.06f * l.noise * wander(now, 3.3f, f.seed + 9u);
+                for (int a = 0; a < AU_COUNT; ++a) {
+                    float v = feeling_level(f, m, a, now, l.pace, l.noise, moment, began, laugh) * l.amount_shown;
+                    au_side[0][a] += v * (1 + lean);
+                    au_side[1][a] += v * (1 - lean);
+                    face_left = face_left || v > 1e-4f;
+                }
+            }
+            // The action units as this avatar's shapes; the mouth's given over to the speech while it plays, and a wide or
+            // narrowed eye shut all the same by a blink.
+            auto put_face = [&](const float shut[2]) {
+                std::vector<float> face(size_t(n), 0.0f);
+                for (int a = 0; a < AU_COUNT; ++a) {
+                    float left = std::min(au_side[0][a], 1.0f), right = std::min(au_side[1][a], 1.0f);
+                    for (const auto& [k, w] : l.au_left[a]) face[size_t(k)] += w * left;
+                    for (const auto& [k, w] : l.au_right[a]) face[size_t(k)] += w * right;
+                    for (const auto& [k, w] : l.au_both[a]) face[size_t(k)] += w * 0.5f * (left + right);
+                }
+                for (int k = 0; k < n; ++k) {
+                    float w = std::min(face[size_t(k)], 1.0f);
+                    if (w <= 0) continue;
+                    unsigned char mouth = l.set[size_t(k)];
+                    if (mouth == 2) w *= 1 - l.talk;
+                    else if (mouth == 1) w *= 1 - l.talk / 3;
+                    if (k == controller->wide_left || k == controller->squint_left) w *= 1 - shut[0];
+                    if (k == controller->wide_right || k == controller->squint_right) w *= 1 - shut[1];
+                    weights[k] += strength * w;
+                }
+            };
+            float total = 0;
             l.talk += float(1 - std::exp(-dt / 0.15)) * ((talking ? 1.0f : 0.0f) - l.talk);
+            l.settle += float(1 - std::exp(-dt / 0.45)) * ((talking ? 1.0f : 0.0f) - l.settle);
             total = 0;
             for (int m = 0; m < AVC_MOOD_COUNT; ++m) total += l.mix[m];
-            if (total < 1e-4f) break;
+            if (total < 1e-4f && face_left) {
+                // The feeling's face still letting go (it may outlast the life's share): it alone.
+                const float open[2] = {0, 0};
+                put_face(open);
+                l.idle_share = 0;
+                std::fill(l.idle_head, l.idle_head + 3, 0.0f);
+                break;
+            }
+            if (total < 1e-4f) l.head_sprung = false;
+            if (total < 1e-4f) {
+                // Off: the waiting starts anew when a mood is next set.
+                l.idle_share = 0;
+                std::fill(l.idle_head, l.idle_head + 3, 0.0f);
+                if (!l.mood_on) l.idle_origin = -1;
+                l.idle_now = -1;
+                break;
+            }
             // This moment's life: the feelings' own, in the share each is shown.
             MoodLife life{};
-            float* field[] = {&life.breath, &life.nostril, &life.wander, &life.drift, &life.glance_min, &life.glance_max,
-                              &life.reach, &life.rest_y, &life.contact, &life.speed};
+            float* field[] = {&life.breath, &life.nostril, &life.wander, &life.drift, &life.rest_y, &life.speed};
             for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
                 const float* from[] = {&MOOD_LIFE[m].breath, &MOOD_LIFE[m].nostril, &MOOD_LIFE[m].wander, &MOOD_LIFE[m].drift,
-                                       &MOOD_LIFE[m].glance_min, &MOOD_LIFE[m].glance_max, &MOOD_LIFE[m].reach, &MOOD_LIFE[m].rest_y,
-                                       &MOOD_LIFE[m].contact, &MOOD_LIFE[m].speed};
-                for (int f = 0; f < 10; ++f) *field[f] += *from[f] * l.mix[m] / total;
+                                       &MOOD_LIFE[m].rest_y, &MOOD_LIFE[m].speed};
+                for (int f = 0; f < 6; ++f) *field[f] += *from[f] * l.mix[m] / total;
             }
-            // The eyes of a blink layer that comes after: a wide or narrowed eye shuts all the same.
-            float shut[2] = {0, 0};
+            auto add = [&](int shape, float value) { if (shape >= 0) weights[shape] += strength * total * value; };
+            // The waiting's moments of the face, added once the feeling's face is there, as far as there is room below 1
+            // (a smile on a happy face, the brows raised on a surprised one).
+            std::vector<float> extra(size_t(n), 0.0f);
+            auto add_moment = [&](int shape, float value) { if (shape >= 0) extra[size_t(shape)] += value; };
+
+            // The waiting: where this moment is in its round, and what each feeling shown has the eyes, the head, the
+            // lids and the face do there.
+            if (l.idle_origin < 0) l.idle_origin = now;
+            const double since = std::max(now - l.idle_origin, 0.0);
+            const int round = int(since / AVC_IDLE_SECONDS);
+            const double u = since - round * AVC_IDLE_SECONDS;
+            l.idle_now = u;
+            l.idle_round = round;
+            float gaze[2] = {0, 0}, head[3] = {0, 0, 0}, lid = 0;
+            const float quiet = 1 - l.talk;          // the face's moments give way to the speech
+            int dominant = 0;
+            for (int m = 1; m < AVC_MOOD_COUNT; ++m) if (l.mix[m] > l.mix[dominant]) dominant = m;
+            for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
+                if (l.mix[m] < 0.005f) continue;
+                IdleScript& sc = l.scripts[m];
+                if (sc.mood != m || sc.round != round) sc = make_idle(m, round);
+                const float share = l.mix[m] / total;
+                float g[2], h[3], s;
+                idle_pose(sc, u, g, h, s);
+                // The head goes over from one feeling's way of holding it to the other's; the eyes and the lids follow
+                // one feeling's round, the one most shown (a blend of two would glide, and blink half way).
+                for (int a = 0; a < 3; ++a) head[a] += share * h[a];
+                if (m == dominant) {
+                    std::copy(g, g + 2, gaze);
+                    lid = s;
+                }
+                for (const IdleMoment& mo : sc.moments) {
+                    if (mo.at > u) break;
+                    float e = idle_envelope(mo, u) * mo.amount * share * quiet;
+                    if (e <= 0) continue;
+                    if (mo.kind == AVC_IDLE_SIGH) {
+                        // In (the nostrils and the brows up a little, the chin with them), then out through lips just
+                        // parted, the lids heavy for a moment, the head settling.
+                        double v = u - mo.at;
+                        float in = v < mo.attack + mo.hold ? smoothstep(float(v / mo.attack))
+                                 : 1 - smoothstep(float((v - mo.attack - mo.hold) / (0.8f * mo.release)));
+                        float out = float(std::sin(3.14159265358979323846 * std::min(std::max((v - mo.attack) / (mo.release + mo.hold), 0.0), 1.0)));
+                        float k = mo.amount * share * quiet;
+                        add_moment(controller->sneer_left, 0.1f * in * k);
+                        add_moment(controller->sneer_right, 0.1f * in * k);
+                        add_moment(controller->inner_left, 0.12f * in * k);
+                        add_moment(controller->inner_right, 0.12f * in * k);
+                        add_moment(controller->jaw_open, 0.035f * out * k);
+                        add_moment(controller->blink_left, 0.12f * out * k);
+                        add_moment(controller->blink_right, 0.12f * out * k);
+                        head[1] += (-2.0f * in + 1.2f * out) * mo.amount * share;
+                        continue;
+                    }
+                    int list = mo.kind;
+                    if (mo.kind == AVC_IDLE_SMIRK && mo.side) list = IDLE_SMIRK_RIGHT;
+                    if (mo.kind == AVC_IDLE_BROWS && m == AVC_MOOD_SAD) list = IDLE_SAD_BROWS;
+                    for (const auto& [shape, w] : l.idle_face[list]) add_moment(shape, w * e);
+                    if (mo.kind == AVC_IDLE_SWALLOW) head[1] += 0.9f * e;
+                }
+            }
+            // When the eyes go over to another feeling's round they jump there, as in any saccade.
+            if (dominant != l.gaze_owner) {
+                if (l.gaze_owner >= 0) {
+                    l.gaze_switch = now;
+                    std::copy(l.gaze_last, l.gaze_last + 2, l.gaze_switch_from);
+                }
+                l.gaze_owner = dominant;
+            }
+            {
+                float jump = std::hypot(gaze[0] - l.gaze_switch_from[0], gaze[1] - l.gaze_switch_from[1]);
+                float f = minimum_jerk(float((now - l.gaze_switch) / saccade_time(jump)));
+                for (int a = 0; a < 2; ++a) gaze[a] = l.gaze_switch_from[a] + (gaze[a] - l.gaze_switch_from[a]) * f;
+                std::copy(gaze, gaze + 2, l.gaze_last);
+            }
+            // The blink and the head's gesture that come with a new feeling.
+            {
+                double v = now - l.change_blink;
+                float f = l.change_blink_for, c = 0.075f * f, hold = 0.03f * f, open = 0.165f * f;
+                if (v >= 0 && v < c + hold + open)
+                    lid = std::max(lid, v < c ? smoothstep(float(v / c)) : v < c + hold ? 1.0f : 1 - smoothstep(float((v - c - hold) / open)));
+                if (l.change_to >= 0) {
+                    const Gesture& gesture = FEELING_GESTURE[l.change_to];
+                    double w = (now - l.change_at) / std::max(l.pace, 0.2f);
+                    float e = w < 0 || w > gesture.in + gesture.hold + gesture.out ? 0.0f
+                            : w < gesture.in ? minimum_jerk(float(w / gesture.in))
+                            : w < gesture.in + gesture.hold ? 1.0f
+                            : 1 - minimum_jerk(float((w - gesture.in - gesture.hold) / gesture.out));
+                    head[1] += gesture.pitch * e;
+                    head[2] += gesture.roll * l.change_side * e;
+                }
+            }
+            head[1] += feeling_pitch;
+            // The head never quite still: a slow sway, and the chin rising a little with each breath in. The breath keeps
+            // its phase when its pace changes with the feeling (worked out from the clock it jumped, and the nostrils
+            // fluttered while the feelings changed over).
+            l.breath_phase += dt / std::max(life.breath, 1.0f);
+            float breath = 0.5f - 0.5f * float(std::cos(2 * 3.14159265358979323846 * l.breath_phase));
+            breath = breath * breath;
+            head[0] += 0.9f * wander(now, 4.7f, 31u) + 0.5f * wander(now, 11.3f, 32u);
+            head[1] += 0.45f * wander(now, 3.9f, 33u) + 0.3f * wander(now, 9.1f, 34u) - 0.35f * breath;
+            head[2] += 0.6f * wander(now, 5.3f, 35u) + 0.4f * wander(now, 12.7f, 36u);
+            // A head is heavy: it follows all of the above through a critically damped spring (about 0.4 s to most of the
+            // way), so that no turn, gesture or bob starts or stops with a jolt.
+            if (!l.head_sprung) {
+                std::copy(head, head + 3, l.head_at);
+                std::fill(l.head_speed, l.head_speed + 3, 0.0f);
+                l.head_sprung = true;
+            }
+            {
+                const float w = 4.5f;
+                const int steps = std::max(1, int(std::ceil(dt * 240)));
+                const float h = float(dt) / float(steps);
+                for (int i = 0; i < steps; ++i)
+                    for (int a = 0; a < 3; ++a) {
+                        float accel = w * w * (head[a] - l.head_at[a]) - 2 * w * l.head_speed[a];
+                        l.head_speed[a] += accel * h;
+                        l.head_at[a] += l.head_speed[a] * h;
+                    }
+                std::copy(l.head_at, l.head_at + 3, head);
+            }
+            // While the speech plays the eyes come back to the one looked at and the head to rest.
+            for (int a = 0; a < 2; ++a) gaze[a] *= 1 - l.settle;
+            for (int a = 0; a < 3; ++a) {
+                head[a] *= 1 - l.settle;
+                l.idle_head[a] = head[a] * total;
+            }
+            l.idle_share = std::min(total, 1.0f) * quiet;
+
+            // The eyes of a blink layer that comes after, and the waiting's own: a wide or narrowed eye shuts all the same.
+            float shut[2] = {lid * l.idle_share, lid * l.idle_share};
             for (const Layer& b : controller->layers)
                 if (b.kind == Layer::Blink) {
                     float s = blink_closed(b, now) * (b.yields_to >= 0 ? 1 - controller->layers[size_t(b.yields_to)].activity : 1.0f);
-                    shut[0] = shut[1] = std::max(shut[0], s * b.strength);
+                    s *= b.strength * (1 - l.idle_share);
+                    shut[0] = shut[1] = std::max(shut[0], s);
                 }
-            const float amount = strength * l.intensity;
-            auto add = [&](int shape, float value) { if (shape >= 0) weights[shape] += strength * total * value; };
-            // The feeling's face, each shape wandering a little about its weight.
-            for (int k = 0; k < n; ++k) {
-                float w = 0;
-                for (int m = 0; m < AVC_MOOD_COUNT; ++m) w += l.mix[m] * l.values[size_t(k) * AVC_MOOD_COUNT + size_t(m)];
-                if (w == 0) continue;
-                w *= 1 + life.wander * wander(now, 2.6f, unsigned(k) + 11u);
-                unsigned char mouth = l.set[size_t(k)];
-                if (mouth == 2) w *= 1 - l.talk;
-                else if (mouth == 1) w *= 1 - l.talk / 3;
-                if (k == controller->wide_left || k == controller->squint_left) w *= 1 - shut[0];
-                if (k == controller->wide_right || k == controller->squint_right) w *= 1 - shut[1];
-                weights[k] += amount * w;
-            }
+            put_face(shut);
             // Breathing: the nostrils flare a little as the breath comes in.
-            float breath = 0.5f - 0.5f * float(std::cos(2 * 3.14159265358979323846 * now / std::max(life.breath, 1.0f)));
-            breath = breath * breath;
             add(controller->sneer_left, life.nostril * breath);
             add(controller->sneer_right, life.nostril * breath);
             // The brows and the mouth's corners wander on their own, slowly and not quite together.
@@ -970,24 +1817,18 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             float side = 0.6f * corners * wander(now, 6.1f, 8u);
             add(controller->mouth_left, std::max(side, 0.0f));
             add(controller->mouth_right, std::max(-side, 0.0f));
-            // Glances: now and then the eyes go somewhere else, quickly (a saccade, about 70 ms), and stay there; often
-            // back to the one looked at.
-            if (now >= l.next_glance || now < l.glance_at) {
-                for (int a = 0; a < 2; ++a) {
-                    float t = smoothstep(float((now - l.glance_at) / 0.07));
-                    l.gaze_from[a] = l.gaze_from[a] + (l.gaze_to[a] - l.gaze_from[a]) * t;
-                }
-                bool contact = next_random(l.seed) < life.contact;
-                float x = contact ? 0.0f : (2 * next_random(l.seed) - 1) * life.reach;
-                float y = contact ? 0.0f : (2 * next_random(l.seed) - 1) * life.reach * 0.6f;
-                l.gaze_to[0] = x;
-                l.gaze_to[1] = y;
-                l.glance_at = now;
-                l.next_glance = now + life.glance_min + (life.glance_max - life.glance_min) * next_random(l.seed);
-            }
-            float t = smoothstep(float((now - l.glance_at) / 0.07));
-            float gx = l.gaze_from[0] + (l.gaze_to[0] - l.gaze_from[0]) * t + 0.012f * wander(now, 0.45f, 9u);
-            float gy = l.gaze_from[1] + (l.gaze_to[1] - l.gaze_from[1]) * t + life.rest_y + 0.012f * wander(now, 0.5f, 10u);
+            for (int k = 0; k < n; ++k)
+                if (extra[size_t(k)] > 0) weights[k] += std::min(strength * total * extra[size_t(k)], std::max(1 - weights[k], 0.0f));
+            // The eyes: where the waiting looks, less the head's own turn (they stay on the target as the head comes
+            // round), lower or higher as the feeling rests them, with the small drift of a held gaze; within the eyes'
+            // reach, in this rig's eyeLook weights (avatar::Renderer turns an eye 30 degrees out or in, 25 up and 30 down
+            // at a weight of 1).
+            float ex = gaze[0] - head[0] + 0.35f * wander(now, 0.45f, 9u);
+            float ey = gaze[1] + head[1] + life.rest_y * (1 - l.settle) + 0.35f * wander(now, 0.5f, 10u);
+            // Within the eyes' comfortable reach, coming to its edge gently rather than stopping there.
+            ex = 22.0f * std::tanh(ex / 22.0f);
+            ey = ey > 0 ? 17.0f * std::tanh(ey / 17.0f) : 21.0f * std::tanh(ey / 21.0f);
+            float gx = ex / 30, gy = ey > 0 ? ey / 25 : ey / 30;
             // x > 0: to the avatar's left: its left eye looks out, its right eye in.
             add(controller->look[0], std::max(gx, 0.0f));
             add(controller->look[5], std::max(gx, 0.0f));
@@ -997,6 +1838,9 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             add(controller->look[6], std::max(gy, 0.0f));
             add(controller->look[3], std::max(-gy, 0.0f));
             add(controller->look[7], std::max(-gy, 0.0f));
+            // The waiting's blinks, over what is below (as a blink layer's would be).
+            for (int eye : {controller->blink_left, controller->blink_right})
+                if (eye >= 0) weights[eye] += strength * l.idle_share * std::max(lid - weights[eye], 0.0f);
             break;
         }
         case Layer::Live: {

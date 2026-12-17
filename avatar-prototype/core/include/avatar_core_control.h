@@ -59,19 +59,78 @@ void avc_controller_set_clip_time(avc_controller* controller, int layer, double 
 int avc_controller_add_blink(avc_controller* controller, double period, double duration);
 
 // A mood: a feeling on the face, and the face's own life while it idles. Off until set (it adds nothing). Once set:
-//   - the feeling's expression (none for neutral; happy, sad, angry and surprised as the Facial Action Coding System
-//     describes them), times `intensity` (0..1), the face going over to it in about a second when the mood changes;
+//   - the feeling as a performance (none for neutral): the face's action units (the Facial Action Coding System's)
+//     each rising in its own time to a peak and easing to what the feeling holds, the whole swelling and easing in slow
+//     waves, with the feeling's own moments (a smile coming back, a silent laugh; a wave of grief; a flare of anger;
+//     surprise looking again); times `intensity` (0..1). The old feeling is let go before the new one comes. When the mood changes the face goes over to it as a face does: each
+//     part starting slowly and settling slowly, the parts one after another in the feeling's own order (a smile at the
+//     mouth's corners first, surprise at the brows and eyes), over 0.7 s (surprise) to 3 s (sadness), one side a little
+//     behind, each change different, faltering and wavering on the way (avc_controller_set_mood_feel); often with a blink and a small movement
+//     of the head (avc_controller_idle_head_pose). A new intensity is followed over about a third of a second;
 //   - the life, in every mood, the feeling's own: breathing (the nostrils flare a little), the brows and the mouth's
-//     corners wandering slowly, and glances (the eyes go elsewhere every second or few, often back to the one looked
-//     at): down for sad, a fixed stare for angry, quick and frequent for surprised.
+//     corners wandering slowly, and the waiting below.
 // While a clip below it plays (speech), the speech decides the jaw and how the lips part, press and round, and the
 // feeling keeps two thirds of the mouth's corners and cheeks. A blink after it shuts wide or narrowed eyes all the same.
-// The same moments give the same face: the life is worked out from the clock, the glances from a fixed seed.
+// The same moments give the same face: the life is worked out from the clock and fixed seeds.
+//
+// Waiting: while a mood is set, the face waits as a person waits for someone, in two-minute rounds
+// (AVC_IDLE_SECONDS), each a performance of its own made for the feeling (the first round always the same one):
+//   - the eyes on the one looked at, moving between their eyes and mouth in small steps, then now and then elsewhere:
+//     a quick glance to the side, a longer look away (sometimes from one side to the other), down as in thought, up;
+//     the eyes jump there first (a saccade, 30 to 100 ms) and the head follows a moment later over half a second or
+//     so, taking the larger share of a wide turn, while the eyes turn back in their sockets to stay on the target;
+//   - blinks at uneven intervals, some with the larger turns of the eyes, now and then two in a row or one half way;
+//   - now and then a small smile (often on looking back), a flash of the brows, the lips pressed or rolled in, a
+//     sigh, a swallow, a smile to one side; for sad, angry and surprised their own (the inner brows up, a sneer, the
+//     eyes widened);
+//   - the head never quite still: a slow sway, the breath, and every half minute or so a new way of holding it.
+// How much of each, per feeling: neutral and happy look at the one waited for most of the time and away for a few
+// seconds; sad looks down, slowly, and blinks slowly; angry stares and glances off briefly; surprised looks about
+// quickly. While the speech plays the eyes come back to the one looked at and the waiting's head goes back to rest
+// (over about half a second), and the speech's own blinks take over from the waiting's.
+// While a mood is set the waiting's blinks take the place of a blink layer's (avc_controller_add_blink).
+#define AVC_IDLE_SECONDS 120.0
+// What a moment of the waiting is (avc_controller_idle_beats).
+enum {
+    AVC_IDLE_LOOK = 0,          // on the one looked at
+    AVC_IDLE_GLANCE = 1,        // a quick look to the side
+    AVC_IDLE_AWAY = 2,          // a longer look away
+    AVC_IDLE_DOWN = 3,          // down, as in thought
+    AVC_IDLE_UP = 4,            // up, as in thought
+    AVC_IDLE_SMILE = 5,
+    AVC_IDLE_BROWS = 6,         // a flash of the brows (for sad: the inner brows raised)
+    AVC_IDLE_PRESS = 7,         // the lips pressed together
+    AVC_IDLE_LIPS = 8,          // the lips rolled in
+    AVC_IDLE_SIGH = 9,
+    AVC_IDLE_SWALLOW = 10,
+    AVC_IDLE_SNEER = 11,
+    AVC_IDLE_WIDE = 12,         // the eyes widened
+    AVC_IDLE_SMIRK = 13,        // a smile to one side
+    AVC_IDLE_SQUINT = 14,       // the eyes narrowed on something far
+    AVC_IDLE_POSTURE = 15,      // the head held a new way
+    AVC_IDLE_KIND_COUNT = 16
+};
+typedef struct { float start, length; int kind; } avc_idle_beat;
+// The waiting's head (yaw, pitch, roll, degrees, as avc_controller_head_pose gives them; to be added to that), for the
+// moment of the last evaluate; 0, 0, 0 while no mood is set.
+void avc_controller_idle_head_pose(const avc_controller* controller, int layer, float pose[3]);
+// Seconds into the round of the waiting (0..AVC_IDLE_SECONDS) at the last evaluate, and the round in *round (from 0);
+// -1 while no mood is set. The waiting starts when a mood is first set after none.
+double avc_controller_idle_time(const avc_controller* controller, int layer, int* round);
+// What the round of a feeling does, in order of start (the looks, the face's moments and the head's new ways of holding
+// itself; not the blinks): up to `most` beats into `beats`. Returns how many there are.
+int avc_controller_idle_beats(const avc_controller* controller, int layer, int mood, int round, avc_idle_beat* beats, int most);
 enum { AVC_MOOD_NEUTRAL = 0, AVC_MOOD_HAPPY = 1, AVC_MOOD_SAD = 2, AVC_MOOD_ANGRY = 3, AVC_MOOD_SURPRISED = 4, AVC_MOOD_COUNT = 5 };
 int avc_controller_add_mood(avc_controller* controller);                                   // AVC_BLEND_ADD
 // Returns 0, or 1 for no such layer or mood.
 int avc_controller_set_mood(avc_controller* controller, int layer, int mood, float intensity);
-// Off again: the face goes back to no mood over about a second.
+// How the face goes over from one feeling to another: pace scales how long it takes (1: as made, 0.6 s for the brows of
+// surprise to 3 s for the mouth of sadness; 0.25..4), noise how unevenly (0: every part on its smooth curve in the
+// feeling's order; 1: as made, each part with its own delay of up to half a second and its own pace, faltering half way
+// and wavering by up to a fifth of the change, one side up to a fifth of a second late, the feeling's face then
+// wandering twice as much; 0..2). Returns 0, or 1 for no such layer.
+int avc_controller_set_mood_feel(avc_controller* controller, int layer, float pace, float noise);
+// Off again: the face goes back to no mood over a few seconds.
 void avc_controller_clear_mood(avc_controller* controller, int layer);
 // The mood set (AVC_MOOD_*), or -1 while off.
 int avc_controller_mood(const avc_controller* controller, int layer);

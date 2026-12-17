@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// How the head moves while the avatar talks from a sound file (the shared controller's head pose): four styles from calm
-/// to super excited, how much of it, and a switch for a still head. The head does not move by itself while it is silent.
+/// to super excited, how much of it, and a switch for a still head. While it is silent the waiting moves the head (the mood card).
 struct HeadMotionCard: View {
     let inputs: FaceInputs
     @Binding var style: HeadStyle?
@@ -25,7 +25,7 @@ struct HeadMotionCard: View {
                 }
                 Text(style?.note ?? "Baş konuşurken de sabit kalır; yalnız elle verilen açılar ve canlı kamera oynatır.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Text("Yalnız ses dosyasıyla konuşurken; susunca baş durur.")
+                Text("Ses dosyasıyla konuşurken bu tarzda; susunca baş Duygu kartındaki bekleme hareketine döner.")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
             .animation(.easeInOut(duration: 0.15), value: style)
@@ -34,7 +34,7 @@ struct HeadMotionCard: View {
                 .onChange(of: amount) { apply() }
                 .disabled(style == nil)
             Toggle("Konuşurken başını oynatsın", isOn: Binding(get: { style != nil }, set: { style = $0 ? chosen : nil }))
-                .help("Kapalı: baş konuşurken de sabit durur.")
+                .help("Kapalı: baş konuşurken bu tarzda oynamaz (bekleme hareketi açıksa o sürer).")
         }
         .onChange(of: style) { apply() }
         .onAppear {

@@ -30,6 +30,8 @@ from every side the camera goes to. Off unless asked for.
 --moods: the face controller's moods (core/tools/mood_cli, avc_controller_set_mood) one after another, as the Mac app's
 mood card sets them: "neutral:5,happy:5,sad@0.7:5" (name, optional @intensity, seconds). With speech they go on the
 speech as in the app; with --silent there is no speech, only the moods and their idle life, for as long as the script.
+The head moves as the waiting moves it in the app (avc_controller_idle_head_pose: it turns after the eyes, settles new
+ways, sways and breathes; at rest while the speech plays).
 
 --head-style calm|happy|excited|super: the head moves with the speech as the Mac app's head motion card makes it move
 (the shared controller's avc_controller_head_pose, through core/tools/mood_cli): nods on the stresses, turns and tilts,
@@ -44,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -102,6 +105,8 @@ def main():
     ap.add_argument("--moods")
     ap.add_argument("--silent", action="store_true", help="no speech (with --moods: the moods' idle life alone)")
     ap.add_argument("--head-style", choices=["calm", "happy", "excited", "super"])
+    ap.add_argument("--mood-pace", type=float, default=1.0, help="how slowly the face changes feeling (avc_controller_set_mood_feel)")
+    ap.add_argument("--mood-noise", type=float, default=1.0, help="how unevenly (0..2)")
     args = ap.parse_args()
     avatar = args.avatar / "avatar"
     names = (ROOT / "assets/core/render_ict/blendshapes.txt").read_text().split()
@@ -140,17 +145,17 @@ def main():
             raise SystemExit("--head-style moves the head with the speech: not with --silent")
         clip, made, head = args.out.with_suffix(".clip.f32"), args.out.with_suffix(".moods.f32"), args.out.with_suffix(".head.f32")
         weights.astype(np.float32).tofile(clip)
-        run = subprocess.run([str(ROOT / "core/build/mood_cli"), str(static / "blendshapes.txt"), str(made), str(args.fps), args.moods or "off:0"]
-                             + ([str(clip)] if len(weights) else []) + ([args.head_style, str(head)] if args.head_style else []),
-                             capture_output=True, text=True)
+        run = subprocess.run([str(ROOT / "core/build/mood_cli"), str(static / "blendshapes.txt"), str(made), str(args.fps), args.moods or "off:0",
+                              str(clip) if len(weights) else "-", args.head_style or "none", str(head)],
+                             capture_output=True, text=True,
+                             env={**os.environ, "AVC_MOOD_PACE": str(args.mood_pace), "AVC_MOOD_NOISE": str(args.mood_noise)})
         clip.unlink(missing_ok=True)
         if run.returncode != 0:
             raise SystemExit("mood_cli failed: " + run.stderr.strip()[-400:])
         weights = np.fromfile(made, np.float32).reshape(-1, len(names))
         made.unlink()
-        if args.head_style:
-            head_track = np.fromfile(head, np.float32).reshape(-1, 3)
-            head.unlink()
+        head_track = np.fromfile(head, np.float32).reshape(-1, 3)
+        head.unlink()
         length = max(length, len(weights) / args.fps)
     if not len(weights):
         raise SystemExit("nothing moves the face: --silent needs --moods")
