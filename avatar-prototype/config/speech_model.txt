@@ -2,10 +2,18 @@
 # model and would change with another one is here (and in speech_model.pack, which holds the
 # network and the names of its outputs); the code has none of it.
 #
+# The model (17 Dec 2026): the multi-avatar mel2blendshape, 51 ARKit outputs, trained on sync v3 videos of six
+# avatars labelled with MediaPipe. Its outputs are not MediaPipe values: for each avatar every shape was scaled to
+# its own p1..p99 (0 = rest, 1 = the widest in that avatar's speech). The map lines below turn them back into
+# MediaPipe's scale, gain = the p99 - p1 range averaged over the six avatars (and over the two sides, so the face
+# stays symmetric), and the offsets take away what the network gives for silence (a 2 s silent WAV), so the
+# avatar's mouth rests at 0. The previous model and its settings: config/speech_model_v1.txt,
+# assets/models/speech_v1/. Comparison and numbers: README, "İki ses modelinin karşılaştırması".
+#
 # One setting per line; "#" starts a comment.
 
 fps 30                  # video frames per second the weights are made for
-jaw_opening_mm 10       # a jawOpen output of 0.1 opens the lips this many millimetres on any avatar
+jaw_opening_mm 3.2      # a jawOpen output of 0.1 opens the lips this many millimetres on any avatar (see below)
 clamp 1                 # keep weights within 0..1
 smooth_ms 36            # low-pass time constant; 0 = off
 
@@ -13,68 +21,87 @@ smooth_ms 36            # low-pass time constant; 0 = off
 #   Outputs that are not listed drive the avatar shape with the same name, if the avatar has one.
 #   An output may be listed more than once to drive several shapes; "-" as the shape drops it.
 # offset <avatar shape> <value>
-#   Added to the shape after the map lines, before the clamp.
-map _neutral -
+#   Added to the shape after the map lines, before the clamp (and, for jawOpen, before the jaw's gain).
 
-# The brows, both sides together. The network raises the left outer brow about twice as far as the right one
-# (browOuterUpLeft up to 0.37, browOuterUpRight 0.19 over the bundled clips), which in a talking avatar reads as one
-# brow stuck; brows in speech go up together. Each side gets the two sides' mean, a little more (0.6 + 0.6) so that
-# the pair moves about as far as the higher one did on average.
-map browOuterUpLeft browOuterUpLeft 0.6
-map browOuterUpLeft browOuterUpRight 0.6
-map browOuterUpRight browOuterUpLeft 0.6
-map browOuterUpRight browOuterUpRight 0.6
-map browDownLeft browDownLeft 0.6
-map browDownLeft browDownRight 0.6
-map browDownRight browDownLeft 0.6
-map browDownRight browDownRight 0.6
+# The jaw: left at the network's scale; jaw_opening_mm sets the millimetres. Over the app's eleven clips the
+# network's jawOpen in speech is 0.392 above its silence at the 95th percentile (0.126 for the previous model,
+# which opened the lips 12.6 mm there at 10 mm per 0.1): 3.2 mm per 0.1 opens them as wide as before.
+map jawOpen jawOpen 1
+offset jawOpen -0.028
 
-# The gaze, both eyes together. With no sound the network looks up and to the avatar's left
-# (eyeLookUp 0.23 and 0.22, eyeLookOutLeft 0.14 and eyeLookInRight 0.12, the opposite shapes about 0.04), and
-# while it speaks it moves from there by only a few hundredths: that rest is the gaze of the people it learnt
-# from, not where this avatar should look. So the gaze is taken as two numbers, up (eyeLookUp - eyeLookDown)
-# and towards the avatar's left (eyeLookOutLeft - eyeLookInLeft, eyeLookInRight - eyeLookOutRight), each the
-# mean of the two eyes, less what the network gives for silence (0.189 up, 0.088 to the left; a 2 s silent
-# WAV): the avatar looks straight ahead at rest, and the network's own movement is kept as it is. Above 0 it
-# goes to the up or the left shapes, below 0 to the down or the right ones (the clamp keeps the other at 0).
-map eyeLookUpLeft eyeLookUpLeft 0.5
-map eyeLookUpLeft eyeLookUpRight 0.5
-map eyeLookUpLeft eyeLookDownLeft -0.5
-map eyeLookUpLeft eyeLookDownRight -0.5
-map eyeLookUpRight eyeLookUpLeft 0.5
-map eyeLookUpRight eyeLookUpRight 0.5
-map eyeLookUpRight eyeLookDownLeft -0.5
-map eyeLookUpRight eyeLookDownRight -0.5
-map eyeLookDownLeft eyeLookUpLeft -0.5
-map eyeLookDownLeft eyeLookUpRight -0.5
-map eyeLookDownLeft eyeLookDownLeft 0.5
-map eyeLookDownLeft eyeLookDownRight 0.5
-map eyeLookDownRight eyeLookUpLeft -0.5
-map eyeLookDownRight eyeLookUpRight -0.5
-map eyeLookDownRight eyeLookDownLeft 0.5
-map eyeLookDownRight eyeLookDownRight 0.5
-offset eyeLookUpLeft -0.189
-offset eyeLookUpRight -0.189
-offset eyeLookDownLeft 0.189
-offset eyeLookDownRight 0.189
-# Towards the avatar's left: out for the left eye, in for the right one.
-map eyeLookOutLeft eyeLookOutLeft 0.5
-map eyeLookOutLeft eyeLookInRight 0.5
-map eyeLookOutLeft eyeLookInLeft -0.5
-map eyeLookOutLeft eyeLookOutRight -0.5
-map eyeLookInRight eyeLookOutLeft 0.5
-map eyeLookInRight eyeLookInRight 0.5
-map eyeLookInRight eyeLookInLeft -0.5
-map eyeLookInRight eyeLookOutRight -0.5
-map eyeLookInLeft eyeLookOutLeft -0.5
-map eyeLookInLeft eyeLookInRight -0.5
-map eyeLookInLeft eyeLookInLeft 0.5
-map eyeLookInLeft eyeLookOutRight 0.5
-map eyeLookOutRight eyeLookOutLeft -0.5
-map eyeLookOutRight eyeLookInRight -0.5
-map eyeLookOutRight eyeLookInLeft 0.5
-map eyeLookOutRight eyeLookOutRight 0.5
-offset eyeLookOutLeft -0.088
-offset eyeLookInRight -0.088
-offset eyeLookInLeft 0.088
-offset eyeLookOutRight 0.088
+# The lips. gain = MediaPipe range; offset = -(gain x the network's value in silence).
+map mouthFunnel mouthFunnel 0.115
+offset mouthFunnel -0.006
+map mouthPucker mouthPucker 0.49
+offset mouthPucker -0.073
+map mouthLowerDownLeft mouthLowerDownLeft 0.097
+map mouthLowerDownRight mouthLowerDownRight 0.097
+offset mouthLowerDownLeft -0.0015
+offset mouthLowerDownRight -0.0015
+map mouthUpperUpLeft mouthUpperUpLeft 0.326
+map mouthUpperUpRight mouthUpperUpRight 0.326
+offset mouthUpperUpLeft -0.006
+offset mouthUpperUpRight -0.008
+map mouthSmileLeft mouthSmileLeft 0.673
+map mouthSmileRight mouthSmileRight 0.673
+offset mouthSmileLeft -0.151
+offset mouthSmileRight -0.144
+map mouthStretchLeft mouthStretchLeft 0.062
+map mouthStretchRight mouthStretchRight 0.062
+offset mouthStretchLeft -0.011
+offset mouthStretchRight -0.012
+map mouthDimpleLeft mouthDimpleLeft 0.093
+map mouthDimpleRight mouthDimpleRight 0.093
+offset mouthDimpleLeft -0.008
+offset mouthDimpleRight -0.009
+map mouthRollLower mouthRollLower 0.149
+offset mouthRollLower -0.007
+map mouthRollUpper mouthRollUpper 0.129
+offset mouthRollUpper -0.003
+map mouthShrugLower mouthShrugLower 0.223
+offset mouthShrugLower -0.054
+map mouthShrugUpper mouthShrugUpper 0.157
+offset mouthShrugUpper -0.035
+map mouthPressLeft mouthPressLeft 0.229
+map mouthPressRight mouthPressRight 0.229
+offset mouthPressLeft -0.074
+offset mouthPressRight -0.074
+
+# Outputs MediaPipe hardly ever moved on the six avatars (range at the 0.05 floor): what the network gives for them
+# is its noise, so they are left out. mouthClose is made by the M/B/P closures instead.
+map mouthClose -
+map jawForward -
+map jawLeft -
+map jawRight -
+map mouthLeft -
+map mouthRight -
+map mouthFrownLeft -
+map mouthFrownRight -
+map cheekPuff -
+map cheekSquintLeft -
+map cheekSquintRight -
+map noseSneerLeft -
+map noseSneerRight -
+
+# Eyes and brows: the network learnt nothing about them from the sound (its author says so; over the app's clips
+# it holds them near one value), and at rest it turns the eyes to one side (eyeLookOutLeft and eyeLookInRight 0.58)
+# and half lowers the lids. The face controller's blinks, gaze and brows (idle, feelings) are left to do it.
+map eyeBlinkLeft -
+map eyeBlinkRight -
+map eyeLookDownLeft -
+map eyeLookDownRight -
+map eyeLookInLeft -
+map eyeLookInRight -
+map eyeLookOutLeft -
+map eyeLookOutRight -
+map eyeLookUpLeft -
+map eyeLookUpRight -
+map eyeSquintLeft -
+map eyeSquintRight -
+map eyeWideLeft -
+map eyeWideRight -
+map browDownLeft -
+map browDownRight -
+map browInnerUp -
+map browOuterUpLeft -
+map browOuterUpRight -
