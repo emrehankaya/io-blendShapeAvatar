@@ -5905,6 +5905,76 @@ core/build/cameras_cli assets/core/template_ict.pack $O/fr.pack $O/cam.pack
 .venv/bin/python tools/avatar_from_video.py $O/oc --frames $W/frames --out $O/avatar
 ```
 
+### Bellek (22 Aralık 2026)
+
+iPhone 13'te avatar yapılırken iOS uygulamayı kapattı: `exceeded mem limit: ActiveHard 2098 MB (fatal)`. Kod hatası değil, uygulama başına bellek sınırı.
+
+| Nerede | Eskiden | Şimdi |
+|---|---|---|
+| Kareler (`head_common.h`, `Frame`) | 80 kadar kare tam boyda, kare başına 10 MB | tam boyda yalnız başın çevresi; yarım boy resim bütün (`avc_maker_add`) |
+| Kamera arama (`head_cameras.cpp`) | karelerin gri kopyaları ondalıklı, 0,46 GB | bakılan pencere karenin baytlarından o anda çıkarılıyor |
+| Sıra (`HeadMaker.swift`, `HeadMaker.kt`) | hazır kareler, her biri 58 MB, sınırsız birikebiliyordu | her kol karesini hemen veriyor; `avc_maker_add` birden çok koldan, her sırayla çağrılabiliyor |
+| Cilt dokusu (`texture.cpp`) | altı fotoğrafın bütün tabloları sona kadar duruyordu | her fotoğraftan yalnız görülen noktalar tutuluyor, işi biten tablo hemen bırakılıyor |
+
+| En yüksek bellek | Önce | Sonra |
+|---|---|---|
+| Galaxy A56, bütün iş (RSS) | 2179 MB | 1719 MB |
+| iPhone 13, ilk 60 sn (footprint) | 1,72 GB | 0,90 GB |
+| iPhone 13, bütün iş, cilt dokusu düzeltilmeden | – | 1,48 GB |
+| iPhone 16, bütün iş, ana ekrandan başlayıp galeriden video (ana ekran sahnesi düzeltmesinden önce / sonra) | 1710 MB | 1362 MB |
+
+**Ana ekranın arkada kalan sahnesi** (`AvatarScene.swift`, `AvatarMetalView.rebuild`): ekrandan çıkarılan görünüm bir kez daha `layoutSubviews` alıyor, motorunu yeniden kuruyordu. `CADisplayLink` görünümü tuttuğu için bu motor bir daha bırakılmıyor,
+yeni avatar yapılırken 380 MB kadar yer tutuyordu. Artık yalnız pencerede olan görünüm motor kuruyor. Önceki iPhone 13 ölçümlerinde görünmüyordu, çünkü komutla başlatılınca ana ekran avatarı hiç çizmiyor. Android'de yok: yüzey yoksa kurulmuyor.
+
+Galaxy ile iPhone'un ölçüsü aynı şey değil: RSS paylaşılan sayfaları da sayar.
+Avatar değişmedi: beş videoda `make_cli` çıktısının geometrisi, dokuları, saçı ve irisi eski kodunkiyle bayt bayt aynı. Başın çevresinde bırakılan pay (`ROOM`, 48 yarım boy piksel) bunun için: 24 ile avatar biraz değişiyordu.
+Kapanma yeniden üretilemedi. Olası açıklama: iPhone 13'te eski kodun 1,72 GB'ı ile arkada kalan sahnenin 0,38 GB'ı birlikte sınıra denk geliyor; ikisi birlikte ölçülmedi.
+
+iPhone 16 bu Mac'te yalnız HubX takımının profilinde kayıtlı; proje ayarı değişmeden, takım komutta veriliyor:
+
+```bash
+xcodebuild -workspace ios-capture/TrueDepthCapture.xcworkspace -scheme TrueDepthCapture -configuration Release -destination "id=<UDID>" DEVELOPMENT_TEAM=7JXU9MADZD build
+```
+
+### Mac'in bütün adımları (22 Aralık 2026)
+
+Telefonlar Mac'in attığı adımların kısaltılmışını atıyordu. Artık aynılarını atıyorlar; ölçü, IMG_1220'nin Mac'teki avatarı.
+Object Capture iPhone 16'da (iOS, A18) da yok: `PhotogrammetrySession.isSupported` = false, telefonda denendi. Yüzey bu yüzden kendi yöntemimizle.
+
+| Adım | Eskiden telefonda | Şimdi |
+|---|---|---|
+| Yüzey | 24 kare, ızgara 170, hafif ayar | 48 kareye kadar, ızgara 256, tam ayar (`surface_views`, `surface_grid`, `thorough`) |
+| Saçın ışığı | karelerdeki gibi | cildin düzeltmesiyle, yer yer (`light_by_place`); üç renge tek kazanç (`even_light`) |
+| Saçın tonu | – | pencerenin maviliği saçın kendi tonuna çekiliyor (`learn_tone`, `toned`) |
+| Favori ve saç çizgisi | cildin rengi kalıyordu | karenin kendi resmi, daha koyu olduğu yerde (`paint_scalp`) |
+| Göz kapağı | – | açıklık videodan (`avc_maker_add`'in `eyes`'ı, `avc_maker_add_look`), avatarınkiyle karşılaştırılıp `rest eyeBlink…` satırı |
+| Dişler | – | konuşulan karelerden (`avc_maker_add_teeth`), en az 5 kare; `teeth` satırı |
+
+Mac'te olup telefonda hâlâ olmayan: 48'den çok kare ve kafatasının seyrek saçtan öğrenilmesi.
+
+**Kulak arkası.** Kulağın gölgesi saç kadar koyu; `paint_scalp` onu saç diye boyuyor, sağ kulağın arkasında siyah bir şerit oluyordu. Kulağın arkasında ve memesinin altında artık boyanmıyor; daha geride boya, saç ağının bittiği
+kulak ortasında kesiliyor. Kulağın üstünden inen saça dokunulmuyor.
+
+**Saçın üçgenleri** (`thin`). Tam ayarlı yüzeyden saça 107 bin üçgen düşüyordu. Çizici, baş döndükçe saçın bütün noktalarını işlemcide taşıyıp yeniden yolluyor, bu yüzden çizim yavaşlıyordu. Doku çizilmeden önce, şeklin en az
+bozulduğu köşeler komşusuna katlanarak 36 bine iniliyor. Kalan köşeler yüzeyin kendi köşeleri olduğu için sonraki adımlar aynı. Üçgen başına düşen piksel de artıyor.
+
+**Yüzeyin süresi** (`Stereo::price`). Döngüler derleyicinin dört örneği birden işleyebileceği biçimde yazıldı; bir düzlem eldekinden kötü olduğu belli olunca hesap kesiliyor. Avatarın köşeleri eskisinden ortanca 0,02 mm, %95'i 0,16 mm içinde.
+Mac'te 33 sn'den 15 sn'ye indi. Isınmış Galaxy'de kazanç küçük (201 → 185 sn).
+
+| IMG_1220 | iPhone 16 | Galaxy A56 (ısınmış, 38–39 °C) |
+|---|---|---|
+| Mac'in avatarından uzaklık: yüzün önü / yüz parçası | 0,70 / 1,19 mm | 0,82 / 1,32 mm |
+| Aynısı hafif ayarla (iPhone 13 / Galaxy A56) | 0,90 / 1,34 mm | 0,98 / 1,31 mm |
+| Göz bebekleri arası (Mac 63,5 mm) | 62,3 mm | 62,6 mm |
+| Avatarın tamamı | 157 sn (hızlandırmadan önce 240) | 446 sn |
+| Yüzey / saç adımı | 63 / 63 sn | 185 / 171 sn |
+| Çizim, 107 bin → 36 bin saç üçgeni | 53 → 57 kare/sn (25 sn, ekran 60 Hz) | 23–28 → 29–33 kare/sn |
+
+Saç adımının süresinin çoğu, tepe için ölçülen ikinci yüzey. Bellek: Galaxy A56'da tepe 2002 MB (RSS, hızlandırmadan önceki koşu). iPhone 16'da ölçülemedi, Instruments kaydı takıldı; iş kapanmadan bitti.
+iPhone'da `-process` işi artık açılıştan sonra yapıyor: açılışın içinde 20 saniyeyi geçince iOS uygulamayı kapatıyordu (0x8BADF00D).
+
+Karşılaştırma `out/telefon_mac/IMG_1220_mac_iphone16.{jpg,mp4}` (yüz var, repoya girmez).
+
 ## Videoyla çekim (21 Aralık 2026)
 
 Telefonlar artık fotoğraf değil video alıyor: ya uygulamada yönlendirmeli çekiliyor ya da galeriden seçiliyor. Kullanıcının

@@ -480,3 +480,23 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Yeni bölüm kayıtlı bir videoyla iki telefonda denendi; gerçek kamerayla denenmedi.
   - Kalan kusurlar: teller Mac'inkinden bulanık; başın arkası hiç görülmediği için yanlardaki saça bakılarak çiziliyor; IMG_1222'de tepe biraz sivri.
   - Testler 26/26.
+- iPhone 13'te yeni çekilen bir videodan avatar yapılırken uygulama kapandı (kullanıcı bildirdi). Sebep kod hatası değil, bellek: iOS uygulamayı 2098 MB sınırını aşınca kapattı.
+  - Seçilen 80 kadar kare tam boyda bellekte duruyordu. Artık her kareden yalnız başın çevresi tam boyda tutuluyor, kareler sırada birikmiyor; cilt dokusu adımı da işi biten tabloları hemen bırakıyor.
+  - Avatar değişmedi: beş videoda geometri, doku ve saç bayt bayt aynı. Testler 26/26.
+  - Galaxy A56'da en yüksek bellek 2179 MB'tan 1719 MB'a indi.
+  - iPhone 13'te ilk 60 saniyenin tepesi 1,72 GB'tan 0,90 GB'a indi. Bütün işin tepesi, cilt dokusu düzeltilmeden önce, 1,48 GB'tı (cilt dokusu adımında).
+  - Son hâl iPhone 16'da baştan sona ölçüldü ve ikinci bir sebep bulundu: ana ekrandaki canlı avatar, ekrandan çıktıktan sonra görünmeden yeniden kuruluyor ve bir daha kapanmıyordu.
+    Yeni avatar yapılırken 380 MB kadar fazladan yer tutuyordu. Düzeltilince tepe 1710 MB'tan 1362 MB'a indi. Android'de bu kusur yok.
+  - Kapanma yeniden üretilemedi. Olası açıklama: tam boy kareler (1,72 GB) ile arkada kalan sahnenin (0,38 GB) toplamı iPhone 13'ün 2,1 GB sınırına denk geliyor.
+- iPhone denemeleri bundan sonra iPhone 16'da (kullanıcının kararı). Kullanıcının videosundan avatar 52–67 sn'de çıktı. Uygulama bu telefona HubX imzasıyla kuruluyor.
+- Mac'in avatar yaparken attığı adımlar telefonlara da taşındı (kullanıcının isteği: aynı kalite, bellek ikinci planda). Karşılaştırmanın ölçüsü IMG_1220'nin Mac'teki avatarı.
+  - Yüzey artık tam ayarla ölçülüyor: 24 yerine 48 kareye kadar, daha ince ızgara.
+  - Saçın rengi cildinkiyle aynı ışığa getiriliyor. Pencereden gelen mavilik kayboldu; IMG_1260'ta saçın %28'i mavi çıkıyordu, şimdi %0.
+  - Favoriler ve saç çizgisi kareden geliyor. Göz kapağının dinlenme açıklığı ve dişlerin görünme miktarı da videodan ölçülüyor.
+  - Kulağın arkasına boyanan siyah şerit giderildi: kod, kulağın gölgesini saç sanıyordu.
+  - Saçın üçgenleri 107 binden 36 bine indi; görünüş aynı. iPhone 16 53 yerine 57 kare/sn, ısınmış Galaxy A56 23–28 yerine 29–33 kare/sn çiziyor.
+  - Mac'in avatarından yüzün önünde uzaklık: iPhone 16'da 0,70 mm, Galaxy A56'da 0,82 mm. iPhone 13'te hafif ayarla 0,90 mm, Galaxy'de 0,98 mm'ydi.
+  - Süre uzadı: iPhone 16'da 157 sn, ısınmış Galaxy A56'da 446 sn. Yüzey ölçümü hızlandırılmasaydı iPhone'da 240 sn'ydi.
+  - Object Capture iPhone 16'da da çalışmıyor (denendi); yüzey bu yüzden kendi yöntemimizle.
+  - Kalan farklar: tepedeki parlak teller ve çene altındaki sakal Mac'te daha belirgin; Galaxy'de kulak memesinin altında küçük bir koyu nokta var. iPhone'un bellek tepesi bu ayarla ölçülemedi (kayıt aracı takıldı); iş kapanmadan bitti.
+  - Testler 26/26.
