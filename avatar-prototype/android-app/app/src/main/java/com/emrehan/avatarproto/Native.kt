@@ -60,11 +60,14 @@ object Native {
     @JvmStatic external fun filmSteady(frames: FloatArray, index: Int): Boolean
     @JvmStatic external fun chooseSpread(frames: FloatArray, most: Int): IntArray
     @JvmStatic external fun chooseRound(frames: FloatArray, most: Int): IntArray
+    /** The frames of the head bent down, which show its top; taken: chooseRound's. */
+    @JvmStatic external fun chooseTop(frames: FloatArray, taken: IntArray, most: Int): IntArray
+    @JvmStatic external fun sharpness(picture: android.graphics.Bitmap): Float
 
     // An avatar from the frames of a whole video (core/include/avatar_core_make.h; HeadMaker). masks: floats, direct buffers.
     @JvmStatic external fun makerCreate(focal: Double): Long
-    @JvmStatic external fun makerAdd(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer,
-                                     maskWidth: Int, maskHeight: Int, sharpness: Float): Boolean
+    @JvmStatic external fun makerAdd(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray?, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer,
+                                     maskWidth: Int, maskHeight: Int, sharpness: Float, seconds: Double): Boolean
     /** What went wrong, or null. report: see native.cpp. */
     @JvmStatic external fun makerMake(handle: Long, templatePath: String, staticDir: String, outDir: String, progress: HeadMaker.Progress, report: DoubleArray): String?
     @JvmStatic external fun makerFree(handle: Long)

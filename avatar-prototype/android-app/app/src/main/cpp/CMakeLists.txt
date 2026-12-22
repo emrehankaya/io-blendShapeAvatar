@@ -25,10 +25,12 @@ add_library(avatarproto SHARED
         ${CORE}/src/head_cameras.cpp
         ${CORE}/src/head_scan.cpp
         ${CORE}/src/head_make.cpp
+        ${CORE}/src/head_track.cpp
+        ${CORE}/src/head_hair.cpp
         ${ROOT}/filament_renderer/avatar_renderer.cpp)
 target_include_directories(avatarproto PRIVATE ${CORE}/include ${CORE}/src ${ROOT}/filament_renderer ${FILAMENT}/include)
 target_compile_options(avatarproto PRIVATE -O2)
-set_source_files_properties(${CORE}/src/head_cameras.cpp ${CORE}/src/head_scan.cpp ${CORE}/src/head_make.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+set_source_files_properties(${CORE}/src/head_cameras.cpp ${CORE}/src/head_scan.cpp ${CORE}/src/head_make.cpp ${CORE}/src/head_track.cpp ${CORE}/src/head_hair.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
 set(FILAMENT_LIBS filament backend bluevk filabridge filaflat utils geometry smol-v ibl ktxreader image basis_transcoder
         zstd perfetto abseil mikktspace)

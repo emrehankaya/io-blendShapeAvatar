@@ -58,11 +58,12 @@ class ProcessingScreen(
 
     private fun videoSteps(film: FilmInfo) = listOf(
         Step("Video inceleniyor", "Video incelendi", 3 + 0.35 * film.seconds),
-        Step("Kareler hazırlanıyor", "Kareler hazırlandı", 14.0),
-        Step("Kameranın yolu bulunuyor", "Kameranın yolu bulundu", 11.0),
+        Step("Kareler hazırlanıyor", "Kareler hazırlandı", 26.0),
+        Step("Kameranın yolu bulunuyor", "Kameranın yolu bulundu", 18.0),
         Step("Başın yüzeyi ölçülüyor", "Başın yüzeyi ölçüldü", 28.0),
         Step("Yüz şekli oturtuluyor", "Yüz şekli oturtuldu", 3.0),
         Step("Cilt dokusu hazırlanıyor", "Cilt dokusu hazırlandı", 14.0),
+        Step("Saç hazırlanıyor", "Saç hazırlandı", 35.0),
     )
 
     private fun photoSteps() = listOfNotNull(

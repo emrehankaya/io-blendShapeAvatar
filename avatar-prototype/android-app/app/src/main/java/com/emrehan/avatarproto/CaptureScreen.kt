@@ -103,8 +103,9 @@ class ScanOverlay(context: Context) : View(context) {
             return if (part <= FilmState.OTHER_SIDE) Look.WANTED else Look.WAITING
         }
         val up = 180 - abs(degrees)                     // from the bottom, 0 ... 90
-        if (up <= BOTTOM) return if (part > FilmState.BELOW) Look.DONE else if (part < FilmState.BELOW) Look.WAITING else if (progress > 0 && up <= BOTTOM * progress) Look.DONE else Look.WANTED
-        return if (part != FilmState.TEETH) Look.WAITING else if (progress > 0 && up - BOTTOM <= (90 - BOTTOM) * progress) Look.DONE else Look.WANTED
+        val place = ((up - 0.001) / BOTTOM).toInt().coerceIn(0, 2)
+        val own = intArrayOf(FilmState.BELOW, FilmState.TOP, FilmState.TEETH)[place]
+        return if (part > own) Look.DONE else if (part < own) Look.WAITING else if (progress > 0 && up - place * BOTTOM <= BOTTOM * progress) Look.DONE else Look.WANTED
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -181,7 +182,7 @@ class ScanOverlay(context: Context) : View(context) {
 
     companion object {
         private const val COUNT = 72
-        private const val BOTTOM = 45.0         // the lowered phone's lines: this far to each side of the bottom
+        private const val BOTTOM = 30.0         // the lowered phone's lines: this far to each side of the bottom, then as far the bent head's and the teeth's
         /** Where a turn stands on the ring. */
         fun place(turn: Float) = (-turn * 90 / FilmState.REACH).coerceIn(-100f, 100f)
     }
@@ -265,6 +266,12 @@ class CaptureScreen(context: Context, root: File, private val onFinish: (File) -
         val done = phase == FilmCamera.Phase.DONE
         val failed = phase == FilmCamera.Phase.FAILED
         if (filming && state.part > lastPart) performHapticFeedback(HapticFeedbackConstants.CONFIRM)       // felt with the head turned away: this part is filmed
+        // The bent head cannot see the screen (the video has no sound).
+        if (filming && lastPart == FilmState.TOP && state.part > lastPart) runCatching {
+            val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 250)
+            postDelayed({ tone.release() }, 600)
+        }
         lastPart = if (filming) state.part else 0
 
         overlay.part = if (done) FilmState.DONE else if (filming || phase == FilmCamera.Phase.SAVING) state.part else FilmState.FRONT
@@ -279,7 +286,7 @@ class CaptureScreen(context: Context, root: File, private val onFinish: (File) -
             state.part == FilmState.SIDE -> if (abs(state.turn) < 15) setOf(ScanOverlay.Way.LEFT, ScanOverlay.Way.RIGHT) else emptySet()
             // The picture's right, when that is the side still to come, is the screen's left.
             state.part == FilmState.OTHER_SIDE -> if (state.turn * -state.side < 15) setOf(if (state.side < 0) ScanOverlay.Way.LEFT else ScanOverlay.Way.RIGHT) else emptySet()
-            state.advice == FilmState.LOWER -> setOf(ScanOverlay.Way.DOWN)
+            state.advice == FilmState.LOWER || state.advice == FilmState.BEND -> setOf(ScanOverlay.Way.DOWN)
             state.advice == FilmState.RAISE -> setOf(ScanOverlay.Way.UP)
             else -> emptySet()
         }
@@ -315,7 +322,7 @@ class CaptureScreen(context: Context, root: File, private val onFinish: (File) -
         }
         detail.setTextColor(when {
             phase == FilmCamera.Phase.FRAMING && camera.dim || filming && state.advice == FilmState.SLOWER -> Ui.caution
-            phase == FilmCamera.Phase.FRAMING && state.ready || filming && state.advice == FilmState.KEEP -> Ui.good
+            phase == FilmCamera.Phase.FRAMING && state.ready || filming && (state.advice == FilmState.KEEP || state.advice == FilmState.BENT) -> Ui.good
             else -> Color.argb(if (filming) 191 else 166, 255, 255, 255)
         })
 
@@ -361,7 +368,7 @@ class CaptureScreen(context: Context, root: File, private val onFinish: (File) -
             isEnabled = ready
             if (ready) setOnClickListener { camera.start() }
         }, LayoutParams(Ui.dp(context, 72), Ui.dp(context, 72)))
-        addView(hint("Yaklaşık yarım dakika sürer; ses kaydedilmez"))
+        addView(hint("Yaklaşık 40 saniye sürer; ses kaydedilmez"))
     }
 
     private fun filmingControls(state: FilmState) = column {

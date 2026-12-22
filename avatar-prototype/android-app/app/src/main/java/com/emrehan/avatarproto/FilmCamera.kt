@@ -122,9 +122,9 @@ class FilmState(v: FloatArray) {
     companion object {
         const val TURNS = 37                    // AVC_FILM_TURNS
         const val REACH = 48f                   // AVC_FILM_REACH, degrees
-        const val FRONT = 0; const val SIDE = 1; const val OTHER_SIDE = 2; const val BELOW = 3; const val TEETH = 4; const val DONE = 5
-        const val PARTS = 5
-        const val KEEP = 0; const val NO_FACE = 1; const val SLOWER = 12; const val LOWER = 14; const val RAISE = 16       // AVC_ADVICE_*
+        const val FRONT = 0; const val SIDE = 1; const val OTHER_SIDE = 2; const val BELOW = 3; const val TOP = 4; const val TEETH = 5; const val DONE = 6
+        const val PARTS = 6
+        const val KEEP = 0; const val NO_FACE = 1; const val SLOWER = 12; const val LOWER = 14; const val RAISE = 16; const val BEND = 18; const val BENT = 19       // AVC_ADVICE_*
     }
 }
 

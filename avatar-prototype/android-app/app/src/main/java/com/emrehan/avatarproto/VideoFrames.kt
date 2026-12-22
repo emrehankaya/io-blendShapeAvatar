@@ -45,7 +45,7 @@ class FilmInfo(val source: String, val file: String, val original: String?, val 
     }
 
     companion object {
-        val partNames = listOf("on", "yan", "oburYan", "alt", "dis")
+        val partNames = listOf("on", "yan", "oburYan", "alt", "tepe", "dis")
 
         fun folder(session: File) = File(session, "video")
         fun poster(session: File) = File(folder(session), "poster.jpg")

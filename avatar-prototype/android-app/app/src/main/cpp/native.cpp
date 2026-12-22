@@ -674,6 +674,25 @@ Java_com_emrehan_avatarproto_Native_chooseRound(JNIEnv* env, jclass, jfloatArray
     return ints(env, chosen, count);
 }
 
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseTop(JNIEnv* env, jclass, jfloatArray frames, jintArray taken, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> have(static_cast<size_t>(env->GetArrayLength(taken))), chosen(static_cast<size_t>(most));
+    env->GetIntArrayRegion(taken, 0, jsize(have.size()), have.data());
+    const int count = avc_film_choose_top(all.data(), int(all.size()), have.data(), int(have.size()), most, chosen.data());
+    return ints(env, chosen, count);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_emrehan_avatarproto_Native_sharpness(JNIEnv* env, jclass, jobject picture) {
+    AndroidBitmapInfo info;
+    void* pixels = nullptr;
+    if (AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || AndroidBitmap_lockPixels(env, picture, &pixels) != 0) return 0;
+    const float sharp = avc_film_sharpness(static_cast<const unsigned char*>(pixels), int(info.width), int(info.height), 4, int(info.stride));
+    AndroidBitmap_unlockPixels(env, picture);
+    return sharp;
+}
+
 // ---- an avatar from the frames of a whole video (avatar_core_make.h)
 
 JNIEXPORT jlong JNICALL
@@ -684,24 +703,25 @@ Java_com_emrehan_avatarproto_Native_makerFree(JNIEnv*, jclass, jlong handle) { a
 
 JNIEXPORT jboolean JNICALL
 Java_com_emrehan_avatarproto_Native_makerAdd(JNIEnv* env, jclass, jlong handle, jobject picture, jfloatArray landmarks, jobject hair, jobject body, jobject face,
-                                             jint maskWidth, jint maskHeight, jfloat sharpness) {
+                                             jint maskWidth, jint maskHeight, jfloat sharpness, jdouble seconds) {
     AndroidBitmapInfo info;
     void* pixels = nullptr;
     const jlong cells = jlong(maskWidth) * maskHeight * 4;
     for (jobject b : {hair, body, face}) if (!env->GetDirectBufferAddress(b) || env->GetDirectBufferCapacity(b) < cells) return JNI_FALSE;
-    if (env->GetArrayLength(landmarks) < 956 || AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+    if ((landmarks && env->GetArrayLength(landmarks) < 956) || AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         AndroidBitmap_lockPixels(env, picture, &pixels) != 0) return JNI_FALSE;
     const auto at = [&](jobject b) { return static_cast<const float*>(env->GetDirectBufferAddress(b)); };
-    jfloat* l = env->GetFloatArrayElements(landmarks, nullptr);
+    jfloat* l = landmarks ? env->GetFloatArrayElements(landmarks, nullptr) : nullptr;        // none: a frame of the bent head
     const int failed = avc_maker_add(reinterpret_cast<avc_maker*>(handle), static_cast<const unsigned char*>(pixels), int(info.width), int(info.height), 4, int(info.stride), l,
-                                     at(hair), at(body), at(face), maskWidth, maskHeight, sharpness);
-    env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
+                                     at(hair), at(body), at(face), maskWidth, maskHeight, sharpness, seconds);
+    if (l) env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
     AndroidBitmap_unlockPixels(env, picture);
     return failed == 0;
 }
 
 // report: frames given, placed; views of the surface, of the fit, of the skin; focal, pixels off; the face's mm from the
-// surface, the ears'; the surface's vertices; the skin's coverage; the four steps' seconds. progress: told each step as it begins.
+// surface, the ears'; the surface's vertices; the skin's coverage; the five steps' seconds; the hair (0 none, 1 without a cap,
+// 2 whole), its triangles, the bent head's frames given and placed. progress: told each step as it begins.
 JNIEXPORT jstring JNICALL
 Java_com_emrehan_avatarproto_Native_makerMake(JNIEnv* env, jclass, jlong handle, jstring templatePath, jstring staticDir, jstring outDir, jobject progress, jdoubleArray report) {
     char error[256] = "";
@@ -719,9 +739,10 @@ Java_com_emrehan_avatarproto_Native_makerMake(JNIEnv* env, jclass, jlong handle,
     const int failed = avc_maker_make(reinterpret_cast<avc_maker*>(handle), tpl, str(env, staticDir).c_str(), str(env, outDir).c_str(), &options, nullptr, &r, error, sizeof(error));
     avc_template_free(tpl);
     if (failed) return env->NewStringUTF(error);
-    const jdouble values[16] = {double(r.frames), double(r.placed), double(r.surface_views), double(r.fit_views), double(r.skin_views), r.focal, r.camera_error, r.surface_mm,
-                                r.ears_mm[0], r.ears_mm[1], double(r.surface_vertices), r.coverage, r.seconds[0], r.seconds[1], r.seconds[2], r.seconds[3]};
-    env->SetDoubleArrayRegion(report, 0, 16, values);
+    const jdouble values[21] = {double(r.frames), double(r.placed), double(r.surface_views), double(r.fit_views), double(r.skin_views), r.focal, r.camera_error, r.surface_mm,
+                                r.ears_mm[0], r.ears_mm[1], double(r.surface_vertices), r.coverage, r.seconds[0], r.seconds[1], r.seconds[2], r.seconds[3], r.seconds[4],
+                                double(r.hair), double(r.hair_triangles), double(r.top_frames), double(r.top_placed)};
+    env->SetDoubleArrayRegion(report, 0, 21, values);
     return nullptr;
 }
 

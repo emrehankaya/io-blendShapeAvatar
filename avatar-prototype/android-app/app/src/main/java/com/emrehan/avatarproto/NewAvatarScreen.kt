@@ -43,7 +43,7 @@ class NewAvatarScreen(context: Context, private val root: File, private val onFi
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
                 setPadding(gutter, Ui.dp(context, 8), gutter, Ui.dp(context, 20))
-                addView(Ui.label(context, "Yarım dakikalık bir video yeter. Avatarınız bu telefonda hazırlanır; videonuz telefondan çıkmaz.", 16f, Ui.secondary(context)).apply { setLineSpacing(0f, 1.25f) })
+                addView(Ui.label(context, "40 saniyelik bir video yeter. Avatarınız bu telefonda hazırlanır; videonuz telefondan çıkmaz.", 16f, Ui.secondary(context)).apply { setLineSpacing(0f, 1.25f) })
                 addView(LinearLayout(context).apply {
                     orientation = VERTICAL
                     background = Ui.rounded(Ui.card(context), Ui.dp(context, 20).toFloat())
@@ -51,7 +51,8 @@ class NewAvatarScreen(context: Context, private val root: File, private val onFi
                     part(1, Icon.Kind.FACE, "Önden", "Kameraya düz bakın, yüzünüz gevşek, ağzınız kapalı")
                     part(2, Icon.Kind.HEAD, "İki yan", "Başınızı yavaşça bir yana, sonra öbür yana çevirin; kulaklarınız görünsün")
                     part(3, Icon.Kind.DOWN, "Alttan", "Başınız dik dururken telefonu aşağı indirin")
-                    part(4, Icon.Kind.MASKS, "Dişler", "Göz hizasında, dişleriniz birbirine değerken geniş gülümseyin", last = true)
+                    part(4, Icon.Kind.PERSON, "Tepeden", "Telefon göz hizasındayken başınızı yavaşça öne eğin; saçınızın tepesi görünsün")
+                    part(5, Icon.Kind.MASKS, "Dişler", "Göz hizasında, dişleriniz birbirine değerken geniş gülümseyin", last = true)
                 }, below(24))
                 addView(Ui.label(context, "İyi bir çekim için", 17f, bold = true), below(24))
                 tip(Icon.Kind.SUN, "Işık yumuşak olsun ve her yönden gelsin. Tek yandan gelen lamba yüzün yarısını koyu bırakır.")
