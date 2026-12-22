@@ -233,7 +233,9 @@ final class AvatarMetalView: UIView {
     }
 
     private func rebuild() {
-        guard let avatarFolder, bounds.width > 1, bounds.height > 1, let metal = layer as? CAMetalLayer else { return }
+        // Only on screen: a view that has been taken off it can still be laid out, and an engine made then was never freed (the
+        // display link holds on to the view), so that it went on taking some 380 MB while the next avatar was being made.
+        guard window != nil, let avatarFolder, bounds.width > 1, bounds.height > 1, let metal = layer as? CAMetalLayer else { return }
         link?.invalidate()
         renderer = nil                                   // one engine at a time
         let (w, h) = pixelSize()

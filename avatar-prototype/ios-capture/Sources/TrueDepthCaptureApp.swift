@@ -92,10 +92,15 @@ struct TrueDepthCaptureApp: App {
             exit(0)
         }
         // `... -- -process <session folder name>` runs the whole on-device pipeline on a session in
-        // the app's Documents folder and prints each stage's time.
-        if let i = CommandLine.arguments.firstIndex(of: "-process"), i + 1 < CommandLine.arguments.count {
-            Self.printPipeline(session: CommandLine.arguments[i + 1])
-            exit(0)
+        // the app's Documents folder and prints each stage's time. The app starts first, with an empty screen: the system ends
+        // one that has not started after twenty seconds, and an avatar from a whole video takes longer.
+        if let session = Self.processed {
+            Thread.detachNewThread {
+                Thread.current.qualityOfService = .userInitiated
+                Self.printPipeline(session: session)
+                exit(0)
+            }
+            return
         }
         // `... -- -quality <session folder name>` measures a session's saved photos with the code the capture uses to
         // choose the best of several (PhotoMeter), without the camera, for comparing with the Mac.
@@ -134,9 +139,15 @@ struct TrueDepthCaptureApp: App {
         }
     }
 
+    private static var processed: String? {
+        CommandLine.arguments.firstIndex(of: "-process").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil }
+    }
+
     var body: some Scene {
         WindowGroup {
-            if let perf = PerformanceTest.request {
+            if Self.processed != nil {
+                Color.black.ignoresSafeArea().onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            } else if let perf = PerformanceTest.request {
                 PerformanceScreen(session: perf.session, seconds: perf.seconds)
             } else {
                 ContentView()
@@ -309,8 +320,7 @@ struct TrueDepthCaptureApp: App {
 
     private static func printPipeline(session: String) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(session)
-        // The second run shows the time without first-use costs. "-once" leaves it out: the system ends an app
-        // that takes longer than some twenty seconds to start, and two runs of a session of six photos do.
+        // The second run shows the time without first-use costs. "-once" leaves it out.
         for run in 1...(CommandLine.arguments.contains("-once") ? 1 : 2) {
             let started = CFAbsoluteTimeGetCurrent()
             do {

@@ -172,6 +172,7 @@ final class FaceReader {
         options.minFacePresenceConfidence = 0.3
         options.minTrackingConfidence = 0.3
         options.outputFacialTransformationMatrixes = true
+        options.outputFaceBlendshapes = !following      // of the frames an avatar is made from: where the eyes look, how far the jaw is open
         guard let made = try? FaceLandmarker(options: options) else { return nil }
         landmarker = made
         self.following = following
@@ -181,6 +182,8 @@ final class FaceReader {
     struct Look {
         var face: avc_face_reading
         var points: [Float]             // 478 x 2, pixels of the picture
+        var eyes: [Float]?              // eyeLookDown, eyeLookUp and eyeBlink, each the mean of both eyes'; nil while following
+        var jawOpen: Float?
     }
 
     /// picture: upright, BGRA. nil when it shows no face.
@@ -200,7 +203,13 @@ final class FaceReader {
             read = avc_read_face(raw, nil, Int32(width), Int32(height), &face)
         }
         guard read == 1 else { return nil }
-        return Look(face: face, points: found.flatMap { [$0.x * Float(width), $0.y * Float(height)] })
+        var look = Look(face: face, points: found.flatMap { [$0.x * Float(width), $0.y * Float(height)] })
+        if let shapes = result.faceBlendshapes.first?.categories {
+            let of = Dictionary(shapes.compactMap { c in c.categoryName.map { ($0, c.score) } }, uniquingKeysWith: { a, _ in a })
+            look.eyes = ["eyeLookDown", "eyeLookUp", "eyeBlink"].map { ((of[$0 + "Left"] ?? 0) + (of[$0 + "Right"] ?? 0)) / 2 }
+            look.jawOpen = of["jawOpen"]
+        }
+        return look
     }
 }
 
