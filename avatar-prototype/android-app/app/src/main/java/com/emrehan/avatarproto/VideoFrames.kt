@@ -96,12 +96,14 @@ class FilmInfo(val source: String, val file: String, val original: String?, val 
 
 /** MediaPipe's face landmarks in upright pictures. following: of one film, one after the other (faster and steadier). */
 class FaceReader(context: Context, private val following: Boolean) {
-    class Look(val face: FloatArray, val points: FloatArray)        // Native.readFace's values; 478 x 2, pixels
+    /** face: Native.readFace's values; points: 478 x 2, pixels; eyes: eyeLookDown, eyeLookUp and eyeBlink, each the mean of both eyes'. eyes and jawOpen: null while following. */
+    class Look(val face: FloatArray, val points: FloatArray, val eyes: FloatArray?, val jawOpen: Float?)
 
     private var clock = 0L
     private val landmarker = FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
         .setBaseOptions(Models.options(context, Models.FACE).build())
         .setRunningMode(if (following) RunningMode.VIDEO else RunningMode.IMAGE).setNumFaces(1).setOutputFacialTransformationMatrixes(true)
+        .setOutputFaceBlendshapes(!following)       // of the frames an avatar is made from: where the eyes look, how far the jaw is open
         .setMinFaceDetectionConfidence(0.3f).setMinFacePresenceConfidence(0.3f).setMinTrackingConfidence(0.3f).build())
 
     /** null when the picture shows no face. */
@@ -113,7 +115,9 @@ class FaceReader(context: Context, private val following: Boolean) {
         val raw = FloatArray(POINTS * 3) { i -> found[i / 3].let { if (i % 3 == 0) it.x() else if (i % 3 == 1) it.y() else it.z() } }
         val face = FloatArray(7)
         if (!Native.readFace(raw, result.facialTransformationMatrixes().orElse(null)?.firstOrNull(), picture.width, picture.height, face)) return null
-        return Look(face, FloatArray(POINTS * 2) { i -> if (i % 2 == 0) found[i / 2].x() * picture.width else found[i / 2].y() * picture.height })
+        val shapes = result.faceBlendshapes().orElse(null)?.firstOrNull()?.associate { it.categoryName() to it.score() }
+        return Look(face, FloatArray(POINTS * 2) { i -> if (i % 2 == 0) found[i / 2].x() * picture.width else found[i / 2].y() * picture.height },
+            shapes?.let { of -> FloatArray(3) { k -> listOf("eyeLookDown", "eyeLookUp", "eyeBlink")[k].let { ((of[it + "Left"] ?: 0f) + (of[it + "Right"] ?: 0f)) / 2 } } }, shapes?.get("jawOpen"))
     }
 
     fun close() = landmarker.close()

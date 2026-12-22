@@ -683,6 +683,22 @@ Java_com_emrehan_avatarproto_Native_chooseTop(JNIEnv* env, jclass, jfloatArray f
     return ints(env, chosen, count);
 }
 
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseAhead(JNIEnv* env, jclass, jfloatArray frames, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> chosen(static_cast<size_t>(most));
+    const int count = avc_film_choose_ahead(all.data(), int(all.size()), most, chosen.data());
+    return ints(env, chosen, count);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseTeeth(JNIEnv* env, jclass, jfloatArray frames, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> chosen(static_cast<size_t>(most));
+    const int count = avc_film_choose_teeth(all.data(), int(all.size()), most, chosen.data());
+    return ints(env, chosen, count);
+}
+
 JNIEXPORT jfloat JNICALL
 Java_com_emrehan_avatarproto_Native_sharpness(JNIEnv* env, jclass, jobject picture) {
     AndroidBitmapInfo info;
@@ -703,7 +719,7 @@ Java_com_emrehan_avatarproto_Native_makerFree(JNIEnv*, jclass, jlong handle) { a
 
 JNIEXPORT jboolean JNICALL
 Java_com_emrehan_avatarproto_Native_makerAdd(JNIEnv* env, jclass, jlong handle, jobject picture, jfloatArray landmarks, jobject hair, jobject body, jobject face,
-                                             jint maskWidth, jint maskHeight, jfloat sharpness, jdouble seconds) {
+                                             jint maskWidth, jint maskHeight, jfloat sharpness, jdouble seconds, jfloatArray eyes) {
     AndroidBitmapInfo info;
     void* pixels = nullptr;
     const jlong cells = jlong(maskWidth) * maskHeight * 4;
@@ -711,17 +727,45 @@ Java_com_emrehan_avatarproto_Native_makerAdd(JNIEnv* env, jclass, jlong handle, 
     if ((landmarks && env->GetArrayLength(landmarks) < 956) || AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         AndroidBitmap_lockPixels(env, picture, &pixels) != 0) return JNI_FALSE;
     const auto at = [&](jobject b) { return static_cast<const float*>(env->GetDirectBufferAddress(b)); };
+    float look[3];
+    const bool looks = eyes && env->GetArrayLength(eyes) >= 3;
+    if (looks) env->GetFloatArrayRegion(eyes, 0, 3, look);
     jfloat* l = landmarks ? env->GetFloatArrayElements(landmarks, nullptr) : nullptr;        // none: a frame of the bent head
     const int failed = avc_maker_add(reinterpret_cast<avc_maker*>(handle), static_cast<const unsigned char*>(pixels), int(info.width), int(info.height), 4, int(info.stride), l,
-                                     at(hair), at(body), at(face), maskWidth, maskHeight, sharpness, seconds);
+                                     at(hair), at(body), at(face), maskWidth, maskHeight, sharpness, seconds, looks ? look : nullptr);
     if (l) env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
     AndroidBitmap_unlockPixels(env, picture);
     return failed == 0;
 }
 
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_makerAddLook(JNIEnv* env, jclass, jlong handle, jfloatArray landmarks, jfloatArray eyes) {
+    if (env->GetArrayLength(landmarks) < 956) return;
+    std::vector<float> marks(956);
+    env->GetFloatArrayRegion(landmarks, 0, 956, marks.data());
+    float look[3];
+    const bool looks = eyes && env->GetArrayLength(eyes) >= 3;
+    if (looks) env->GetFloatArrayRegion(eyes, 0, 3, look);
+    avc_maker_add_look(reinterpret_cast<avc_maker*>(handle), marks.data(), looks ? look : nullptr);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_makerAddTeeth(JNIEnv* env, jclass, jlong handle, jobject picture, jfloatArray landmarks, jfloat jawOpen) {
+    AndroidBitmapInfo info;
+    void* pixels = nullptr;
+    if (env->GetArrayLength(landmarks) < 956) return JNI_FALSE;
+    std::vector<float> marks(956);
+    env->GetFloatArrayRegion(landmarks, 0, 956, marks.data());
+    if (AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || AndroidBitmap_lockPixels(env, picture, &pixels) != 0) return JNI_FALSE;
+    const int shown = avc_maker_add_teeth(reinterpret_cast<avc_maker*>(handle), static_cast<const unsigned char*>(pixels), int(info.width), int(info.height), 4, int(info.stride), marks.data(), jawOpen);
+    AndroidBitmap_unlockPixels(env, picture);
+    return shown == 1;
+}
+
 // report: frames given, placed; views of the surface, of the fit, of the skin; focal, pixels off; the face's mm from the
 // surface, the ears'; the surface's vertices; the skin's coverage; the five steps' seconds; the hair (0 none, 1 without a cap,
-// 2 whole), its triangles, the bent head's frames given and placed. progress: told each step as it begins.
+// 2 whole), its triangles, the bent head's frames given and placed; the frames the eyes were measured in and those that look into the
+// lens, how far open the person's eyes and the avatar's are, the blink held at rest; the frames of the teeth, the upper and lower mm bare. progress: told each step as it begins.
 JNIEXPORT jstring JNICALL
 Java_com_emrehan_avatarproto_Native_makerMake(JNIEnv* env, jclass, jlong handle, jstring templatePath, jstring staticDir, jstring outDir, jobject progress, jdoubleArray report) {
     char error[256] = "";
@@ -739,10 +783,11 @@ Java_com_emrehan_avatarproto_Native_makerMake(JNIEnv* env, jclass, jlong handle,
     const int failed = avc_maker_make(reinterpret_cast<avc_maker*>(handle), tpl, str(env, staticDir).c_str(), str(env, outDir).c_str(), &options, nullptr, &r, error, sizeof(error));
     avc_template_free(tpl);
     if (failed) return env->NewStringUTF(error);
-    const jdouble values[21] = {double(r.frames), double(r.placed), double(r.surface_views), double(r.fit_views), double(r.skin_views), r.focal, r.camera_error, r.surface_mm,
+    const jdouble values[29] = {double(r.frames), double(r.placed), double(r.surface_views), double(r.fit_views), double(r.skin_views), r.focal, r.camera_error, r.surface_mm,
                                 r.ears_mm[0], r.ears_mm[1], double(r.surface_vertices), r.coverage, r.seconds[0], r.seconds[1], r.seconds[2], r.seconds[3], r.seconds[4],
-                                double(r.hair), double(r.hair_triangles), double(r.top_frames), double(r.top_placed)};
-    env->SetDoubleArrayRegion(report, 0, 21, values);
+                                double(r.hair), double(r.hair_triangles), double(r.top_frames), double(r.top_placed),
+                                double(r.eye_frames), double(r.looking), r.eyes_person, r.eyes_avatar, r.lids, double(r.teeth_frames), r.teeth_mm[0], r.teeth_mm[1]};
+    env->SetDoubleArrayRegion(report, 0, 29, values);
     return nullptr;
 }
 

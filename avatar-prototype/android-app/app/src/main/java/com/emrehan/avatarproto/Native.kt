@@ -62,12 +62,20 @@ object Native {
     @JvmStatic external fun chooseRound(frames: FloatArray, most: Int): IntArray
     /** The frames of the head bent down, which show its top; taken: chooseRound's. */
     @JvmStatic external fun chooseTop(frames: FloatArray, taken: IntArray, most: Int): IntArray
+    /** Frames that see the face from straight on with the eyes open. */
+    @JvmStatic external fun chooseAhead(frames: FloatArray, most: Int): IntArray
+    /** The frames in which the teeth are bared. */
+    @JvmStatic external fun chooseTeeth(frames: FloatArray, most: Int): IntArray
     @JvmStatic external fun sharpness(picture: android.graphics.Bitmap): Float
 
     // An avatar from the frames of a whole video (core/include/avatar_core_make.h; HeadMaker). masks: floats, direct buffers.
     @JvmStatic external fun makerCreate(focal: Double): Long
     @JvmStatic external fun makerAdd(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray?, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer,
-                                     maskWidth: Int, maskHeight: Int, sharpness: Float, seconds: Double): Boolean
+                                     maskWidth: Int, maskHeight: Int, sharpness: Float, seconds: Double, eyes: FloatArray?): Boolean
+    /** A further frame from straight on, for the lids. eyes: FaceReader.Look's. */
+    @JvmStatic external fun makerAddLook(handle: Long, landmarks: FloatArray, eyes: FloatArray?)
+    /** A frame in which the teeth may show; true when they do. jawOpen: MediaPipe's. */
+    @JvmStatic external fun makerAddTeeth(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray, jawOpen: Float): Boolean
     /** What went wrong, or null. report: see native.cpp. */
     @JvmStatic external fun makerMake(handle: Long, templatePath: String, staticDir: String, outDir: String, progress: HeadMaker.Progress, report: DoubleArray): String?
     @JvmStatic external fun makerFree(handle: Long)
