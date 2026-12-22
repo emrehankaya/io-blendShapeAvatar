@@ -377,4 +377,93 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   sallamalar yapıyordu; artık en çok 63. Calm, Happy ve Excited de buna göre sakinleşti. Vurgular daha geniş bir pencereden
   ölçülüyor, zıplama ve sallama daha yavaş, poz da her tarzın canlılığına göre ayarlanmış bir yay süzgecinden geçiyor.
   Tarzlar arasındaki fark korundu. Testler 22/22; üç uygulama derlendi; dört tarzın yan yana videosu çizildi.
+- İki ses modeli karşılaştırıldı (kullanıcının isteği: uygulamadaki `mel2blendshape` ile yeni gelen çok avatarlı model;
+  hangisi blendshape'leri daha doğru veriyor). Aynı mel, aynı Core ML çalıştırma (`tools/compare_speech_models.py`).
+  - Yeni modelin görmediği 30 test klibinde (6095 kare, videodan MediaPipe etiketi) ağız kanallarında yeni model açık ara
+    önde: JawOpen r 0,11 → 0,42, Pucker 0,22 → 0,55, UpperUp 0,08 → 0,50, Smile 0,18 → 0,59. Eskisi kendi en iyi kaymasında
+    bile (0,30 / 0,34 / 0,27 / 0,34) geride. Bu ölçüt yeni modelin kendi etiket türü; ona ev sahibi avantajı veriyor.
+  - Bağımsız ölçüt, uygulamanın 11 klibindeki 71 M/B/P: yeni modelde çene kapanma anında 0,46'ya iniyor (sıradan ana göre),
+    eskide hiç inmiyor (1,04). Eskisi ~5 kare (~170 ms) erken; o kaymayla 0,71.
+  - Yeni modelin zayıfı: sessizlikte ağız biraz açık kalıyor (konuşmanın %14'ü, eskide %6); MouthRoll/Press iki modelde de zayıf.
+- Yeni ses modeli uygulamalara bağlandı (kullanıcının isteği). iPhone, Android ve Mac uygulaması artık onu kullanıyor;
+  eski model `assets/models/speech_v1` ve `config/speech_model_v1.txt` olarak duruyor.
+  - Kod değişmedi; yalnız model paketi ve ayar dosyası. Ağız kanalları MediaPipe ölçeğine geri çevrildi, dinlenme değeri
+    çıkarıldı; çene eskisi kadar açılıyor; ağın sesle ilgisiz göz ve kaş çıktıları bırakıldı (denetleyici yapıyor).
+  - Ortak C++ ile Core ML arasında en çok 0,0024 fark. Testler 22/22; üç uygulama derlendi. Mac uygulamasında iki konuşma
+    yolu da yeni modelle denendi; telefonlarda denenmedi.
+  - IMG_1183 avatarıyla eski ve yeni model yan yana video çizildi. Açık kalan: yuvarlak ünlüler (O, U) yeni modelde daha zayıf.
+- İki ağ Mac uygulamasında Roger sesiyle (ElevenLabs, 23 s) ve IMG_1220 avatarıyla (K1) karşılaştırıldı (kullanıcının isteği).
+  - Mac uygulamasının konuşma kartına "Yeni ağ / Eski ağ (v1)" seçimi eklendi; eski ağ yalnız ortak C++ ile çalışıyor.
+    `out/mac_app/sounds/` içindeki sesler kapanma dosyalarıyla listede kendiliğinden çıkıyor.
+  - Uygulamanın penceresi iki ağla kaydedildi; sesle hizalanıp 4K yan yana video yapıldı (`out/speech_models/roger/`).
+  - Bu seste yeni ağ M/B/P'de biraz daha iyi kapanıyor (%56 / %38) ve daha çok kanal kullanıyor; eski ağ ağzı büzerek oynatıyor
+    (`mouthPucker` 0,80). M/B/P'de ikisi de kendi başına zayıf, uygulamada kapanma dosyası kapatıyor.
 
+## 18 Aralık 2026
+
+- Bir avatarı blendshape'leriyle tek bir GLB dosyasına yazan araç yazıldı: `tools/export_avatar_glb.py` (kullanıcının
+  isteği: IMG_1220 avatarı, K1). 55 blendshape (ARKit adları), dokular, gözler, ağız ve saç tek ağda.
+  - Ağ, uygulamaların çizdiği hâliyle alınıyor. Renderer'a `export` iş satırı eklendi; telefonlarda kullanılmıyor.
+  - Dudak mühürü dinlenme şekline, renderer'ın göz dönüşleri `eyeLook` şekillerine işlendi. Saç deriyle birlikte
+    hareket ediyor.
+  - Blender'da açılıp on iki pozda çizildi; hepsi doğru. Kirpikler ve göz kapağının kayması dosyada yok.
+
+## 21 Aralık 2026
+
+- Mac uygulamasındaki yapı iPhone'a taşındı ve iPhone 13'te çalıştırıldı (kullanıcının isteği: Mac'te ne varsa aynısını
+  iPhone'da görelim).
+  - Avatar ekranında Mac'teki dokuz kart aynı sırayla: Duygu (bekleme ile), Konuşurken baş, Sahne, Performans, Işık,
+    Baş ve boyun, Konuşma, Blendshape'ler, Dışa aktar. Ağ görünümü, kamera düğmesi ve oynatma çubuğu avatarın üstünde.
+  - Kartlar ve avatarı oynatan kod artık iki uygulamada aynı dosyalar (`ios-capture/Sources/Studio/`); biri değişince öteki de değişir.
+  - Ana ekranda avatara ad verme ve ayrıntılar (boyut, üretim süreleri) eklendi. Konuşma videosu seçili baş tarzı ve ışıkla çiziliyor.
+  - Mac'te videodan yapılan avatarlar telefona kopyalanıp açılabiliyor; IMG_1220 avatarı (K1) telefonda.
+- Telefonda gözler düz renk çiziliyordu: 15 Aralık'taki göz ıslaklığı telefonda hiç denenmemişti. Malzemedeki çok küçük
+  sayılar telefonun 16 bitlik hesabında sıfırlanıyordu; düzeltildi. Mac'in çizimi değişmedi (fark 0).
+  Android'in malzemeleri de yeniden derlendi; Galaxy A56'da gözler doğru çiziliyor.
+- iPhone 13'te ölçülen: konuşurken 60 kare/sn, kare başına işlemci ~4,5 ms; yeni ses ağı 8 sn'lik klibi 0,1 sn'de işliyor;
+  üç fotoğraftan avatar 11,3 sn. Konuşma videosu telefonda üretildi (23 sn, 1080×1920).
+- Denenmeyen: iPhone'da canlı kamera (başın üç açısı telefonda yeni, kamera açılmadan sınanamadı).
+- Aynı yapı Android'e de taşındı ve Galaxy A56'da çalıştırıldı: dokuz kart aynı sırayla, ağ görünümü, oynatma çubuğu, tam ekran,
+  avatara ad verme ve ayrıntılar. Kartların düğmeleri telefonda dokunularak denendi.
+  - Android'de ilk kez: duygu ve bekleme, konuşurken baş hareketi, ışık ayarı, elle blendshape, eski ses ağı, Mac'te videodan yapılan
+    avatarlar (saçıyla). Avatarın başı kameradaki başı üç yönde izliyor.
+  - Başın açıları kayıtlı 10 görüntüde Mac'in ölçümüyle karşılaştırıldı: ortalama fark 0,2–0,3°.
+  - Galaxy A56'da ölçülen (IMG_1220 avatarı): konuşurken 60 kare/sn, kare başına işlemci 9–11 ms, bellek 463 MB. 23 sn'lik video 49 sn'de
+    üretildi, görüntüsü iPhone'unkiyle aynı. Üç fotoğraftan avatar 27 sn (yarısı yüzey normalleri ve doku).
+  - Telefon yaklaşık yarım saatlik deneme sonunda, şarj olurken ısındı: pil 25 → 37 °C, ısı durumu "orta". Hız düşmedi.
+  - Denenmeyen: Android'de canlı kamera (kayıtlı görüntülerle denendi, kamera açılmadı).
+- Hedef (kullanıcı): iPhone ve Android, fotoğraf yerine videodan ve Mac'e bağlı olmadan avatar yapsın; saç şimdilik dışarıda.
+  - Object Capture iPhone 13'te yok (telefonda denendi, iOS 26.2.1: desteklenmiyor), Android'de hiç yok. Yerine kendi yöntemimiz ortak
+    C++'ta yazıldı: kamera konumları (`head_cameras.cpp`) ve yüzey (`head_scan.cpp`). Şimdilik Mac'te komut satırından çalışıyor.
+  - IMG_1221 videosunda, Object Capture'dan hiçbir şey almadan: 48 karenin 47'si yerleşti; yüz, kulak ve boyunda yüzey Object
+    Capture'ınkinden ortanca 1,7 mm uzakta.
+  - Bu modelden Mac'in sonraki adımlarıyla yapılan saçsız avatar, Mac'in avatarından yüzün önünde ortanca 0,8 mm farklı.
+    Kusurları: yanakta kare birleşme izi, alında saç kalıntısı, dar çene ve boyun.
+  - Kalan: dokunun ve sonraki adımların (kulak, çene altı, boyun, ten) Python'dan C++'a taşınması.
+- Telefonlar artık fotoğraf yerine video alıyor (kullanıcının isteği). Uygulamada yönlendirmeli çekim ve galeriden seçme, iPhone'da ve Android'de.
+  - Çekim beş bölüm: önden, bir yan, öbür yan, alttan, dişler. Baş döndükçe halkanın çizgileri yeşile dönüyor; hızlı dönülen açılar yeniden isteniyor. Tepe çekilmiyor (yalnız saç için gerekli).
+  - Kural iki uygulamada aynı (ortak C++) ve kullanıcının beş eski videosuyla sınandı.
+  - Avatar şimdilik videonun en iyi üç karesinden yapılıyor, saçsız. Kendi 3B yöntemimiz telefona henüz taşınmadı.
+  - 40 sn'lik videodan avatar: iPhone 13'te 17 sn, Galaxy A56'da 47 sn.
+  - iPhone'da ortak kodun hataları yakalanmıyordu ve uygulama kapanıyordu; düzeltildi.
+  - Ekranlar kameranın yerine video oynatılarak denendi. Gerçek kamerayla çekim ve "dişler" bölümü gerçek yüzle denenmedi.
+  - Mac'te kullanılan beş video iki telefonun galerisine kondu, avatarları telefonlarda yapıldı: iPhone 13'te 20–33 sn, Galaxy A56'da 50–62 sn. iPhone ısınınca 66 sn'ye çıktı.
+    Beşi de gözle Mac'in saçsız avatarına yakın. Yol üstünde kare seçimi, mercek bulma ve Galaxy'deki bir çökme düzeltildi.
+- Kendi 3B yöntemimiz iki telefona da taşındı: avatar artık üç kareden değil, bütün videodan yapılıyor. Mac'e ve Object Capture'a gerek yok, saç hâlâ dışarıda.
+  - Yöntemin tamamı ortak C++'ta. 48 kare seçiliyor, kameralar bulunuyor, başın yüzeyi ölçülüyor, avatar buna oturtuluyor; kulaklar, çene altı ve boyun da kişinin kendisinden.
+  - Beş video iki telefonda denendi, onu da bu yolla yapıldı. Yüzün önü Mac'in avatarından ortanca 0,5–1,0 mm farklı.
+  - Süre: iPhone 13'te 53 sn (ısınınca 93), Galaxy A56'da 89–106 sn. Üç kareli yoldan uzun: o 20–66 ve 50–62 sn'ydi.
+  - Düzeltilen kusurlar: boyunda renk çizgisi, alında saç izi, kulak arkasında siyah saç, göz küresinde koyu lekeler, yanlış iris rengi.
+  - Denemede Galaxy'nin video çözücü servisi kilitlendi (uygulama aynı anda çok çözücü açıyordu); telefon yeniden başlatıldı, uygulama tek çözücüye geçirildi.
+  - Testler 24/24. Denenmeyen: gerçek kamerayla çekim, dişler. IMG_1220'de alında perçemden hafif iz kalıyor.
+
+## 22 Aralık 2026
+
+- Mac uygulamasında avatar yapılan bütün videolar telefonlarda sıfırdan denendi (kullanıcının isteği). Kitaplıktaki avatarlar beş ayrı videodan geliyor; U2, IMG_1183'ün eski bir avatarı.
+  - Galaxy A56'da videolar galeriden dokunularak seçildi, iPhone 13'te aynı yoldan komutla verildi. On avatarın onu da yeni 3B yöntemle oldu, yedek yola düşen yok.
+  - Süre: iPhone 13 56–74 sn, Galaxy A56 87–96 sn. Yüzün önü Mac'in avatarından ortanca 0,5–1,0 mm farklı; sonuç dünkünün aynısı.
+  - Mac'ten görünür farklar: saç yok; IMG_1183'te çene altında sakal gölgesi daha koyu; IMG_1183'te boyun ve omuz derisi daha düz.
+- Bu denemede görülen iki kusur düzeltildi (kullanıcının isteği), ortak C++'ta, iki telefonda birden.
+  - IMG_1183'te çene kenarındaki kara bant: yandan çekilen karelerdeki gölge deriye işleniyordu. Kenar artık hemen üstündeki sakalın aydınlığına göre açılıyor, teller korunuyor.
+  - IMG_1183'te boyun ve omuzların plastik gibi düz kalması: alından doku alınamayınca işlem vazgeçiyordu. Artık daha küçük parçalarla da deniyor.
+  - Çene altındaki kırışık çizgiler de yumuşatıldı. Diğer dört kişide sakal değişmedi; Mac'e göre şekil ölçüleri aynı.
