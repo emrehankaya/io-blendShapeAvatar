@@ -5830,7 +5830,7 @@ Yöntemin tamamı ortak C++'ta (`core/include/avatar_core_make.h`, `core/src/hea
 | Doku | ön, ±35°, ±60° ve alttan kareler; ulaşılmayan yerin tonu yanındaki deriden; her kulağın rengi onu en iyi gören tek kareden; iris gözün en açık olduğu kareden |
 
 Mac'ten farkları: kafatası saçın yüzeyinden bir şey öğrenmiyor (saçsız avatarda çukur ve tümsek yapıyordu), kaş üstünde saça 6 mm'den yakın deri fotoğraftan alınmıyor (alında saç izi kalıyordu).
-Diş ölçümü ve dinlenme hâlindeki göz kapağı ölçümü yok; saç yok. Yöntem bir videoda tutmazsa eski üç kareli yol (`VideoFrames.choose`) devreye girer.
+Diş ölçümü ve dinlenme hâlindeki göz kapağı ölçümü yok; saç 22 Aralık'ta eklendi (aşağıda). Yöntem bir videoda tutmazsa eski üç kareli yol (`VideoFrames.choose`) devreye girer.
 
 **Mac'in avatarından uzaklık** (aynı beş video, telefonda yapılanlar, ortanca mm; önce boyut sabit tutularak yüzün önü çakıştırılıyor):
 
@@ -5862,6 +5862,31 @@ Aynı günün üç kareli avatarı IMG_1221'de 1,35 / 2,79 idi. Yüz ölçülen 
 - Boyun ve omuz dokusu alından alınıyor; kırışık ya da dar alında 9 mm'lik temiz parça 20'den az bulununca hiç serilmiyordu (IMG_1183). Artık vazgeçmeden önce kenara daha yakın ve daha küçük parçalar deneniyor (`grain_source`).
 - Galaxy A56'da kare başına yeni bir video çözücüsü açmak (üçü aynı anda) telefonun çözücü servisini kilitledi; hiçbir uygulama video açamadı, telefon yeniden başlatıldı. Artık tek çözücü
   baştan sona gidiyor (`VideoReader.readParts`); servis 8 sn yanıt vermezse uygulama bunu söylüyor.
+
+### Saç (22 Aralık 2026)
+
+Mac'in saç adımları (`tools/hair_from_capture.py`, `tools/join_hair.py`) ortak C++'a yazıldı ve Object Capture'ın modeli yerine kendi yüzeyimize uygulanıyor. İki uygulamada ayrı bir adım (`AVC_MAKE_HAIR`).
+
+| Adım | Dosya | Ne yapar |
+|---|---|---|
+| Tepe kareleri | `film.cpp`, `avc_film_choose_top` | başın öne eğildiği, çoğu zaman yüzün bulunamadığı en çok 40 kare |
+| Eğik karelerin kamerası | `head_track.cpp` | saçtaki ve ciltteki ayrıntıyla kareden kareye zincirleme |
+| Ön parça | `head_hair.cpp`, `make_piece` | başın dik olduğu yüzeyden saçı ayırır, rengini gerçek karelerden alır |
+| Kafa derisi | `paint_scalp` | kısa saçı derinin üstüne işler |
+| Tepe ve arka | `join` | tepeyi eğik karelerden, hiç görünmeyen arkayı yanlardaki saçın renginden ve telinden tamamlar |
+
+Eğik kare yoksa ya da kameraları bulunamazsa (en az 6 gerekiyor) tepe de yanlardan tamamlanır; IMG_1217'de böyle.
+
+**Telefonlarda ilk turda on avatarın ikisinde başın arkası keldi** (iPhone'da IMG_1220, Galaxy'de IMG_1222). `join`, saçın yanlarda nereye indiğini kulağın arkasındaki saçtan ölçüyor, bulamayınca vazgeçiyordu;
+ön parça ise çoğu zaman kulak hizasında bitiyor. Ölçü beş videoda 0 ile 0,92 arasında oynuyordu, kulağın yeri ise hep aynı (üstü 0,66–0,68, ortası 0,74–0,78). Artık saç çizgisi kulağın üstü ile ortası arasında tutuluyor.
+Çizginin altındaki, kulak arkasındaki parçalar (yaka, duvar ve saç karışımı) atılıyor (`under_nape`). `tests/run.py` "whole video" denetimleri tepeyi eğik kareli ve eğik karesiz iki videoda da arıyor.
+
+| Avatarın tamamı | iPhone 13 | Galaxy A56 |
+|---|---|---|
+| Saçlı, beş video art arda | 95–126 sn | 144–201 sn (telefon ısınmış, ısı düzeyi 3) |
+
+Yerleşen eğik kare: iPhone 18–29, Galaxy 20–34 (IMG_1217 dışında). Karşılaştırma: `out/telefon_sac/mac_iphone_galaxy.png`, konuşan video `out/telefon_sac/iphone_IMG_1221_sacli.mp4` (yüzler var, repoya girmez).
+Kalan kusurlar: teller Mac'inkinden bulanık, IMG_1222'de tepe biraz sivri, IMG_1220'de kulak memesinin altında küçük bir parça. Uzun saç denenmedi; kod uzun saçta tepeyi ve arkayı tamamlamıyor.
 
 ```bash
 ./core/build.sh
@@ -5895,11 +5920,12 @@ video seç" → avatar.
 | Önden | düz bakmak, ağız kapalı | toplam 1,2 sn |
 | Bir yan, öbür yan | başı yavaşça çevirmek | 40° görülünce (ya da 36°'den sonra yüz noktaları kaybolunca) ve yoldaki açıların %83'ü saniyede 50°'den yavaş geçilince |
 | Alttan | telefonu indirmek, baş dik | kamera öndekinden 18–42° aşağıdayken 1 sn |
+| Tepeden | telefon göz hizasındayken başı öne eğmek | baş öndekinden 22°'den çok eğikken (ya da yüz eğilirken kaybolunca) toplam 4,5 sn |
 | Dişler | dişler değerken gülümsemek | dudak arası göz bebeği uzaklığının 0,15'i, 1,8 sn |
 
-- Halkanın üst yarısındaki her çizgi başın bir açısıdır; o açı yeterince yavaş geçilince yeşile döner. Alt yarı "alttan" ve "dişler" bölümlerinde dolar.
+- Halkanın üst yarısındaki her çizgi başın bir açısıdır; o açı yeterince yavaş geçilince yeşile döner. Alt yarı "alttan", "tepeden" ve "dişler" bölümlerinde dolar.
 - Bir bölüm 12 sn'yi aşarsa "Bu bölümü geç" çıkar; iki yan bittikten sonra "Burada bitir" vardır. En uzun çekim 2 dk. Ses kaydedilmez.
-- Mac'in ipuçlarındaki "başı öne eğip tepeyi göster" bölümü yok: yalnız saç için gerekli ve telefonların avatarında saç şimdilik yok.
+- "Tepeden" 22 Aralık'ta saçla birlikte eklendi. Eğilen başta yüz noktaları kaybolur; son görülen yüz öne eğiliyorsa rehber bunu eğilme sayar. Kişi o sırada ekranı göremez, bölümün bittiğini titreşim ve kısa bir ses haber verir.
 - Çekim başlayınca pozlama ve beyaz ayarı kilitlenir. Işık azsa ekran uyarır.
 - Kayıt 1920×1080: iPhone 13'te 60 kare/sn (HEVC), Galaxy A56'da 30 (ön kamerası daha hızlısını vermiyor, H.264), 24 Mbit/sn.
 
@@ -5908,7 +5934,7 @@ Sınırlar daha önce elle çekilmiş beş videodan ölçüldü (IMG_1183, 1217,
 Beşincisinde (IMG_1220) bir yanda takıldı: o çekimde yüz karenin kenarında.
 
 **Videodan avatara.** Kendi 3B yöntemimizle, bütün videodan ("3B model telefonda" bölümü). O tutmazsa videonun üç karesinden, fotoğraf yolunun kalanıyla (`VideoFrames.choose`): ön ve ±35° için en keskin,
-gözü açık ve ağzı kapalı anlar (yüzün yarım saniye kesintisiz göründüğü anlardan, yan kareler öne zamanca yakın olsun diye tartılarak). Saç eklenmez. Video oturumun `video/` klasöründe `film.json` ile durur;
+gözü açık ve ağzı kapalı anlar (yüzün yarım saniye kesintisiz göründüğü anlardan, yan kareler öne zamanca yakın olsun diye tartılarak). Bu üç kareli yolda saç eklenmez. Video oturumun `video/` klasöründe `film.json` ile durur;
 yöntem değişince avatar aynı videodan yeniden yapılabilir.
 
 **Mercek.** Uygulamada çekilen videonun odak uzaklığını kamera söyler. Galeriden gelen videonunkini, kendi 3B yöntemimizin kamera bulma adımı

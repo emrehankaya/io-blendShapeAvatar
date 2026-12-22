@@ -467,3 +467,16 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - IMG_1183'te çene kenarındaki kara bant: yandan çekilen karelerdeki gölge deriye işleniyordu. Kenar artık hemen üstündeki sakalın aydınlığına göre açılıyor, teller korunuyor.
   - IMG_1183'te boyun ve omuzların plastik gibi düz kalması: alından doku alınamayınca işlem vazgeçiyordu. Artık daha küçük parçalarla da deniyor.
   - Çene altındaki kırışık çizgiler de yumuşatıldı. Diğer dört kişide sakal değişmedi; Mac'e göre şekil ölçüleri aynı.
+- Saça geçildi (kullanıcının isteği: Mac'teki sonucun aynısı telefonlarda da olsun). Önce Mac'te, Object Capture'dan hiçbir şey almadan beş videoda denendi.
+  - Mac'in saç adımları (kesme, deriye işleme, tepeyi ve arkayı tamamlama) bizim ölçtüğümüz yüzeyle de çalışıyor. Beş kişinin de saçı önden ve yandan Mac'inkine yakın.
+  - Başın öne eğildiği, yüzün görünmediği karelerin kameraları artık bulunabiliyor: kareler saçtaki ve ciltteki ayrıntıyla birbirine zincirleniyor. Üç videodaki 203 eğik karede Object Capture'dan ortanca 0,7°, 0,9° ve 3,1° uzakta.
+  - Saç yüzeyi Object Capture'ınkinden yanlarda yaklaşık 1 mm, tepede 1,2–3,2 mm uzakta.
+  - Kusurlar: tel dokusu daha bulanık; IMG_1221'de kulak önünde açık leke; IMG_1220'de ense saçı fazla açık; bazı alınlarda pütür.
+- Saç iki telefona da taşındı (kullanıcının isteği). Yöntem ortak C++'ta; videodan yapılan avatar artık telefonda saçlı çıkıyor, Mac'e gerek yok.
+  - Çekime yeni bir bölüm eklendi: "Tepeden". Kişi başını öne eğiyor, saçının tepesi görünüyor; o sırada ekranı göremediği için bittiğini ses ve titreşim haber veriyor.
+  - Beş video iki telefonda yeniden yapıldı. İlk turda on avatarın ikisinde başın arkası kel kaldı: kod, saçın nereye indiğini kulağın arkasında arıyordu, telefon ise orayı çoğu zaman görmüyor. Artık kulağın yeri kullanılıyor.
+  - Aynı düzeltme, kulak arkasındaki yırtık saç parçalarını ve ense ile kulak arasındaki kel kamayı da giderdi.
+  - Saç, süreyi uzattı: avatar iPhone 13'te 95–126 sn, Galaxy A56'da (ısınmışken) 144–201 sn.
+  - Yeni bölüm kayıtlı bir videoyla iki telefonda denendi; gerçek kamerayla denenmedi.
+  - Kalan kusurlar: teller Mac'inkinden bulanık; başın arkası hiç görülmediği için yanlardaki saça bakılarak çiziliyor; IMG_1222'de tepe biraz sivri.
+  - Testler 26/26.
