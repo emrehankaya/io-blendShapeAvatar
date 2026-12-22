@@ -14,6 +14,7 @@
 #include "avatar_core_hair.h"
 #include "avatar_core_texture.h"
 #include "pack.h"
+#include "caught.h"
 
 namespace {
 double since(std::chrono::steady_clock::time_point t) {
@@ -189,7 +190,8 @@ int avc_avatar_from_capture(const char* template_path, const char* capture_pack_
             report->coefficient_rms = std::sqrt(sum / (fit.mode_count > 0 ? fit.mode_count : 1));
             report->texture_coverage = texture.coverage;
         }
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         status = fail(e.what());
     }
     avc_texture_free(&texture);

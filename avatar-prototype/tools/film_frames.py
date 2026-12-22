@@ -1,0 +1,103 @@
+"""The frames of a video the phones make an avatar from, chosen as they choose them, for core/tools/make_cli.cpp on the Mac (README, "3B model telefonda").
+
+    .venv/bin/python tools/film_frames.py <video> <frames.pack> [how many]
+
+The video is looked through ten times a second at 480 pixels, core/build/film_cli chooses (avc_film_choose_round), and those
+moments are read in full, the sharpest picture about each, with MediaPipe's landmarks and the segmenter's hair, body and face.
+"""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import cv2
+import mediapipe as mp
+import numpy as np
+from mediapipe.tasks.python import vision
+from mediapipe.tasks.python.core.base_options import BaseOptions
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from avatarproto.landmarks import class_masks  # noqa: E402
+from avatarproto.pack import read_pack, write_pack  # noqa: E402
+
+
+def landmarker(video: bool):
+    return vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(ROOT / "ios-capture/Resources/face_landmarker.task")), num_faces=1, output_facial_transformation_matrixes=True,
+        running_mode=vision.RunningMode.VIDEO if video else vision.RunningMode.IMAGE, min_face_detection_confidence=.3, min_face_presence_confidence=.3, min_tracking_confidence=.3))
+
+
+def quality(pictures: list[np.ndarray], points: list[np.ndarray], folder: Path) -> np.ndarray:
+    """sharpness, eyes_open, mouth_open and score of each, by the phones' own measure."""
+    pack = {"count": np.array([len(pictures)], np.int32)}
+    for i, (p, l) in enumerate(zip(pictures, points)):
+        pack[f"p{i}_image"], pack[f"p{i}_landmarks"] = p, l.astype(np.float32)
+    write_pack(folder / "q.pack", pack)
+    subprocess.run([ROOT / "core/build/quality_cli", folder / "q.pack", folder / "q_out.pack"], check=True, capture_output=True)
+    out = read_pack(folder / "q_out.pack")
+    return np.column_stack([out[k] for k in ("sharpness", "eyes_open", "mouth_open", "score")])
+
+
+def main(video: str, out: str, most: int = 48) -> None:
+    folder = Path(tempfile.mkdtemp())
+    film = cv2.VideoCapture(video)
+    rate, k = film.get(cv2.CAP_PROP_FPS), 0
+    every, follow = max(1, round(rate / 10)), landmarker(True)
+    seconds, found, points, poses, rows, small, held = [], [], [], [], [], [], []
+    while film.grab():
+        if k % every == 0:
+            picture = film.retrieve()[1][..., ::-1]
+            h, w = picture.shape[:2]
+            shown = np.ascontiguousarray(cv2.resize(picture, (480, round(480 * h / w / 2) * 2), interpolation=cv2.INTER_AREA))
+            seen = follow.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=shown), int(1000 * k / rate) + 1)
+            seconds.append(k / rate)
+            found.append(bool(seen.face_landmarks))
+            p = np.array([[q.x, q.y, q.z] for q in seen.face_landmarks[0]], np.float32) if found[-1] else np.zeros((478, 3), np.float32)
+            points.append(p)
+            poses.append(np.array(seen.facial_transformation_matrixes[0], np.float32).T.ravel() if found[-1] else np.zeros(16, np.float32))
+            rows.append(np.zeros(4))
+            if found[-1]:
+                small.append(shown); held.append(len(rows) - 1)
+            if len(small) == 100:
+                for i, q in zip(held, quality(small, [points[i][:, :2] * (480, shown.shape[0]) for i in held], folder)): rows[i] = q
+                small, held = [], []
+        k += 1
+    if small:
+        for i, q in zip(held, quality(small, [points[i][:, :2] * (480, small[0].shape[0]) for i in held], folder)): rows[i] = q
+    write_pack(folder / "film.pack", {"seconds": np.array(seconds, np.float32), "found": np.array(found, np.int32), "points": np.stack(points), "pose": np.stack(poses),
+                                      "size": np.array([480, shown.shape[0]], np.int32), "quality": np.stack(rows)[:, :3].astype(np.float32)})
+    said = subprocess.run([ROOT / "core/build/film_cli", folder / "film.pack", str(most)], check=True, capture_output=True, text=True).stdout
+    chosen = [float(x) for x in re.search(r"^round \d+:(.*)$", said, re.M)[1].split()[::2]]
+    print(re.search(r"^round.*$", said, re.M)[0], flush=True)
+
+    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness")}
+    for at in chosen:
+        film.set(cv2.CAP_PROP_POS_FRAMES, max(0, round((at - 0.05) * rate)))
+        pictures, marks = [], []
+        for j in range(int(0.1 * rate) + 1):
+            ok, picture = film.read()
+            if not ok: break
+            if rate > 45 and j % 2: continue
+            picture = picture[..., ::-1]
+            scale = min(1, 1080 / min(picture.shape[:2]))
+            picture = np.ascontiguousarray(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture)
+            seen = full.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=picture))
+            if seen.face_landmarks:
+                pictures.append(picture)
+                marks.append(np.array([[q.x * picture.shape[1], q.y * picture.shape[0]] for q in seen.face_landmarks[0]], np.float32))
+        if not pictures: continue
+        score = quality(pictures, marks, folder)[:, 3]
+        best = int(score.argmax())
+        h, w = pictures[best].shape[:2]
+        got["rgb"].append(pictures[best]); got["landmarks"].append(marks[best]); got["sharpness"].append(score[best])
+        for name, mask in zip(("hair", "body", "face"), class_masks(pictures[best], (1, 2, 3))):
+            got[name].append((cv2.resize(mask.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA) * 255).round().astype(np.uint8))
+    write_pack(out, {k: np.stack(v) if k != "sharpness" else np.array(v, np.float32) for k, v in got.items()})
+    for f in folder.iterdir(): f.unlink()
+    folder.rmdir()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], *(int(a) for a in sys.argv[3:4]))

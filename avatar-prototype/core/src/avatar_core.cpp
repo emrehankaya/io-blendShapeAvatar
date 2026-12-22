@@ -13,6 +13,7 @@
 
 #include "internal.h"
 #include "pack.h"
+#include "caught.h"
 
 namespace {
 
@@ -817,7 +818,8 @@ avc_template* avc_template_load(const char* path, char* error, size_t error_size
             for (int c = 0; c < 3; ++c) tpl->skin_tone[c] = a->f32()[c];
         tpl->prepare(1500);
         return tpl;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         set_error(error, error_size, e.what());
         return nullptr;
     }
@@ -888,7 +890,8 @@ int avc_fit(const avc_template* tpl, const avc_view* views, int view_count, cons
         out->seconds_fit = fit_seconds;
         out->seconds_refine = refine_seconds;
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         set_error(error, error_size, e.what());
         return 2;
     }

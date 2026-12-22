@@ -9,6 +9,7 @@
 
 #include "avatar_core.h"
 #include "pack.h"
+#include "caught.h"
 
 int avc_run_fixture(const char* template_path, const char* fixture_path, int use_depth, int repeat,
                     const char* output_path, avc_fixture_timing* timing, char* error, size_t error_size) {
@@ -98,7 +99,8 @@ int avc_run_fixture(const char* template_path, const char* fixture_path, int use
             }
         }
         avc_result_free(&res);
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         status = fail(e.what());
     }
     avc_template_free(tpl);
@@ -153,7 +155,8 @@ int avc_save_capture(const char* path, const avc_view* views, int view_count, co
         }
         avc::write_pack(path, out);
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         if (error && error_size > 0) {
             std::strncpy(error, e.what(), error_size - 1);
             error[error_size - 1] = '\0';

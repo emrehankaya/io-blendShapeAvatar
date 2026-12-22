@@ -46,6 +46,8 @@ typedef struct {
                          // Above 0 the photos are blended in two bands: what is left of each after a blur of this many
                          // texels (8) is blended as before, the fine detail above it is taken almost wholly from the
                          // photo that sees the texel best.
+    double below_fade;   // over how much of its lower end below_chin fades out, metres (0.01)
+    int plain_tone;      // 1: beyond the photos nothing but the one tone, also where hair hid the face (the caller sees to it); 0
     double detail_power; // the fine detail's weights are the blend weights to this power (8)
 } avc_texture_options;
 

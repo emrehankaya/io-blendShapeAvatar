@@ -71,6 +71,10 @@ struct Job {
     // The person's hair, where the avatar has it (its `hair` lines); `showhair 0` in a job leaves it out, for comparing.
     std::vector<Hair> hair;
     bool showHair = true;
+    // `export <folder>` in a job: when the avatar is loaded, write its mesh as this renderer draws it there (the
+    // positions, normals and every shape's moves after the gums, teeth and nostrils were fitted to it, and the doses it
+    // adds to every pose), for tools/export_avatar_glb.py. Nothing is drawn differently.
+    std::string exportDir;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     // "rest <shape> <dose>": a shape the avatar holds at rest. The shapes are the template's, the same for every
     // person, and so is how far open they leave the eyes; a person whose lids rest lower than the template's is given
@@ -97,7 +101,8 @@ struct Job {
 // compiled materials). Paths inside the avatar's own lines are pointed at where the files are now.
 // Returns an empty string and sets `error` on failure.
 // `extra`: job lines added at the end; they override the scene's (e.g. "msaa 1\nshadowtype pcf" for a
-// lighter quality tier on slower phones).
+// lighter quality tier on slower phones). `framing <times>` among them: how far the camera stands from the head, in the
+// scene's own distances (1: its close view of the face).
 std::string composeJob(const std::string& avatarFolder, const std::string& resources, const std::string& scene,
                        int width, int height, std::string& error, const std::string& extra = "");
 
@@ -187,7 +192,7 @@ public:
 
     // The avatar's mesh instead of, or over, its picture: for looking at how it is built. It is drawn from the avatar's own
     // vertices as they are posed, so it moves with every shape and turn of the head. False (and nothing changes) without
-    // the mesh's material (mesh.filamat, made for the Mac only) or before an avatar is loaded.
+    // the mesh's material (mesh.filamat) or before an avatar is loaded.
     enum class MeshView { Off, Over, Edges, Points };   // Over: the edges over the avatar; Edges, Points: without it
     bool setMeshView(MeshView view);
     // What the mesh is made of, part by part: "face", "body" (the back of the head, the neck, the shoulders), "eyes",

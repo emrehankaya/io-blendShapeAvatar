@@ -301,6 +301,99 @@ def quality_against_reference(report: Report, got: dict, photos: list[tuple[np.n
     return wanted
 
 
+def film_cli(name: str, seconds: np.ndarray, face: np.ndarray, found: np.ndarray, quality: np.ndarray | None = None) -> str:
+    """What the filming guide says of made-up readings (yaw, pitch, roll, height, centre x and y, lips), ten a second."""
+    program = CLI_DIR / "film_cli"
+    if not program.exists():
+        raise Skip(f"{program.name} is not among the programs under test")
+    folder = WORK / "film"
+    folder.mkdir(parents=True, exist_ok=True)
+    pack = {"seconds": seconds.astype(np.float32), "found": found.astype(np.int32), "face": face.astype(np.float32)}
+    if quality is not None:
+        pack["quality"] = quality.astype(np.float32)
+    write_pack(folder / f"{name}.pack", pack)
+    done = run([program, folder / f"{name}.pack"])
+    if done.returncode != 0:
+        raise Failure(f"film_cli failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def filmed(steps: list[tuple[float, float, float, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """Readings that go from one (seconds, yaw, pitch, lips) to the next in straight lines; the head at rest reads a pitch of -8."""
+    keys = np.array(steps, float)
+    t = np.arange(0, keys[-1, 0], 0.1)
+    face = np.zeros((len(t), 7))
+    face[:, 0], face[:, 1], face[:, 6] = (np.interp(t, keys[:, 0], keys[:, k]) for k in (1, 2, 3))
+    face[:, 3:6] = 0.42, 0.5, 0.5
+    return t, face
+
+
+@check("repo", "filming guide: a whole filming goes through its five parts; what was turned too fast or not at all is asked for again")
+def filming_guide(report: Report):
+    whole = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (11, -48, -4, 0), (14, 0, -8, 0), (16, 0, 18, 0), (18, 0, 18, 0),
+             (20, 0, -8, 0), (20.5, 0, -8, 0.3), (24, 0, -8, 0.3)]
+    t, face = filmed(whole)
+    text = film_cli("whole", t, face, np.ones(len(t)))
+    report.equal("a whole filming: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 5)
+    report.at_most("a whole filming: seconds", float(re.search(r"part 5 reached, turns \S+, ([\d.]+) s", text)[1]), 24)
+    report.at_least("a whole filming: turns seen", re.search(r"turns (\S+),", text)[1].count("#"), 33)
+
+    # The face is lost to the landmarks at 40 degrees on each side: that is the end of the side.
+    lost = np.abs(face[:, 0]) > 40
+    text = film_cli("lost", t, face, ~lost)
+    report.equal("a face lost at 40 degrees: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 5)
+
+    # The first side in half a second (96 degrees a second) and back as fast: nothing of it counts, the guide asks for it slower.
+    quick = [(0, 1, -8, 0), (2, 1, -8, 0), (2.5, 48, -4, 0), (3, 48, -4, 0), (3.5, 0, -8, 0), (9, 0, -8, 0)]
+    t, face = filmed(quick)
+    text = film_cli("quick", t, face, np.ones(len(t)))
+    report.equal("a side turned to too fast: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 1)
+    report.equal("... and the guide says so", "Daha yava" in text, True)
+
+    # Only one side, the teeth never shown: neither may count as filmed.
+    half = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (20, 20, -8, 0)]
+    t, face = filmed(half)
+    text = film_cli("half", t, face, np.ones(len(t)))
+    report.equal("one side only: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 2)
+
+    # The frames: of each view's the sharp one with open eyes and a shut mouth, not the nearest in angle.
+    t, face = filmed(whole)
+    quality = np.tile([1.0, 0.25, 0.01], (len(t), 1))
+    front, side = 10, int(np.argmin(np.abs(face[:80, 0] - 33)))
+    quality[front, 0] = quality[side, 0] = 2.0
+    quality[front + 3] = 3.0, 0.05, 0.01                         # sharper still, but the eyes are shut
+    text = film_cli("frames", t, face, np.ones(len(t)), quality)
+    chosen = {k: float(re.search(rf"^view {re.escape(k)}:  ([\d.]+) s", text, re.M)[1]) for k in ("+0", "+35", "-35")}
+    report.at_most("the front's frame is off the sharp one by", abs(chosen["+0"] - t[front]), 0.06, " s")
+    report.at_most("the side's frame is off the sharp one by", abs(chosen["+35"] - t[side]), 0.06, " s")
+    report.at_least("the other side's frame lies in its own part, from", chosen["-35"], 8, " s")
+    # A face that comes and goes is a guess of the landmarks, however sharp the picture.
+    flicker = np.ones(len(t))
+    flicker[front - 2] = flicker[front + 2] = 0
+    text = film_cli("flicker", t, face, flicker, quality)
+    report.at_least("a front frame between two without a face is not taken: seconds away from it",
+                    abs(float(re.search(r"^view \+0:  ([\d.]+) s", text, re.M)[1]) - t[front]), 0.3)
+    # Frames spread over the directions: as many as asked for, whichever of them is the most frontal (the last one here).
+    way = np.linspace(-50, 0, 60)
+    face = np.column_stack([way, np.full(60, -8), np.zeros(60), np.full(60, 0.42), np.full((60, 2), 0.5), np.zeros(60)])
+    text = film_cli("spread", np.arange(60) / 10, face, np.ones(60))
+    report.equal("frames spread over the head's turns", int(re.search(r"^spread (\d+):", text, re.M)[1]), 24)
+
+    # The frames an avatar is made from: all round, the mouth shut in every one, the sharper of two alike.
+    t, face = filmed(whole)
+    quality = np.tile([1.0, 0.25, 0.01], (len(t), 1))
+    quality[::2, 0] = 2.0
+    quality[face[:, 6] > 0.1, 2] = 0.3
+    picked = re.search(r"^round (\d+):(.*)$", film_cli("round", t, face, np.ones(len(t)), quality), re.M)
+    at = np.array([int(np.argmin(np.abs(t - float(x)))) for x in picked[2].split()[::2]])
+    report.at_least("frames all round: how many", len(at), 24)
+    report.at_least("... to one side", face[at, 0].max(), 42, " degrees")
+    report.at_least("... to the other", -face[at, 0].min(), 42, " degrees")
+    report.at_least("... from below", face[at, 1].max(), 14, " degrees")
+    report.equal("... with the mouth open", int((quality[at, 2] > 0.2).sum()), 0)
+    report.at_least("... the sharper ones among them", float((quality[at, 0] > 1.5).mean()), 0.75)
+
+
 @check("repo", "photo quality: C++ against the NumPy reference; blur, shut eyes and an open mouth lower the score")
 def photo_quality(report: Report):
     image, resting = reference.make_face()
@@ -499,6 +592,116 @@ def hair(report: Report):
             report.at_most(f"{name}: the curtain's surface differs by at most", curtain["apart_mm_most"], 2.0, " mm")
             report.at_most(f"{name}: curtain texels where only one of the two has hair, as a share", r["curtain_texture"]["alpha_disagrees"], 0.01)
             report.at_most(f"{name}: the curtain's colour differs on average by", r["curtain_texture"]["colour_mean"], 20, " of 255")
+
+
+@check("files", "whole video: an avatar from the frames the phones choose, without the Mac's 3D model, against the Mac's of the same video")
+def whole_video(report: Report):
+    frames, program = ROOT / "out/film/IMG_1217.pack", CLI_DIR / "make_cli"
+    template, drawing = ROOT / "assets/core/template_ict.pack", ROOT / "assets/core/render_ict"
+    mac = ROOT / "out/mac_app/avatars/IMG_1217/avatar/positions.f32"
+    for needed, how in ((program, "core/build.sh"), (template, "tools/export_template.py"), (frames, "tools/film_frames.py <IMG_1217.MOV> out/film/IMG_1217.pack")):
+        if not needed.exists():
+            raise Skip(f"{needed.name} is missing ({how})")
+    out = WORK / "whole_video"
+    out.mkdir(parents=True, exist_ok=True)
+    done = run([program, template, frames, drawing, out])
+    if done.returncode != 0:
+        raise Failure(f"make_cli failed: {done.stderr.strip()}")
+    said = re.search(r"(\d+) of (\d+) frames placed, ([\d.]+) px.*face ([\d.]+) mm from it, ears ([-\d.]+) and ([-\d.]+)", done.stdout)
+    report.at_least(f"frames whose camera was found, of {said[2]}", int(said[1]), 44)
+    report.at_most("the skin's detail found again, off by", float(said[3]), 0.8, " px")
+    report.at_most("the face from the measured surface", float(said[4]), 0.4, " mm")
+    report.at_most("the worse ear from it", max(float(said[5]), float(said[6])), 1.0, " mm")
+    report.at_least("the ears were both fitted", min(float(said[5]), float(said[6])), 0.0)
+
+    index, uv = np.fromfile(drawing / "indices.u32", "<u4"), np.fromfile(drawing / "uvs.f32", "<f4").reshape(-1, 2)
+    parts = {line.split()[0]: slice(int(line.split()[2]), int(line.split()[2]) + int(line.split()[3])) for line in (drawing / "parts.txt").read_text().splitlines() if line.strip()}
+    points = np.fromfile(out / "positions.f32", "<f4").reshape(-1, 3).astype(float)
+    if mac.exists():
+        other = np.fromfile(mac, "<f4").reshape(-1, 3).astype(float)
+        face = np.unique(index[parts["M_Face"]])
+        front = face[np.argsort(-points[face, 2])[:3500]]
+        a, b = points[front] - points[front].mean(0), other[front] - other[front].mean(0)
+        u, _, v = np.linalg.svd(a.T @ b)
+        turn = (u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v).T
+        report.at_most("the front of the face from the Mac's avatar", float(np.median(np.linalg.norm(a @ turn.T - b, axis=1))) * 1000, 0.8, " mm")
+
+    # What lies round the eyeballs stays close about them (moved with the skin it showed through them as dark patches).
+    base, eyes = read_pack(template), []
+    rest = base["points"][base["render_src_v"]].astype(float)
+    back = np.unique(index[parts["M_BackHead"]])
+    for ball in (np.unique(index[0:4608]), np.unique(index[4608:9216])):
+        middle = (rest[ball].min(0) + rest[ball].max(0)) / 2
+        about_it = back[np.linalg.norm(rest[back] - middle, axis=1) < 0.019]
+        here = (points[ball].min(0) + points[ball].max(0)) / 2
+        out_to, out_of = points[about_it] - here, points[ball] - here
+        far_to, far_of = np.linalg.norm(out_to, axis=1), np.linalg.norm(out_of, axis=1)
+        eyes.append(np.abs(far_to - far_of[((out_to / far_to[:, None]) @ (out_of / far_of[:, None]).T).argmax(1)]).max() * 1000)
+    report.at_most("the sockets' farthest point from the eyeballs", float(max(eyes)), 4, " mm")
+
+    # Where the face's skin meets the back of the head and the shoulders the two pictures have one colour: at the points
+    # both parts have, the mean of eleven texels each way.
+    def about(name: str, vertices: np.ndarray) -> np.ndarray:
+        raw = np.fromfile(out / f"{name}.rgba", np.uint8)
+        side = round((raw.size / 4) ** 0.5)
+        picture = raw.reshape(side, side, 4)[..., :3].astype(float)
+        at = np.clip((uv[vertices] * side).astype(int), 8, side - 9)
+        return np.array([picture[y - 5:y + 6, x - 5:x + 6][picture[y - 5:y + 6, x - 5:x + 6].sum(-1) > 20].mean(0) for x, y in at])
+    mine, theirs = (np.unique(index[parts[name]]) for name in ("M_Face", "M_BackHead"))
+    places = {tuple(points[v]): v for v in theirs}
+    both = np.array([(v, places[tuple(points[v])]) for v in mine if tuple(points[v]) in places])
+    report.at_least("points on the border", len(both), 200)
+    apart = np.abs(about("M_Face", both[:, 0]) - about("M_BackHead", both[:, 1])).mean(1)
+    report.at_most("the two sides' colours apart, of 255: median", float(np.median(apart)), 4)
+    report.at_most("... in the worst tenth", float(np.percentile(apart, 90)), 10)
+
+
+@check("files", "whole video: a jaw the video shows in the dark is not laid on the skin as a black band; neck and shoulders have grain")
+def jaw_and_neck(report: Report):
+    import cv2
+
+    frames, program = ROOT / "out/film/IMG_1183.pack", CLI_DIR / "make_cli"
+    template, drawing = ROOT / "assets/core/template_ict.pack", ROOT / "assets/core/render_ict"
+    for needed, how in ((program, "core/build.sh"), (template, "tools/export_template.py"), (frames, "tools/film_frames.py <IMG_1183.MOV> out/film/IMG_1183.pack")):
+        if not needed.exists():
+            raise Skip(f"{needed.name} is missing ({how})")
+    out = WORK / "jaw"
+    out.mkdir(parents=True, exist_ok=True)
+    done = run([program, template, frames, drawing, out])
+    if done.returncode != 0:
+        raise Failure(f"make_cli failed: {done.stderr.strip()}")
+    index, uv = np.fromfile(drawing / "indices.u32", "<u4"), np.fromfile(drawing / "uvs.f32", "<f4").reshape(-1, 2)
+    parts = {line.split()[0]: slice(int(line.split()[2]), int(line.split()[2]) + int(line.split()[3])) for line in (drawing / "parts.txt").read_text().splitlines() if line.strip()}
+    points = np.fromfile(out / "positions.f32", "<f4").reshape(-1, 3).astype(float)
+    base = read_pack(template)
+    drawn = {int(v): i for i, v in enumerate(base["render_src_v"])}
+
+    def mark(landmark: int) -> np.ndarray:
+        corners = base["tris"].reshape(-1, 3)[int(base["binding_tri"].ravel()[landmark])]
+        return sum(base["binding_bary"][landmark, j] * points[drawn[int(corners[j])]] for j in range(3))
+
+    def picture(name: str) -> np.ndarray:
+        raw = np.fromfile(out / f"{name}.rgba", np.uint8)
+        side = round((raw.size / 4) ** 0.5)
+        return raw.reshape(side, side, 4)[..., :3].astype(np.float32)
+    jaw = np.array(sorted((mark(k) for k in (172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397)), key=lambda p: p[0]))
+    middle = (mark(234) + mark(454)) / 2
+    faces = index[parts["M_Face"]].reshape(-1, 3)
+    skin = cv2.GaussianBlur(picture("M_Face") @ np.array([0.2126, 0.7152, 0.0722], np.float32), (0, 0), 4)
+    at = np.clip((uv[faces].mean(1) * len(skin)).astype(int), 0, len(skin) - 1)
+    light, place = skin[at[:, 1], at[:, 0]], points[faces].mean(1)
+    over = place[:, 1] - np.interp(place[:, 0], jaw[:, 0], jaw[:, 1])
+    way = np.degrees(np.arctan2(place[:, 0] - middle[0], place[:, 2] - middle[2]))
+    share = []
+    for k in range(-80, 80, 16):
+        here = (way >= k) & (way < k + 16)
+        edge, above = here & (over > -0.008) & (over < 0.006), here & (over > 0.012) & (over < 0.028)
+        if edge.sum() > 15 and above.sum() > 15:
+            share.append(np.percentile(light[edge], 25) / np.median(light[above]))
+    report.at_least("the jaw's edge as bright as the skin above it, in the darkest direction", float(min(share)), 0.45)
+    shoulders = picture("M_BackHead")[..., 1]
+    fine = (shoulders - cv2.GaussianBlur(shoulders, (0, 0), 6))[len(shoulders) // 4:3 * len(shoulders) // 4, len(shoulders) // 4:3 * len(shoulders) // 4]
+    report.at_least("the grain on neck and shoulders (0.2: none)", float(fine.std()), 0.8)
 
 
 @check("files", "live gains: the iPhone's brow gains are what ARKit's own mesh and the avatar's shapes give")
@@ -705,15 +908,16 @@ def lip_seal(report: Report):
         report.at_most(f"{label} its dose of mouthClose ({float(told.group(2)):.4f}) differs by", abs(float(told.group(2)) - dose), 5e-4)
 
 
-def real_speech(clip: str) -> tuple[subprocess.CompletedProcess, Path]:
+def real_speech(clip: str, model: Path = ROOT / "assets/core/speech_model.pack",
+                config: Path = ROOT / "config/speech_model.txt") -> tuple[subprocess.CompletedProcess, Path]:
     need(SPEECH_CLI)
-    model = need(ROOT / "assets/core/speech_model.pack")
+    model = need(model)
     wav = need(RESOURCES / f"{clip}.wav")
     names, rig = need(RESOURCES / "blendshapes.txt"), need(RESOURCES / "rig.txt")
     closures = RESOURCES / f"{clip}.closures.json"
-    out = WORK / "speech" / f"real_{clip}.pack"
+    out = WORK / "speech" / f"real_{clip}_{model.parent.name}.pack"
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = run([SPEECH_CLI, model, wav, names, out, closures if closures.exists() else "-", rig, ROOT / "config/speech_model.txt"])
+    done = run([SPEECH_CLI, model, wav, names, out, closures if closures.exists() else "-", rig, need(config)])
     return done, out
 
 
@@ -739,8 +943,9 @@ def real_stream(report: Report):
 @check("files", "real model: C++ against what the iPhone's Core ML path gave for the same clip")
 def real_against_coreml(report: Report):
     import compare_speech
+    # The iPhone's recording is of the previous model (speech_v1, until 17 Dec 2026); the network code it checks is the same.
     recorded = need(ROOT / "out/device/speech_01.json")
-    done, out = real_speech("01_Chirp3-HD-Leda")
+    done, out = real_speech("01_Chirp3-HD-Leda", ROOT / "assets/models/speech_v1/speech_model_v1.pack", ROOT / "config/speech_model_v1.txt")
     if done.returncode != 0:
         raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
     pack, ref = read_pack(out), json.loads(recorded.read_text())

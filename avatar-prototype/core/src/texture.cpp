@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "internal.h"
+#include "caught.h"
 
 namespace {
 
@@ -428,6 +429,8 @@ avc_texture_options avc_default_texture_options(void) {
     o.delight = 1;
     o.reach = 0.024;
     o.below_chin = -1.0;
+    o.below_fade = 0.01;
+    o.plain_tone = 0;
     o.detail_sigma = 0.0;
     o.detail_power = 8.0;
     return o;
@@ -555,7 +558,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                     }
             region[i] = float(std::min(std::max((face_radius - std::sqrt(best)) / 0.01, 0.0), 1.0));
             if (opt.below_chin >= 0)        // nothing from lower than a little under the jaw line
-                region[i] *= float(std::min(std::max((p[2] - (jaw_height(p[0]) - opt.below_chin)) / 0.01, 0.0), 1.0));
+                region[i] *= float(std::min(std::max((p[2] - (jaw_height(p[0]) - opt.below_chin)) / (opt.below_fade > 0 ? opt.below_fade : 0.01), 0.0), 1.0));
             if (region[i] > 0) active.push_back(int(i));
         }
         const size_t A = active.size();
@@ -771,7 +774,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         const int F = 8, s = S / F;
         bool hair_given = false;
         for (int k = 0; k < view_count; ++k) hair_given = hair_given || views[k].hair_mask;
-        if (S % F == 0 && good > 1000 && hair_given) {
+        if (S % F == 0 && good > 1000 && hair_given && !opt.plain_tone) {
             vector<float> under(size_t(s) * s, 0.0f);       // how much of each small texel hair hid
             for (size_t a = 0; a < A; ++a) {
                 int at = texel_px[size_t(active[a])];
@@ -847,7 +850,8 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         for (int c = 0; c < 3; ++c) out->skin_tone[c] = float(tone[c]);
         out->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         set_error(error, error_size, e.what());
         return 2;
     }

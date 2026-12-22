@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "pack.h"
+#include "caught.h"
 
 using std::string;
 using std::vector;
@@ -638,7 +639,8 @@ vector<double> shape_clip(const float* raw, int frames, const vector<string>& ou
 avc_speech_model* avc_speech_model_load(const char* pack_path, char* error, size_t error_size) {
     try {
         return load_model(pack_path);
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         fail(error, error_size, e.what());
         return nullptr;
     }
@@ -741,7 +743,8 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         out->avatar_frames = new float[s.size()];
         for (size_t i = 0; i < s.size(); ++i) out->avatar_frames[i] = float(s[i]);
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         return fail(error, error_size, e.what());
     }
 }
@@ -765,7 +768,8 @@ int avc_speech_shape(const float* scores, int frame_count, const char* const* ou
                                       avatar_names, avatar_count, used_closures, gain);
         for (size_t i = 0; i < size_t(frame_count) * size_t(avatar_count); ++i) out[i] = float(s[i]);
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         return fail(error, error_size, e.what());
     }
 }
@@ -782,7 +786,8 @@ int avc_speech_from_wav(const avc_speech_model* model, const char* wav_path, con
         for (const string& n : names) pointers.push_back(n.c_str());
         return avc_speech_from_samples(model, wav.samples.data(), wav.samples.size(), wav.rate, t0.data(), t1.data(), int(t0.size()),
                                        pointers.data(), int(pointers.size()), options, out, error, error_size);
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         return fail(error, error_size, e.what());
     }
 }
@@ -973,7 +978,8 @@ avc_speech_stream* avc_speech_stream_create(const avc_speech_model* model, doubl
         s->row.resize(size_t(avatar_count));
         s->smooth.resize(size_t(avatar_count));
         return s.release();
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         fail(error, error_size, e.what());
         return nullptr;
     }
@@ -993,7 +999,8 @@ int avc_speech_stream_add_closures_json(avc_speech_stream* stream, const char* c
         size_t before = stream->t0.size();
         read_closures(closures_json_path, stream->t0, stream->t1);
         return int(stream->t0.size() - before);
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         fail(error, error_size, e.what());
         return -1;
     }
@@ -1010,7 +1017,7 @@ int avc_speech_stream_push(avc_speech_stream* stream, const float* samples, size
         }
         stream->advance(false);
         return stream->frames_made;
-    } catch (const std::exception&) {
+    } catch (...) {
         return -1;
     }
 }
@@ -1022,7 +1029,8 @@ int avc_speech_stream_finish(avc_speech_stream* stream, char* error, size_t erro
         stream->advance(true);
         stream->finished = true;
         return stream->frames_made;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         stream->finished = true;
         fail(error, error_size, e.what());
         return -1;
@@ -1067,7 +1075,8 @@ int avc_wav_read(const char* wav_path, float** samples, size_t* sample_count, do
         *sample_count = wav.samples.size();
         *sample_rate = wav.rate;
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         return fail(error, error_size, e.what());
     }
 }

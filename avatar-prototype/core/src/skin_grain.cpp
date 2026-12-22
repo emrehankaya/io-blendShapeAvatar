@@ -3,6 +3,7 @@
 // measured on patches padded to a power of two, and the wide blurs (the brightness around a texel, the blotches) worked
 // out on a picture four times smaller. tests/run.py ("skin grain") holds it to the Python's result statistically.
 #include "avatar_core_avatar.h"
+#include "caught.h"
 
 #include <algorithm>
 #include <chrono>
@@ -666,15 +667,20 @@ bool grain_source(const Drawing& d, const avc_texture* texture, Random& rng, Sou
     if (in_plain == 0) return false;
     const vector<uint8_t> forehead = plain;         // the blotches, coarser than a hair, come from all of it
     // Only its middle: at its edges lie the brows' and the hairline's hairs, which on a neck read as stubble.
-    vector<uint8_t> inner = erode(plain, S, S, int(std::nearbyint(INSIDE_MM / median(values))));
-    size_t in_inner = 0;
-    for (uint8_t v : inner) in_inner += v;
-    if (in_inner > 0.1 * in_plain) { plain.swap(inner); in_plain = in_inner; }
+    const double texel_mm = median(values);
+    vector<uint8_t> inner;
+    auto well_inside = [&](double margin) {
+        inner = erode(forehead, S, S, int(std::nearbyint(margin / texel_mm)));
+        size_t in_inner = 0;
+        for (uint8_t v : inner) in_inner += v;
+        if (in_inner > 0.1 * double(std::count(forehead.begin(), forehead.end(), uint8_t(1)))) { plain = inner; in_plain = in_inner; }
+        else { plain = forehead; in_plain = size_t(std::count(forehead.begin(), forehead.end(), uint8_t(1))); }
+    };
+    well_inside(INSIDE_MM);
     values.clear();
     for (size_t i = 0; i < px; ++i)
         if (plain[i]) values.push_back(std::sqrt(double(mmx[i]) * mmy[i]));
     const double src_mm = median(values);
-    report.plain_texels = int(in_plain);
     report.source_mm = src_mm;
 
     // The grain: the colour, in log, less its blur; worked out round the forehead only.
@@ -697,6 +703,16 @@ bool grain_source(const Drawing& d, const avc_texture* texture, Random& rng, Sou
     vector<float>().swap(log_c);
     auto grain_at = [&](int y, int x) { return &grain[(size_t(y - g.y0) * gw + size_t(x - g.x0)) * 3]; };
     auto glum = [&](int y, int x) { const float* v = grain_at(y, x); return LW[0] * v[0] + LW[1] * v[1] + LW[2] * v[2]; };
+    auto all_in = [&](const vector<int>& t, int w, int y, int x, int n) {
+        return t[size_t(y + n) * (w + 1) + size_t(x + n)] - t[size_t(y) * (w + 1) + size_t(x + n)] - t[size_t(y + n) * (w + 1) + size_t(x)] + t[size_t(y) * (w + 1) + size_t(x)];
+    };
+    // A low or a lined forehead may hold too few such patches: then nearer to its edges and smaller ones, before giving up (one
+    // of five people's neck and shoulders had stayed as smooth as plastic).
+    vector<vector<float>> samples;
+    vector<double> calmness;
+    int p = 0;
+    for (const auto& [margin, patch_mm] : {std::pair<double, double>{INSIDE_MM, PATCH_MM}, {5.0, PATCH_MM}, {5.0, 6.0}, {3.0, 4.5}}) {
+    if (margin != INSIDE_MM) well_inside(margin);
     double s1 = 0, s2 = 0;
     vector<int> spots;
     for (int y = 0; y < S; ++y)
@@ -707,19 +723,16 @@ bool grain_source(const Drawing& d, const avc_texture* texture, Random& rng, Sou
                 spots.push_back(y * S + x);
             }
     const double spread = std::sqrt(std::max(s2 / double(in_plain) - (s1 / double(in_plain)) * (s1 / double(in_plain)), 1e-12));
-    const int p = std::max(4, int(std::nearbyint(PATCH_MM / src_mm)));
+    p = std::max(4, int(std::nearbyint(patch_mm / src_mm)));
     // Plain-skin patches: summed table of `plain`, for "all of the patch is plain".
     vector<int> table(size_t(S + 1) * (S + 1), 0);
     for (int y = 0; y < S; ++y)
         for (int x = 0; x < S; ++x)
             table[size_t(y + 1) * (S + 1) + size_t(x + 1)] = plain[size_t(y) * S + x] + table[size_t(y) * (S + 1) + size_t(x + 1)] +
                                                               table[size_t(y + 1) * (S + 1) + size_t(x)] - table[size_t(y) * (S + 1) + size_t(x)];
-    auto all_in = [&](const vector<int>& t, int w, int y, int x, int n) {
-        return t[size_t(y + n) * (w + 1) + size_t(x + n)] - t[size_t(y) * (w + 1) + size_t(x + n)] - t[size_t(y + n) * (w + 1) + size_t(x)] + t[size_t(y) * (w + 1) + size_t(x)];
-    };
     rng.shuffle(spots);
-    vector<vector<float>> samples;
-    vector<double> calmness;
+    samples.clear();
+    calmness.clear();
     int odd = 0;
     vector<float> g_lum(size_t(p) * p);
     for (int at : spots) {
@@ -754,6 +767,9 @@ bool grain_source(const Drawing& d, const avc_texture* texture, Random& rng, Sou
         if (samples.size() >= 400) break;
     }
     report.left_out = odd;
+    if (samples.size() >= 20) break;
+    }
+    report.plain_texels = int(in_plain);
     if (samples.size() < 20) {
         report.patches = int(samples.size());
         return false;
@@ -833,7 +849,7 @@ void set_error(char* error, size_t size, const std::string& message) {
 } // namespace
 
 avc_skin_grain_options avc_default_skin_grain_options(void) {
-    avc_skin_grain_options o;
+    avc_skin_grain_options o = {};
     o.strength = 1.5;
     o.mottle_gain = 0.15;
     o.back_size = 1024;
@@ -869,7 +885,8 @@ int avc_add_skin_grain(const avc_texture* texture, const avc_skin_grain_options*
 
         Random rng(opt.seed);
         Source src;
-        if (!grain_source(d, texture, rng, src, r)) {
+        const bool grain = grain_source(d, texture, rng, src, r);
+        if (!grain && !opt.back_base) {             // with a picture for the back of the head, that is still to be written
             r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             if (report) *report = r;
             return 0;
@@ -880,7 +897,7 @@ int avc_add_skin_grain(const avc_texture* texture, const avc_skin_grain_options*
             for (int c = 0; c < 3; ++c) rgba[4 * i + size_t(c)] = texture->rgb[3 * i + size_t(c)];
             rgba[4 * i + 3] = 255;
         }
-        r.face_texels = grain_over(d, "M_Face", S, rgba.data(), texture->reached, src, opt.strength, opt.mottle_gain, rng);
+        if (grain) r.face_texels = grain_over(d, "M_Face", S, rgba.data(), texture->reached, src, opt.strength, opt.mottle_gain, rng);
         write_file(out + "/M_Face.rgba", rgba.data(), rgba.size());
 
         // The back of the head is drawn in the tone; it gets a picture of the tone with the grain.
@@ -891,7 +908,19 @@ int avc_add_skin_grain(const avc_texture* texture, const avc_skin_grain_options*
             for (size_t i = 0; i < size_t(B) * B; ++i)
                 for (int c = 0; c < 3; ++c)
                     rgba[4 * i + size_t(c)] = (unsigned char)std::nearbyint(std::min(std::max(double(texture->skin_tone[c]), 0.0), 255.0));
-            r.back_texels = grain_over(d, "M_BackHead", B, rgba.data(), nullptr, src, opt.strength, opt.mottle_gain, rng);
+            if (opt.back_base && opt.back_base_size > 1) {
+                const int from = opt.back_base_size;
+                for (int y = 0; y < B; ++y) for (int x = 0; x < B; ++x) {
+                    const double u = std::min(std::max((x + 0.5) * from / B - 0.5, 0.0), from - 1.001), v = std::min(std::max((y + 0.5) * from / B - 0.5, 0.0), from - 1.001);
+                    const int x0 = int(u), y0 = int(v);
+                    const double fu = u - x0, fv = v - y0;
+                    const unsigned char* p = opt.back_base + (size_t(y0) * size_t(from) + size_t(x0)) * 3;
+                    const size_t down = size_t(from) * 3;
+                    for (size_t c = 0; c < 3; ++c)
+                        rgba[(size_t(y) * size_t(B) + size_t(x)) * 4 + c] = (unsigned char)std::nearbyint((p[c] * (1 - fu) + p[c + 3] * fu) * (1 - fv) + (p[c + down] * (1 - fu) + p[c + down + 3] * fu) * fv);
+                }
+            }
+            if (grain) r.back_texels = grain_over(d, "M_BackHead", B, rgba.data(), nullptr, src, opt.strength, opt.mottle_gain, rng);
             write_file(out + "/M_BackHead.rgba", rgba.data(), rgba.size());
             // Its line in the avatar's job points at the picture.
             std::ifstream in(out + "/avatar.job");
@@ -913,11 +942,12 @@ int avc_add_skin_grain(const avc_texture* texture, const avc_skin_grain_options*
             std::string text = job.str();
             write_file(out + "/avatar.job", text.data(), text.size());
         }
-        r.laid = 1;
+        r.laid = grain;
         r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         if (report) *report = r;
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         set_error(error, error_size, e.what());
         if (report) *report = r;
         return 1;

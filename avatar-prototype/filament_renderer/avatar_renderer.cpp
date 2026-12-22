@@ -1,4 +1,5 @@
 #include "avatar_renderer.h"
+#include "../core/src/caught.h"
 
 #include <filament/Camera.h>
 #include <filament/ColorGrading.h>
@@ -99,6 +100,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "meshview") in >> meshView;
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
+        else if (key == "export") in >> exportDir;
         else if (key == "hair" || key == "scan") {
             Hair h;
             h.scanned = key == "scan";
@@ -1440,6 +1442,32 @@ struct Renderer::Impl {
     // The two vertices are found as avatarproto/lips.py finds them: on the midline at the front of the
     // face, the lower one where jawOpen moves the skin most, the upper one where it hardly moves it,
     // and of those the pair that is closest together.
+    // The mesh as drawn (Job::exportDir): positions.f32, normals.f32 and deltas.f32 as they are now, and doses.txt with
+    // what every pose gets added (`close <shape> <dose>`: the lips' seal, see lipSeal; `rest <shape> <dose>`: the job's
+    // rest lines, w drawn as dose + (1 - dose) * w).
+    void exportMesh(const std::string& dir) {
+        auto write = [&](const std::string& name, const std::vector<uint8_t>& bytes) {
+            std::ofstream out(dir + "/" + name, std::ios::binary);
+            if (!out.write((const char*) bytes.data(), (std::streamsize) bytes.size())) throw std::runtime_error("cannot write " + dir + "/" + name);
+        };
+        write("positions.f32", positions);
+        write("normals.f32", normals);
+        write("deltas.f32", deltas);
+        std::ofstream doses(dir + "/doses.txt");
+        if (closeIndex >= 0) doses << "close " << closeIndex << " " << lipDose << "\n";
+        for (const auto& held : restDoses) doses << "rest " << held.first << " " << held.second << "\n";
+        // The eyeballs, which this renderer turns for the eyeLook shapes (gazed) on top of the shapes' moves:
+        // `eye <0 left | 1 right> <centre x y z>`, `gaze <out in up down degrees> <lid from> <lid to>` and eyes.i8,
+        // the eye of every vertex (-1: none).
+        for (int e = 0; e < 2; e++)
+            if (eyeFound[e]) doses << "eye " << e << " " << eyeCentre[e].x << " " << eyeCentre[e].y << " " << eyeCentre[e].z << "\n";
+        doses << "gaze " << GAZE_OUT << " " << GAZE_IN << " " << GAZE_UP << " " << GAZE_DOWN << " " << GAZE_LID_FROM << " " << GAZE_LID_TO << "\n";
+        if (!doses) throw std::runtime_error("cannot write " + dir + "/doses.txt");
+        std::vector<uint8_t> eyes(eyeOf.size());
+        for (size_t i = 0; i < eyeOf.size(); i++) eyes[i] = (uint8_t) eyeOf[i];
+        write("eyes.i8", eyes);
+    }
+
     void measureLips(const std::string& shared) {
         closeIndex = -1;
         lipGapMM = lipDose = 0;
@@ -1803,13 +1831,13 @@ Renderer::~Renderer() {
 }
 
 bool Renderer::setMeshView(MeshView view) {
-    try { return impl->loaded && impl->showMesh(view); } catch (const std::exception&) { return false; }
+    try { return impl->loaded && impl->showMesh(view); } catch (...) { return false; }
 }
 
 std::vector<Renderer::MeshPart> Renderer::meshParts() {
     std::vector<MeshPart> parts;
     if (!impl->loaded) return parts;
-    try { impl->meshPieces(); } catch (const std::exception&) { return parts; }
+    try { impl->meshPieces(); } catch (...) { return parts; }
     for (const auto& piece : impl->mesh) parts.push_back(piece.about);
     return parts;
 }
@@ -1951,6 +1979,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.mouthDepth();
         s.mouthLining(ao);
         s.findGums();
+        if (!job.exportDir.empty()) s.exportMesh(job.exportDir);
 
         VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(4)
                 .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
@@ -2099,7 +2128,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         setWeights(zero.data(), zero.size());
         if (job.meshView > 0 && job.meshView <= 3 && !s.showMesh((MeshView) job.meshView)) throw std::runtime_error("the mesh cannot be drawn: mesh.filamat is missing");
         return true;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         error = e.what();
         return false;
     }
@@ -2348,17 +2378,30 @@ std::string composeJob(const std::string& avatarFolder, const std::string& resou
         for (size_t at; (at = sceneText.find("{res}")) != std::string::npos;) sceneText.replace(at, 5, resources);
         job << sceneText << "\n";
         // The scenes frame the head for a picture about as wide as it is tall. In a tall, narrow view the
-        // same lens would cut the ears off, so the camera steps back (up to a quarter) to keep the head's
-        // width. (The iPhone app does the same in AvatarScene.jobText.)
+        // same lens would cut the ears off, so the camera steps back (up to 1.6 times) to keep the head's
+        // width. (The iPhone app does the same in AvatarScene.jobText.) `framing <times>` among the extra lines
+        // moves it further back or nearer, in the scene's own distances.
         double aspect = height > 0 ? double(width) / height : 1.0;
-        if (aspect < 0.72) {
+        double back = aspect < 0.72 ? std::min(0.72 / aspect, 1.6) : 1.0;
+        std::string added;
+        {
+            std::istringstream lines(extra);
+            for (std::string extraLine; std::getline(lines, extraLine);) {
+                std::istringstream in(extraLine);
+                std::string key;
+                double times = 0;
+                if (in >> key && key == "framing") { if (in >> times && times > 0) back *= times; }
+                else added += extraLine + "\n";
+            }
+        }
+        if (back != 1) {
             std::istringstream lines(sceneText);
             for (std::string sceneLine; std::getline(lines, sceneLine);) {
                 std::istringstream in(sceneLine);
                 std::string key;
                 double focal = 0, distance = 0, pitch = 0;
                 if (in >> key && key == "lens" && in >> focal >> distance >> pitch) {
-                    job << "lens " << focal << " " << distance * std::min(0.72 / aspect, 1.25) << " " << pitch << "\n";
+                    job << "lens " << focal << " " << distance * back << " " << pitch << "\n";
                     break;
                 }
             }
@@ -2370,7 +2413,9 @@ std::string composeJob(const std::string& avatarFolder, const std::string& resou
             std::vector<std::string> f;
             for (std::string word; in >> word;) f.push_back(word);
             if (f.empty()) continue;
-            if (f[0] == "dir") {
+            if (f[0] == "lens") {
+                continue;                               // the view sets the camera
+            } else if (f[0] == "dir") {
                 job << "dir " << avatarFolder << "\n";
             } else if (f[0] == "static") {
                 job << "static " << resources << "\n";
@@ -2383,9 +2428,10 @@ std::string composeJob(const std::string& avatarFolder, const std::string& resou
                 job << line << "\n";
             }
         }
-        job << extra << "\n";
+        job << added;
         return job.str();
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         error = e.what();
         return "";
     }
@@ -2429,7 +2475,8 @@ bool renderTestSheet(const std::string& avatarFolder, const std::string& resourc
                 std::memcpy(rgba.data() + ((size_t) y * side * frames.size() + k * side) * 4, frame.data() + (size_t) y * side * 4, (size_t) side * 4);
         }
         return true;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         error = e.what();
         return false;
     }
@@ -2465,7 +2512,8 @@ double drawingSpeed(const std::string& avatarFolder, const std::string& resource
         }
         clock_gettime(CLOCK_MONOTONIC, &t1);
         return (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) * 1e-9;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         error = e.what();
         return -1;
     }

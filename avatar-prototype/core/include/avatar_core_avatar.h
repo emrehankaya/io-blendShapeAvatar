@@ -50,6 +50,8 @@ typedef struct {
     double strength;      // 1.5: the grain's strength against the forehead's (whose calm middle is fainter than the face's skin overall)
     double mottle_gain;   // 0.15: the blotches' (they also carry the forehead's light and lines; more read as stains)
     int back_size;        // 1024: the side of the back of the head's picture
+    const unsigned char* back_base;   // the back of the head before the grain, back_base_size a side, red green blue; NULL: the
+    int back_base_size;               // texture's one tone
     unsigned int seed;    // 0: the same avatar always gets the same grain
 } avc_skin_grain_options;
 

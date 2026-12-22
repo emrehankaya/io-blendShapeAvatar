@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "internal.h"
+#include "caught.h"
 
 namespace {
 
@@ -233,7 +234,8 @@ int avc_add_eyes(const avc_template* tpl, const float* points, const avc_texture
         std::fclose(f);
         if (done != text.size()) throw std::runtime_error("short write: " + out + "/avatar.job");
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         if (error && error_size > 0) {
             std::strncpy(error, e.what(), error_size - 1);
             error[error_size - 1] = '\0';
@@ -365,7 +367,8 @@ int avc_write_avatar(const avc_template* tpl, const float* points, const unsigne
         std::string text = job.str();
         write_file(out + "/avatar.job", text.data(), text.size());
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         if (error && error_size > 0) {
             std::strncpy(error, e.what(), error_size - 1);
             error[error_size - 1] = '\0';

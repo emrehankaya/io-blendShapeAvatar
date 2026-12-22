@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "internal.h"
+#include "caught.h"
 
 namespace {
 
@@ -1517,7 +1518,8 @@ int avc_add_hair(const avc_template* tpl, const float* points, const avc_hair_vi
         made.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         if (report) *report = made;
         return 0;
-    } catch (const std::exception& e) {
+    } catch (...) {
+        const avc::Caught e;
         set_error(error, error_size, e.what());
         return 1;
     }
