@@ -117,7 +117,7 @@ final class AvatarPipeline {
         case video, photos, face, cameras, surface, shape, texture, hair, avatar
 
         static func of(_ session: URL) -> [Step] {
-            FilmInfo.load(session) == nil ? [.photos, .face, .shape, .texture, .hair, .avatar] : [.video, .photos, .cameras, .surface, .shape, .texture]
+            FilmInfo.load(session) == nil ? [.photos, .face, .shape, .texture, .hair, .avatar] : [.video, .photos, .cameras, .surface, .shape, .texture, .hair]
         }
 
         var title: String {
@@ -156,10 +156,11 @@ final class AvatarPipeline {
             if video > 0 {
                 switch self {
                 case .video: return 2 + 0.12 * video
-                case .photos: return 10
-                case .cameras: return 8
+                case .photos: return 18
+                case .cameras: return 12
                 case .surface: return 20
                 case .shape: return 2
+                case .hair: return 25
                 default: return 10
                 }
             }

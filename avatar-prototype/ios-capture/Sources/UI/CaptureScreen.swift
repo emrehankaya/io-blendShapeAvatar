@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import SwiftUI
 import UIKit
 
@@ -67,7 +68,7 @@ struct ScanRing: View, Animatable {
     static let gate: CGFloat = 17
     static let long: CGFloat = 24
     private static let count = 72
-    private static let bottom = 45.0        // the lowered phone's lines: this far to each side of the bottom
+    private static let bottom = 30.0        // the lowered phone's lines: this far to each side of the bottom, then as far the bent head's and the teeth's
 
     /// Where a turn stands on the ring. The preview is a mirror: the person's own left, the picture's right, is on the left.
     static func place(turn: Double) -> Double { min(max(-turn * 90 / Double(AVC_FILM_REACH), -100), 100) }
@@ -89,13 +90,10 @@ struct ScanRing: View, Animatable {
             return .wanted
         }
         let up = 180 - abs(degrees)          // from the bottom, 0 ... 90
-        if up <= Self.bottom {
-            if part > Int(AVC_FILM_BELOW) { return .done }
-            guard part == Int(AVC_FILM_BELOW) else { return .waiting }
-            return progress > 0 && up <= Self.bottom * progress ? .done : .wanted
-        }
-        guard part == Int(AVC_FILM_TEETH) else { return .waiting }
-        return progress > 0 && up - Self.bottom <= (90 - Self.bottom) * progress ? .done : .wanted
+        let place = min(Int(up / Self.bottom - 0.001), 2), own = [Int(AVC_FILM_BELOW), Int(AVC_FILM_TOP), Int(AVC_FILM_TEETH)][place]
+        if part > own { return .done }
+        guard part == own else { return .waiting }
+        return progress > 0 && up - Double(place) * Self.bottom <= Self.bottom * progress ? .done : .wanted
     }
 
     var body: some View {
@@ -206,7 +204,11 @@ struct CaptureScreen: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         // Felt with the head turned away: this part is filmed.
-        .onChange(of: camera.state.part) { old, new in if filming, new > old { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+        .onChange(of: camera.state.part) { old, new in
+            guard filming, new > old else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if Int(old) == Int(AVC_FILM_TOP) { AudioServicesPlaySystemSound(1057) }       // the bent head cannot see the screen (the video has no sound)
+        }
         .onChange(of: camera.phase) { _, phase in
             if CommandLine.arguments.contains("-filmgo") {         // with -filmtest: start and go on without a touch
                 if case .done(let session) = phase { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { onFinish(session) } }
@@ -255,7 +257,7 @@ struct CaptureScreen: View {
     private var detailColor: Color {
         switch camera.phase {
         case .framing: return camera.dim ? Theme.caution : camera.state.ready == 1 ? Theme.good : .white.opacity(0.65)
-        case .filming: return Int(camera.state.advice) == Int(AVC_ADVICE_KEEP) ? Theme.good : Int(camera.state.advice) == Int(AVC_ADVICE_SLOWER) ? Theme.caution : .white.opacity(0.75)
+        case .filming: return [AVC_ADVICE_KEEP, AVC_ADVICE_BENT].map { Int($0) }.contains(Int(camera.state.advice)) ? Theme.good : Int(camera.state.advice) == Int(AVC_ADVICE_SLOWER) ? Theme.caution : .white.opacity(0.75)
         default: return .white.opacity(0.65)
         }
     }
@@ -306,7 +308,7 @@ struct CaptureScreen: View {
         case Int(AVC_FILM_OTHER_SIDE):
             let toLeft = camera.state.side < 0          // the picture's right, the first side's other, is the screen's left
             return turn * Double(-camera.state.side) < 15 ? [toLeft ? .left : .right] : []
-        default: return advice == Int(AVC_ADVICE_LOWER) ? [.down] : advice == Int(AVC_ADVICE_RAISE) ? [.up] : []
+        default: return advice == Int(AVC_ADVICE_LOWER) || advice == Int(AVC_ADVICE_BEND) ? [.down] : advice == Int(AVC_ADVICE_RAISE) ? [.up] : []
         }
     }
 
@@ -400,7 +402,7 @@ struct CaptureScreen: View {
                     .buttonStyle(.plain)
                     .disabled(!ready)
                     .accessibilityLabel("Çekimi başlat")
-                    Text("Yaklaşık yarım dakika sürer; ses kaydedilmez").font(.caption).foregroundStyle(.white.opacity(0.5))
+                    Text("Yaklaşık 40 saniye sürer; ses kaydedilmez").font(.caption).foregroundStyle(.white.opacity(0.5))
                 }
             case .filming:
                 VStack(spacing: 10) {

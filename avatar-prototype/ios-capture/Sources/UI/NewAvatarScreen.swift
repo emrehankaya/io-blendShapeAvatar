@@ -29,14 +29,15 @@ struct NewAvatarScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Yarım dakikalık bir video yeter. Avatarınız bu telefonda hazırlanır; videonuz telefondan çıkmaz.")
+                Text("40 saniyelik bir video yeter. Avatarınız bu telefonda hazırlanır; videonuz telefondan çıkmaz.")
                     .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 0) {
                     part(1, "face.smiling", "Önden", "Kameraya düz bakın, yüzünüz gevşek, ağzınız kapalı")
                     part(2, "arrow.left.and.right", "İki yan", "Başınızı yavaşça bir yana, sonra öbür yana çevirin; kulaklarınız görünsün")
                     part(3, "arrow.down", "Alttan", "Başınız dik dururken telefonu aşağı indirin")
-                    part(4, "mouth", "Dişler", "Göz hizasında, dişleriniz birbirine değerken geniş gülümseyin", last: true)
+                    part(4, "comb", "Tepeden", "Telefon göz hizasındayken başınızı yavaşça öne eğin; saçınızın tepesi görünsün")
+                    part(5, "mouth", "Dişler", "Göz hizasında, dişleriniz birbirine değerken geniş gülümseyin", last: true)
                 }
                 .padding(16)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
@@ -45,7 +46,7 @@ struct NewAvatarScreen: View {
                     Text("İyi bir çekim için").font(.headline)
                     tip("light.max", "Işık yumuşak olsun ve her yönden gelsin. Tek yandan gelen lamba yüzün yarısını koyu bırakır.")
                     tip("tortoise", "Yavaş dönün: hızlı dönünce görüntü bulanır.")
-                    tip("comb", "Saçınız yüzünüzü ve kulaklarınızı kapatmasın, gözlüğünüzü çıkarın.")
+                    tip("eyeglasses", "Saçınız yüzünüzü ve kulaklarınızı kapatmasın, gözlüğünüzü çıkarın.")
                 }
             }
             .padding(.horizontal, Theme.gutter)

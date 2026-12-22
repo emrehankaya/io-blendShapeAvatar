@@ -7,7 +7,7 @@ import UIKit
 struct FilmInfo: Codable {
     struct Part: Codable { let name: String; let from: Double; let to: Double }      // seconds in the video
 
-    static let partNames = ["on", "yan", "oburYan", "alt", "dis"]                    // AVC_FILM_FRONT ... AVC_FILM_TEETH
+    static let partNames = ["on", "yan", "oburYan", "alt", "tepe", "dis"]            // AVC_FILM_FRONT ... AVC_FILM_TEETH
 
     var source: String                  // "camera": filmed in the app; "library": picked
     var file: String
