@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.SurfaceHolder
@@ -17,112 +16,95 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
-import org.json.JSONObject
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * What lies over the camera picture: everything outside the circle painted black (a drawing
- * surface cannot be clipped to a circle itself), and round the circle the ring of short lines, in
- * the manner of a phone's own face enrolment (the iPhone app's ScanRing). The ring has a gate for
- * each view (the front at the top, the sides at the left and the right) and a dot that shows where
- * the head points: at the top for a face that looks straight at the phone, moving round the ring as
- * the head turns, and standing in the middle of a side gate when the head is turned by the target
- * (FaceGuide.TARGET_TURN). The gates of the views that can be taken now are lit; a gate fills with
- * green from its middle outwards while the pose is held and its photos are taken, and stays green,
- * with a check mark, once they are in. Arrows inside the circle show which way to turn. So the
- * person never has to judge an angle: they bring the dot to the gate.
+ * What lies over the camera picture: everything outside the circle painted black (a drawing surface cannot be clipped to a
+ * circle itself), and round the circle the ring of short lines, in the manner of a phone's own face enrolment (the iPhone
+ * app's ScanRing). Each line stands for something that is to be filmed. The upper half are the head's turns: at the top the
+ * head that looks straight at the phone, at the left and the right the head turned that way; a line turns green once the
+ * head has been filmed at its angle, and a dot shows where the head points now, so the person paints the ring by turning. The
+ * lower half fills from the bottom outwards: first while the phone is lowered, then while the teeth show. Arrows inside the
+ * circle point the way to go. When the ring is green all round, all is filmed.
  */
 class ScanOverlay(context: Context) : View(context) {
-    enum class Part { FRONT, LEFT, RIGHT }
+    enum class Way { LEFT, RIGHT, UP, DOWN }
 
-    var done: Set<Part> = emptySet()                // views already taken
-        set(value) { field = value; invalidate() }
-    var wanted: Set<Part> = emptySet()              // views that can be taken now: their gates are lit
-        set(value) { field = value; invalidate() }
-    var holding: Part? = null                       // the gate that is filling right now
-        set(value) { field = value; invalidate() }
-    var hints: Set<Part> = emptySet()               // the sides arrows point to
+    var part = FilmState.FRONT
         set(value) { if (field != value) { field = value; invalidate() } }
-    var finished = false                            // all views taken: the picture dims under a check mark
+    var filming = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var turned = BooleanArray(FilmState.TURNS)
+        set(value) { if (!field.contentEquals(value)) { field = value; invalidate() } }
+    var ways: Set<Way> = emptySet()
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var poster: android.graphics.Bitmap? = null         // the finished film: its picture dims under a check mark
         set(value) { field = value; invalidate() }
-    var diameter = 0f                               // of the circle, pixels
+    var covered = false                                 // no camera picture: the circle is grey
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var diameter = 0f                                   // of the circle, pixels
         set(value) { field = value; invalidate() }
 
-    private var progress = 0f                       // how full the gate is, 0...1
-    private var marker: Float? = null               // where the head points: degrees round the ring from the top, clockwise
-    private var flash = 0f
-    private var animator: ValueAnimator? = null
+    private var progress = 0f
+    private var marker: Float? = null                   // where the head points: degrees round the ring from the top, clockwise
+    private var progressAnimator: ValueAnimator? = null
     private var markerAnimator: ValueAnimator? = null
 
-    /** Moves the gate's filling to `value` over `millis`, not in a jump. */
-    fun setProgress(value: Float, millis: Long = 120) {
-        if (value == progress) return
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(progress, value).apply {
-            duration = millis
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
-            start()
-        }
+    private fun glide(from: Float, to: Float, step: (Float) -> Unit) = ValueAnimator.ofFloat(from, to).apply {
+        duration = 130
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { step(it.animatedValue as Float); invalidate() }
+        start()
     }
 
-    /** Moves the dot to `degrees` (null: no face, no dot), gliding between two measurements. */
+    fun setProgress(value: Float) {
+        if (value == progress) return
+        progressAnimator?.cancel()
+        if (value < progress) { progress = value; invalidate() } else progressAnimator = glide(progress, value) { progress = it }
+    }
+
+    /** Moves the dot to `degrees` (null: no dot), gliding between two measurements. */
     fun setMarker(degrees: Float?) {
         val from = marker
         markerAnimator?.cancel()
-        if (degrees == null || from == null) {
-            marker = degrees
-            invalidate()
-            return
-        }
-        markerAnimator = ValueAnimator.ofFloat(from, degrees).apply {
-            duration = 140
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { marker = it.animatedValue as Float; invalidate() }
-            start()
-        }
-    }
-
-    /** A white blink in the circle: a photo was taken. */
-    fun blink() {
-        ValueAnimator.ofFloat(0.7f, 0f).apply {
-            duration = 350
-            addUpdateListener { flash = it.animatedValue as Float; invalidate() }
-            start()
-        }
+        if (degrees == null || from == null) { marker = degrees; invalidate() } else markerAnimator = glide(from, degrees) { marker = it }
     }
 
     private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val arrow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
     private val short = Ui.dp(context, 10f).toFloat()
     private val gate = Ui.dp(context, 17f).toFloat()
-    private val long = Ui.dp(context, 26f).toFloat()
+    private val long = Ui.dp(context, 24f).toFloat()
     private val gap = Ui.dp(context, 12f).toFloat()
-    private val badge = Ui.dp(context, 10f).toFloat()       // the radius of a taken view's check mark
     private val check = Icon(Icon.Kind.CHECK, Ui.good)
-    private val badgeCheck = Icon(Icon.Kind.CHECK, Color.rgb(8, 34, 26))
+    private val slash = Icon(Icon.Kind.CLOSE, Color.argb(150, 255, 255, 255))
 
-    /** The gate a line stands in, and how far it is from that gate's middle (0 middle ... 1 edge); null between the gates. */
-    private fun place(degrees: Double): Pair<Part, Double>? {
-        for (part in Part.values()) {
-            val off = abs((degrees - middle(part) + 540) % 360 - 180)
-            if (off <= GATE_HALF) return part to off / GATE_HALF
+    private enum class Look { DONE, WANTED, WAITING }
+
+    /** degrees: -180 ..< 180 from the top. */
+    private fun look(degrees: Double): Look {
+        if (part >= FilmState.DONE) return Look.DONE
+        if (abs(degrees) <= 90.1) {
+            if (part == FilmState.FRONT) return if (abs(degrees) >= 13) Look.WAITING else if (filming && progress > 0 && abs(degrees) <= 13 * progress) Look.DONE else Look.WANTED
+            // The preview is a mirror: the person's own left, the picture's right, is on the left.
+            val k = (-degrees / 5).roundToInt() + turned.size / 2
+            if (turned.getOrElse(k) { false }) return Look.DONE
+            return if (part <= FilmState.OTHER_SIDE) Look.WANTED else Look.WAITING
         }
-        return null
+        val up = 180 - abs(degrees)                     // from the bottom, 0 ... 90
+        if (up <= BOTTOM) return if (part > FilmState.BELOW) Look.DONE else if (part < FilmState.BELOW) Look.WAITING else if (progress > 0 && up <= BOTTOM * progress) Look.DONE else Look.WANTED
+        return if (part != FilmState.TEETH) Look.WAITING else if (progress > 0 && up - BOTTOM <= (90 - BOTTOM) * progress) Look.DONE else Look.WANTED
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -136,464 +118,282 @@ class ScanOverlay(context: Context) : View(context) {
         path.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         path.addCircle(cx, cy, radius, Path.Direction.CW)
         canvas.drawPath(path, mask)
-        if (flash > 0) {
-            fill.color = Color.argb((flash * 255).toInt(), 255, 255, 255)
+        val shown = poster
+        if (shown != null || covered) {
+            fill.color = Color.rgb(28, 28, 28)
             canvas.drawCircle(cx, cy, radius, fill)
+            if (shown != null) {
+                canvas.save()
+                path.reset()
+                path.addCircle(cx, cy, radius, Path.Direction.CW)
+                canvas.clipPath(path)
+                val h = diameter * shown.height / shown.width
+                canvas.drawBitmap(shown, null, android.graphics.RectF(cx - radius, cy - h / 2, cx + radius, cy + h / 2), picture)
+                canvas.restore()
+                fill.color = Color.argb(110, 0, 0, 0)
+                canvas.drawCircle(cx, cy, radius, fill)
+            }
+            val s = (radius * if (shown != null) 0.36f else 0.2f).toInt()
+            (if (shown != null) check else slash).apply { setBounds((cx - s).toInt(), (cy - s).toInt(), (cx + s).toInt(), (cy + s).toInt()) }.draw(canvas)
         }
-        if (finished) {
-            fill.color = Color.argb(115, 0, 0, 0)
-            canvas.drawCircle(cx, cy, radius, fill)
-            val s = (radius * 0.42f).toInt()
-            check.setBounds((cx - s).toInt(), (cy - s).toInt(), (cx + s).toInt(), (cy + s).toInt())
-            check.draw(canvas)
-        }
-        // Arrows inside the circle, towards the sides the head may turn to; their light runs outwards.
-        if (hints.isNotEmpty() && !finished) {
+        if (ways.isNotEmpty()) {
             val time = System.nanoTime() / 1e9
             val w = Ui.dp(context, 9f).toFloat()
             val h = Ui.dp(context, 13f).toFloat()
             arrow.strokeWidth = Ui.dp(context, 4f).toFloat()
-            for (part in hints) {
-                if (part == Part.FRONT) continue
-                val sign = if (part == Part.RIGHT) 1f else -1f
+            for (way in ways) {
+                canvas.save()
+                canvas.rotate(when (way) { Way.RIGHT -> 0f; Way.DOWN -> 90f; Way.LEFT -> 180f; Way.UP -> 270f }, cx, cy)
                 for (i in 0 until 3) {
                     val glow = 0.5 + 0.5 * sin(2 * Math.PI * (time / 1.1 - i * 0.16))
                     arrow.color = Color.argb((255 * (0.15 + 0.85 * glow)).toInt(), 255, 255, 255)
-                    val ax = cx + sign * (radius - Ui.dp(context, 58f) + i * Ui.dp(context, 14f))
+                    val ax = cx + radius - Ui.dp(context, 58f) + i * Ui.dp(context, 14f)
                     path.reset()
                     path.fillType = Path.FillType.WINDING
-                    path.moveTo(ax - sign * w / 2, cy - h)
-                    path.lineTo(ax + sign * w / 2, cy)
-                    path.lineTo(ax - sign * w / 2, cy + h)
+                    path.moveTo(ax - w / 2, cy - h)
+                    path.lineTo(ax + w / 2, cy)
+                    path.lineTo(ax - w / 2, cy + h)
                     canvas.drawPath(path, arrow)
                 }
+                canvas.restore()
             }
             postInvalidateOnAnimation()
         }
         for (index in 0 until COUNT) {
-            val degrees = index * 360.0 / COUNT             // clockwise from the top
-            var length = short
-            var color = Color.argb(41, 255, 255, 255)
-            var width = Ui.dp(context, 2.5f).toFloat()
-            place(degrees)?.let { (part, fromMiddle) ->
-                if (part in done || (holding == part && fromMiddle <= progress)) {
-                    length = long                           // taken, or reached by the filling spreading out from the middle
-                    color = Ui.good
-                    width = Ui.dp(context, 3.5f).toFloat()
-                } else if (part in wanted) {                // a gate to bring the dot to
-                    length = gate
-                    color = Color.argb(235, 255, 255, 255)
-                    width = Ui.dp(context, 3f).toFloat()
-                } else {                                    // a gate whose turn has not come
-                    color = Color.argb(82, 255, 255, 255)
-                }
+            val degrees = (index * 360.0 / COUNT).let { if (it >= 180) it - 360 else it }           // clockwise from the top
+            val length = when (look(degrees)) {
+                Look.DONE -> { line.color = Ui.good; line.strokeWidth = Ui.dp(context, 3.5f).toFloat(); long }
+                Look.WANTED -> { line.color = Color.argb(235, 255, 255, 255); line.strokeWidth = Ui.dp(context, 3f).toFloat(); gate }
+                Look.WAITING -> { line.color = Color.argb(56, 255, 255, 255); line.strokeWidth = Ui.dp(context, 2.5f).toFloat(); short }
             }
-            line.color = color
-            line.strokeWidth = width
             canvas.drawLine(x(degrees, radius + gap), y(degrees, radius + gap), x(degrees, radius + gap + length), y(degrees, radius + gap + length), line)
         }
-        for (part in done) {
-            val bx = x(middle(part), radius + gap + long + badge + Ui.dp(context, 4f))
-            val by = y(middle(part), radius + gap + long + badge + Ui.dp(context, 4f))
-            fill.color = Ui.good
-            canvas.drawCircle(bx, by, badge, fill)
-            val s = (badge * 0.62f).toInt()
-            badgeCheck.setBounds((bx - s).toInt(), (by - s).toInt(), (bx + s).toInt(), (by + s).toInt())
-            badgeCheck.draw(canvas)
-        }
-        marker?.takeIf { !finished }?.let { degrees ->
-            // The dot rides on the gates' lines, with a dark rim so that it shows on white lines too.
+        marker?.let { degrees ->
+            // The dot rides on the lines, with a dark rim so that it shows on white lines too.
             val mx = x(degrees.toDouble(), radius + gap + gate / 2)
             val my = y(degrees.toDouble(), radius + gap + gate / 2)
             fill.color = Color.argb(140, 0, 0, 0)
             canvas.drawCircle(mx, my, Ui.dp(context, 12f).toFloat(), fill)
-            fill.color = if (holding != null) Ui.good else Color.WHITE
+            fill.color = Color.WHITE
             canvas.drawCircle(mx, my, Ui.dp(context, 9f).toFloat(), fill)
         }
     }
 
     companion object {
         private const val COUNT = 72
-        /** How much of the ring a gate takes to each side of its middle, in degrees: what FaceGuide.GATE_TURN is on the ring. */
-        const val GATE_HALF = FaceGuide.GATE_TURN * 90 / FaceGuide.TARGET_TURN
-        /** The middle of a view's gate, in degrees round the ring from the top, clockwise. */
-        fun middle(part: Part) = when (part) { Part.FRONT -> 0.0; Part.RIGHT -> 90.0; Part.LEFT -> 270.0 }
-        /** Where the dot stands for a head turned by `turn` degrees (positive towards the right of the screen). */
-        fun marker(turn: Double) = (turn * 90 / FaceGuide.TARGET_TURN).coerceIn(-150.0, 150.0).toFloat()
+        private const val BOTTOM = 45.0         // the lowered phone's lines: this far to each side of the bottom
+        /** Where a turn stands on the ring. */
+        fun place(turn: Float) = (-turn * 90 / FilmState.REACH).coerceIn(-100f, 100f)
     }
 }
 
 /**
- * Guided capture with the front camera, in the manner of a phone's face enrolment (the iPhone
- * app's CaptureScreen.swift): the camera picture in a circle, a ring of lines round it
- * (ScanOverlay). Three views are taken: front first, then the head turned to one side, then to the
- * other. At each, a few photos are taken one after the other and the best is kept (PhotoMeter).
- * The ring has a gate for each view and a dot for where the head points; the person brings the dot
- * to a lit gate, the gate fills with green while they stay there and while the photos are taken,
- * and is full when the last of them is in. Arrows over the picture show which way to turn. Someone
- * who comes to rest short of the gate or past it is not sent back and forth: after SETTLE_SECONDS
- * the photo is taken where they are, if it can be used from there. "Elle çek" takes it by hand at
- * any time. After the third view the person confirms or starts over.
+ * Films the person for their avatar (FilmCamera, the shared guide; the iPhone app's CaptureScreen.swift): the camera picture
+ * in a circle with the ring of what is to be filmed round it, what to do now under it. The person starts the filming; it
+ * ends by itself when all is filmed. onFinish gets the session's folder.
  *
- * The shots are saved as before (01_on, 02_sol, 03_sag with the same .json records) in a new
- * folder capture_<date>_<time>, made when the first photo is about to be taken.
- * onFinish gets the session's folder; onCancel is called when the person gives up.
+ * standIn: a stored video in the camera's place; goAlone: start and go on without a touch (both for checks from a computer).
  */
-class CaptureScreen(context: Context, private val root: File, private val onFinish: (File) -> Unit, private val onCancel: () -> Unit,
-                    logGuide: Boolean = false, private val keepBurst: Boolean = false) :
-    LinearLayout(context), SurfaceHolder.Callback {
+class CaptureScreen(context: Context, root: File, private val onFinish: (File) -> Unit, private val onCancel: () -> Unit,
+                    standIn: File? = null, private val goAlone: Boolean = false) : LinearLayout(context), SurfaceHolder.Callback {
 
-    private val camera = FrontCamera(context)
-    private val guide = FaceGuide(context, logGuide)
-    private var folder = newFolder()
-    private val shots = ArrayList<String>()
-    private var ready = false
-    private var capturing = false
-    private var burstTaken = 0                  // how many photos of the present pose have arrived
-    private var meter: PhotoMeter? = null       // made on the first pose, off the main thread
-    private var problem: String? = if (camera.available) null else "Bu telefonda ön kamera bulunamadı"
-    private var captureError: String? = null
+    private val camera = FilmCamera(context, root, standIn) { refresh() }
+    private var opened = false
+    private var finished = false                // onFinish has been called: the film is no longer this screen's
+    private var lastPart = 0
 
-    private var reading: FaceReading? = null
-    private var previous: FaceReading? = null
-    private var holdBegan = 0L
-    private var held = 0f
-    private var firstSide: Double? = null       // sign of the yaw at the first side shot
-    private var frontYaw = 0.0                  // what was read as the turn at the front shot; turns count from there
-    private var restUntil = 0L
-    private var stillSince = 0L                 // since when the face has not moved, wherever it is; 0: it moves
-    private var settled = false                 // it has not moved for SETTLE_SECONDS
-    private var shooting: ScanOverlay.Part? = null      // the gate whose photos are being taken right now
-
-    // Room round the circle for the ring's lines and a taken view's check mark.
-    private val diameter = minOf(resources.displayMetrics.widthPixels - 2 * Ui.dp(context, 72), Ui.dp(context, 320))
+    // Room round the circle for the ring's lines.
+    private val diameter = minOf(resources.displayMetrics.widthPixels - 2 * Ui.dp(context, 58), Ui.dp(context, 340))
     private val preview = SurfaceView(context)
     private val overlay = ScanOverlay(context).apply { diameter = this@CaptureScreen.diameter.toFloat() }
-    private val title = Ui.label(context, "", 22f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }
-    private val detail = Ui.label(context, "", 16f, Color.argb(166, 255, 255, 255)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }
-    private val controls = FrameLayout(context)
-
-    private val taken get() = shots.size
-    private val done get() = taken >= VIEWS
-    private val step get() = minOf(taken, VIEWS - 1)
-    private val advice get() = FaceGuide.advice(step, reading, guide.available && ready, firstSide, frontYaw, holdBegan != 0L, settled)
-    private var lastRight = 0L                  // when the pose was last right and still
-
-    /** The side of the ring a yaw points to: positive yaw is the face turned to the right of the screen. */
-    private fun side(sign: Double) = if (sign > 0) ScanOverlay.Part.RIGHT else ScanOverlay.Part.LEFT
-
-    /** The gate of the view being taken now. */
-    private fun stepPart() = when (step) {
-        FaceGuide.FRONT -> ScanOverlay.Part.FRONT
-        FaceGuide.SIDE -> side((reading?.yaw ?: -1.0) - frontYaw)
-        else -> side(-(firstSide ?: -1.0))
+    private val clock = Ui.label(context, "", 15f, Color.WHITE, bold = true).apply {
+        background = Ui.rounded(Color.argb(31, 255, 255, 255), Ui.dp(context, 16).toFloat())
+        setPadding(Ui.dp(context, 12), Ui.dp(context, 7), Ui.dp(context, 12), Ui.dp(context, 7))
+        fontFeatureSettings = "tnum"
     }
+    private val marks = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    private val title = Ui.label(context, "", 22f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }
+    private val detail = Ui.label(context, "", 16f, Color.argb(166, 255, 255, 255)).apply { gravity = Gravity.CENTER_HORIZONTAL; setLineSpacing(0f, 1.2f) }
+    private val controls = FrameLayout(context)
 
     init {
         orientation = VERTICAL
         setBackgroundColor(Color.BLACK)
         keepScreenOn = true
 
-        addView(Ui.label(context, "Vazgeç", 17f, Color.argb(217, 255, 255, 255)).apply {
-            setPadding(Ui.dp(context, 20), Ui.dp(context, 14), Ui.dp(context, 20), Ui.dp(context, 14))
-            setOnClickListener { cancel() }
-        }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(FrameLayout(context).apply {
+            addView(Ui.label(context, "Vazgeç", 17f, Color.argb(217, 255, 255, 255)).apply {
+                setPadding(Ui.dp(context, 20), Ui.dp(context, 14), Ui.dp(context, 20), Ui.dp(context, 14))
+                setOnClickListener { cancel() }
+            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(clock, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(View(context), LayoutParams(1, 0, 1f))
 
         // The camera picture (as tall as the camera makes it) with the circle and the ring over it.
-        val scanner = FrameLayout(context)
-        scanner.addView(preview, FrameLayout.LayoutParams(diameter, diameter * 4 / 3, Gravity.CENTER))
-        scanner.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        // As tall as the camera picture, and at least the ring with a taken view's check mark above and below it.
-        addView(scanner, LayoutParams(MATCH_PARENT, maxOf(diameter * 4 / 3, diameter + 2 * Ui.dp(context, 66))))
+        addView(FrameLayout(context).apply {
+            addView(preview, FrameLayout.LayoutParams(diameter, diameter * 16 / 9, Gravity.CENTER))
+            addView(this@CaptureScreen.overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, LayoutParams(MATCH_PARENT, diameter + 2 * Ui.dp(context, 42)))
 
         addView(View(context), LayoutParams(1, 0, 1f))
-        addView(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(Ui.dp(context, 32), 0, Ui.dp(context, 32), 0) })
-        addView(detail, LayoutParams(MATCH_PARENT, Ui.dp(context, 52)).apply { setMargins(Ui.dp(context, 32), Ui.dp(context, 8), Ui.dp(context, 32), 0) })
+        addView(marks, LayoutParams(MATCH_PARENT, Ui.dp(context, 4)).apply { bottomMargin = Ui.dp(context, 16) })
+        addView(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(Ui.dp(context, 24), 0, Ui.dp(context, 24), 0) })
+        addView(detail, LayoutParams(MATCH_PARENT, Ui.dp(context, 48)).apply { setMargins(Ui.dp(context, 28), Ui.dp(context, 10), Ui.dp(context, 28), 0) })
         addView(View(context), LayoutParams(1, 0, 1f))
         addView(controls, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(Ui.dp(context, 20), 0, Ui.dp(context, 20), Ui.dp(context, 16)) })
 
-        if (camera.available) {
-            preview.holder.setFixedSize(camera.previewSize.width, camera.previewSize.height)
-            preview.holder.addCallback(this)
-        }
+        if (standIn == null) camera.filmSize?.let { preview.holder.setFixedSize(it.width, it.height) }
+        preview.holder.addCallback(this)
         refresh()
     }
 
-    private fun newFolder() = File(root, "capture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()))
-
-    /** Called for every measurement (about eight a second): counts how long the right pose has been held still. */
-    private fun follow(fresh: FaceReading?) {
-        val before = previous
-        previous = fresh
-        reading = fresh
-        val now = System.nanoTime()
-        val free = !done && ready && !capturing && now >= restUntil
-        // Standing still, wherever: after SETTLE_SECONDS of it the photo is taken there, if it can be used from there.
-        val still = free && fresh != null && before != null && FaceGuide.steady(fresh, before)
-        if (!still) stillSince = 0L else if (stillSince == 0L) stillSince = now
-        settled = stillSince != 0L && now - stillSince >= SETTLE_SECONDS * 1e9
-        if (free && advice is GuideAdvice.Good && fresh != null && before != null && FaceGuide.steady(fresh, before)) {
-            lastRight = now
-            if (holdBegan == 0L) {
-                holdBegan = now
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)       // felt with the head turned away: "stay like this"
-            }
-            // The side views are harder to hold, and the person cannot watch the screen as well with the head turned.
-            held = minOf((now - holdBegan) / ((if (taken == 0) HOLD_SECONDS else HOLD_SECONDS_SIDE) * 1e9), 1.0).toFloat()
-            if (held >= 1f) shoot()
-        } else if (!free || holdBegan == 0L || now - lastRight > GRACE_NANOS) {
-            // One odd measurement in the middle of a hold does not start the count over; a pose that stays wrong does.
-            holdBegan = 0L
-            held = 0f
-        }
-        refresh()
-    }
-
-    private fun shoot() {
-        if (done || !ready || capturing) return
-        val view = step
-        // The front shot settles what counts as straight ahead (a few degrees at most are believed).
-        if (view == FaceGuide.FRONT) frontYaw = (reading?.yaw ?: 0.0).coerceIn(-8.0, 8.0)
-        // The first side shot settles which side that was; the last one is then the other side.
-        if (view == FaceGuide.SIDE && firstSide == null) reading?.yaw?.takeIf { abs(it - frontYaw) > 8 }?.let { firstSide = if (it > frontYaw) 1.0 else -1.0 }
-        // The preview is shown as a mirror on phones, so the right of the screen is the person's right.
-        val first = if ((firstSide ?: -1.0) > 0) "sag" else "sol"
-        val second = if (first == "sag") "sol" else "sag"
-        val label = when (view) {                       // file names as the iPhone's: 01_on, 02_sol, 03_sag
-            FaceGuide.FRONT -> "on"
-            FaceGuide.SIDE -> first
-            else -> second
-        }
-        val name = "%02d_%s".format(taken + 1, label)
-        shooting = stepPart()
-        capturing = true
-        captureError = null
-        holdBegan = 0L
-        restUntil = System.nanoTime() + 1_200_000_000L      // time to see the part fill and start turning
-        folder.mkdirs()
-        Log.i("AvatarProto", "CAPTURE taking $name")
-        burstTaken = 0
-        val began = System.nanoTime()
-        val session = folder
-        // A few photos of the pose, one after the other; the one that scores highest is kept (PhotoMeter).
-        camera.captureBurst(session, name, BURST, { arrived -> burstTaken = arrived; refresh() }) { files, error ->
-            if (files.isEmpty()) {
-                capturing = false
-                shooting = null
-                captureError = "Fotoğraf çekilemedi, yeniden deneyin"
-                Log.i("AvatarProto", "CAPTURE error: $error")
-                refresh()
-                return@captureBurst
-            }
-            val seconds = (System.nanoTime() - began) / 1e9
-            thread(name = "photo-quality") {
-                val info = try { keepBest(session, name, label, files, seconds) } catch (e: Exception) { Log.i("AvatarProto", "CAPTURE error: $e"); null }
-                post {
-                    capturing = false
-                    shooting = null
-                    if (info != null) {
-                        shots += name
-                        held = 0f
-                        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                        overlay.blink()
-                        Log.i("AvatarProto", "CAPTURE saved $name.jpg (${info.getInt("photoWidth")}x${info.getInt("photoHeight")})")
-                    } else {
-                        captureError = "Fotoğraf kaydedilemedi, yeniden deneyin"
-                    }
-                    refresh()
-                }
-            }
-        }
-        refresh()
-    }
-
-    /**
-     * Measures the pose's photos, makes the best the session's shot `name` (with its record) and notes all of them
-     * in quality.json. The others are deleted, unless the screen was asked to keep them (keepBurst): then they stay
-     * in the session's "adaylar" folder. Not for the main thread.
-     */
-    private fun keepBest(session: File, name: String, label: String, files: List<File>, seconds: Double): JSONObject {
-        val started = System.nanoTime()
-        val measurer = meter ?: PhotoMeter(context).also { meter = it }
-        val measures = files.map { measurer.measure(it) }
-        val kept = PhotoMeter.best(measures)
-        val photo = File(session, "$name.jpg")
-        if (!files[kept].renameTo(photo)) throw IllegalStateException("${photo.name} yazılamadı")
-        val info = camera.describe(photo, label)
-        File(session, "$name.json").writeText(info.toString(2))
-        PhotoMeter.record(session, name, kept, measures, seconds)
-        if (!keepBurst) {
-            files.forEachIndexed { i, file -> if (i != kept) file.delete() }
-            File(session, "adaylar").let { if (it.list()?.isEmpty() == true) it.delete() }
-        }
-        Log.i("AvatarProto", "BURST %s: %d photos in %.2f s, scores %s, kept number %d (chosen in %.2f s)".format(Locale.US, name, files.size, seconds,
-            measures.joinToString(", ") { m -> m?.let { "%.2f".format(Locale.US, it.score) } ?: "no face" }, kept, (System.nanoTime() - started) / 1e9))
-        return info
-    }
-
-    private fun cancel() {
-        if (taken == 0) return onCancel()
+    fun cancel() {
+        if (camera.phase != FilmCamera.Phase.FILMING && camera.phase != FilmCamera.Phase.DONE) return onCancel()
         AlertDialog.Builder(context).setTitle("Çekimden çıkılsın mı?")
-            .setMessage("Bu çekimde çekilen $taken fotoğraf silinir.")
-            .setPositiveButton("Çık ve sil") { _, _ ->
-                folder.deleteRecursively()
-                onCancel()
-            }
-            .setNegativeButton("Devam et", null)
+            .setMessage("Bu çekimin videosu silinir.")
+            .setPositiveButton("Çık ve sil") { _, _ -> onCancel() }
+            .setNegativeButton("Vazgeç", null)
             .show()
     }
 
-    /** Brings the ring, the texts and the buttons up to date. */
+    /** Brings the ring, the words and the buttons up to date. */
     private fun refresh() {
-        val advice = advice
-        val turn = reading?.let { it.yaw - frontYaw }       // positive towards the right of the screen
-        val secondPart = side(-(firstSide ?: -1.0))
-        overlay.finished = done
-        // Views already taken, as parts of the ring.
-        overlay.done = when {
-            taken >= 3 -> ScanOverlay.Part.values().toSet()
-            taken == 2 -> setOf(ScanOverlay.Part.FRONT, side(firstSide ?: -1.0))
-            taken == 1 -> setOf(ScanOverlay.Part.FRONT)
+        val state = camera.state
+        val phase = camera.phase
+        val filming = phase == FilmCamera.Phase.FILMING
+        val done = phase == FilmCamera.Phase.DONE
+        val failed = phase == FilmCamera.Phase.FAILED
+        if (filming && state.part > lastPart) performHapticFeedback(HapticFeedbackConstants.CONFIRM)       // felt with the head turned away: this part is filmed
+        lastPart = if (filming) state.part else 0
+
+        overlay.part = if (done) FilmState.DONE else if (filming || phase == FilmCamera.Phase.SAVING) state.part else FilmState.FRONT
+        overlay.filming = filming
+        overlay.turned = state.turned
+        overlay.setProgress(if (filming) state.progress else 0f)
+        overlay.setMarker(if (filming && state.part <= FilmState.OTHER_SIDE && state.advice != FilmState.NO_FACE) ScanOverlay.place(state.turn) else null)
+        overlay.covered = failed
+        if (done && overlay.poster == null) camera.session?.let { overlay.poster = BitmapFactory.decodeFile(FilmInfo.poster(it).path) } else if (!done) overlay.poster = null
+        overlay.ways = when {
+            !filming -> emptySet()
+            state.part == FilmState.SIDE -> if (abs(state.turn) < 15) setOf(ScanOverlay.Way.LEFT, ScanOverlay.Way.RIGHT) else emptySet()
+            // The picture's right, when that is the side still to come, is the screen's left.
+            state.part == FilmState.OTHER_SIDE -> if (state.turn * -state.side < 15) setOf(if (state.side < 0) ScanOverlay.Way.LEFT else ScanOverlay.Way.RIGHT) else emptySet()
+            state.advice == FilmState.LOWER -> setOf(ScanOverlay.Way.DOWN)
+            state.advice == FilmState.RAISE -> setOf(ScanOverlay.Way.UP)
             else -> emptySet()
         }
-        // The views that can be taken now: their gates are lit.
-        val wantedParts = when {
-            done || problem != null -> emptySet()
-            step == FaceGuide.FRONT -> setOf(ScanOverlay.Part.FRONT)
-            step == FaceGuide.SIDE -> setOf(ScanOverlay.Part.LEFT, ScanOverlay.Part.RIGHT)
-            else -> setOf(secondPart)
-        }
-        overlay.wanted = wantedParts
-        // The gate that is filling: the one the pose is being held in, or the one whose photos are being taken.
-        overlay.holding = when {
-            capturing && shooting != null -> shooting
-            done || held <= 0f -> null
-            else -> stepPart()
-        }
-        overlay.setMarker(if (done) null else turn?.let { ScanOverlay.marker(it) })
-        // Arrows, until the head has begun to turn.
-        overlay.hints = if (step != FaceGuide.FRONT && !capturing && ready && turn != null && abs(turn) < 18) wantedParts else emptySet()
-        // Holding the pose fills the first part of the gate; the rest fills as the photos of the pose are taken, so
-        // that the gate is full, and green for good, only when the last of them is in. (A gate that was full when
-        // the hold ended was taken for "done" on the iPhone, and the person turned back during the photos.)
-        if (capturing && shooting != null) {
-            overlay.setProgress(HOLD_SHARE + (1 - HOLD_SHARE) * minOf((burstTaken + 1) / (BURST + 0.5f), 1f), 400)     // a photo takes about that long here
-        } else {
-            overlay.setProgress(HOLD_SHARE * held)
+
+        clock.visibility = if (filming) View.VISIBLE else View.INVISIBLE
+        clock.text = android.text.SpannableString("●  ${Ui.clock(state.seconds)}").apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb(255, 69, 58)), 0, 1, 0) }
+
+        // One short bar a part: green once filmed, white for the one being filmed now.
+        val now = if (done) FilmState.PARTS else if (filming) state.part else -1
+        if (marks.tag != now) {
+            marks.tag = now
+            marks.removeAllViews()
+            for (k in 0 until FilmState.PARTS) marks.addView(View(context).apply {
+                background = Ui.rounded(if (k < now) Ui.good else Color.argb(if (k == now) 230 else 56, 255, 255, 255), Ui.dp(context, 2).toFloat())
+            }, LayoutParams(Ui.dp(context, if (k == now) 26 else 16), Ui.dp(context, 4)).apply { setMargins(Ui.dp(context, 3), 0, Ui.dp(context, 3), 0) })
+            marks.contentDescription = if (now < 0) "Çekim başlamadı" else if (now >= FilmState.PARTS) "Bütün bölümler çekildi" else "Bölüm ${now + 1} / ${FilmState.PARTS}"
         }
 
-        title.text = when {
-            problem != null -> "Kamera kullanılamıyor"
-            done -> "Tarama tamamlandı"
-            capturing -> "Kıpırdamayın"                 // the photos of a pose take a second or two
-            step == FaceGuide.FRONT -> "Kameraya düz bakın"
-            step == FaceGuide.SIDE -> "Başınızı yavaşça yana çevirin"
-            else -> "Şimdi öbür yana çevirin"
+        title.text = when (phase) {
+            FilmCamera.Phase.FAILED -> "Çekim yapılamıyor"
+            FilmCamera.Phase.PREPARING -> "Kamera hazırlanıyor"
+            FilmCamera.Phase.FRAMING -> if (state.ready) "Hazırsınız" else "Yüzünüzü yerleştirin"
+            FilmCamera.Phase.FILMING -> Native.filmTitle(state.part)
+            FilmCamera.Phase.SAVING -> "Video kaydediliyor"
+            FilmCamera.Phase.DONE -> "Çekim tamamlandı"
         }
-        detail.text = problem ?: when {
-            done -> "Avatarınızı şimdi oluşturabilirsiniz"
-            captureError != null -> captureError
-            !ready -> "Kamera hazırlanıyor…"
-            // A few photos are taken at each pose and the best is kept: the head stays still until the last one.
-            capturing -> if (burstTaken < BURST) "Fotoğraf çekiliyor · ${minOf(burstTaken + 1, BURST)} / $BURST" else "En iyi kare seçiliyor"
-            // The advice that only repeats the title gives way to what the dot is for.
-            else -> advice.text.let { if (it == title.text.toString()) "Nokta parlak çizgilere gelince fotoğraf çekilir" else it }
+        detail.text = when (phase) {
+            FilmCamera.Phase.FAILED -> camera.problem
+            FilmCamera.Phase.PREPARING, FilmCamera.Phase.SAVING -> ""
+            FilmCamera.Phase.FRAMING -> if (camera.dim) "Işık az: yüzünüzü pencereye ya da lambaya dönün" else if (state.ready) "Başlayınca adım adım yönlendirileceksiniz" else Native.filmWords(state.advice)
+            FilmCamera.Phase.FILMING -> Native.filmWords(state.advice)
+            FilmCamera.Phase.DONE -> if (state.turned.count { it } * 10 < state.turned.size * 8) "Bazı açılar eksik kaldı; isterseniz baştan çekin" else "Avatarınızı şimdi oluşturabilirsiniz"
         }
         detail.setTextColor(when {
-            problem != null || done || !ready -> Color.argb(166, 255, 255, 255)
-            captureError != null -> Ui.caution
-            capturing -> Ui.good
-            advice is GuideAdvice.Good -> Ui.good
-            else -> Color.argb(166, 255, 255, 255)
+            phase == FilmCamera.Phase.FRAMING && camera.dim || filming && state.advice == FilmState.SLOWER -> Ui.caution
+            phase == FilmCamera.Phase.FRAMING && state.ready || filming && state.advice == FilmState.KEEP -> Ui.good
+            else -> Color.argb(if (filming) 191 else 166, 255, 255, 255)
         })
 
-        val wanted = if (done) "done" else if (problem != null) "none" else "shoot"
+        val wanted = when (phase) {
+            FilmCamera.Phase.PREPARING, FilmCamera.Phase.FRAMING -> "start" + state.ready
+            FilmCamera.Phase.FILMING -> "film" + state.maySkip + (state.part >= FilmState.BELOW)
+            else -> phase.name
+        }
         if (controls.tag != wanted) {
             controls.tag = wanted
             controls.removeAllViews()
-            when (wanted) {
-                "done" -> controls.addView(finishedControls())
-                "shoot" -> controls.addView(LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    addView(Ui.chip(context, "Elle çek", Color.argb(if (guide.available) 31 else 61, 255, 255, 255), Color.WHITE, Icon.Kind.CAMERA, 44).apply { setOnClickListener { shoot() } },
-                        LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(Ui.label(context, if (guide.available) "Beyaz noktayı parlak çizgilere getirip durun; fotoğraf kendiliğinden çekilir" else "Bu telefonda canlı ölçüm yok", 12f, Color.argb(128, 255, 255, 255)).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(Ui.dp(context, 12), Ui.dp(context, 8), Ui.dp(context, 12), 0)
-                    }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                })
-            }
+            controls.addView(when (phase) {
+                FilmCamera.Phase.PREPARING, FilmCamera.Phase.FRAMING -> startControls(phase == FilmCamera.Phase.FRAMING && state.ready)
+                FilmCamera.Phase.FILMING -> filmingControls(state)
+                FilmCamera.Phase.DONE -> doneControls()
+                FilmCamera.Phase.FAILED -> column { addView(Ui.secondaryButton(context, "Baştan başla", onDark = true).apply { setOnClickListener { camera.again() } }, LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+                else -> View(context)
+            }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        }
+
+        if (goAlone) {
+            if (phase == FilmCamera.Phase.FRAMING && state.ready) camera.start()
+            if (filming && state.maySkip) camera.skipPart()
+            if (done && !finished) { finished = true; postDelayed({ camera.session?.let(onFinish) }, 3000) }
         }
     }
 
-    private fun finishedControls() = LinearLayout(context).apply {
+    private fun column(fill: LinearLayout.() -> Unit) = LinearLayout(context).apply {
         orientation = VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
+        gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        minimumHeight = Ui.dp(context, 114)
+        fill()
+    }
+
+    private fun hint(text: String) = Ui.label(context, text, 12.5f, Color.argb(128, 255, 255, 255)).apply { gravity = Gravity.CENTER; setPadding(0, Ui.dp(context, 10), 0, 0) }
+
+    private fun startControls(ready: Boolean) = column {
+        val strength = if (ready) 255 else 90
+        addView(View(context).apply {
+            background = android.graphics.drawable.LayerDrawable(arrayOf(Ui.rounded(Color.TRANSPARENT, Ui.dp(context, 36).toFloat(), Color.argb(strength, 255, 255, 255), Ui.dp(context, 4)),
+                Ui.pressable(Color.argb(strength, 255, 69, 58), Ui.dp(context, 28).toFloat(), true))).apply { Ui.dp(context, 8).let { setLayerInset(1, it, it, it, it) } }
+            contentDescription = "Çekimi başlat"
+            isEnabled = ready
+            if (ready) setOnClickListener { camera.start() }
+        }, LayoutParams(Ui.dp(context, 72), Ui.dp(context, 72)))
+        addView(hint("Yaklaşık yarım dakika sürer; ses kaydedilmez"))
+    }
+
+    private fun filmingControls(state: FilmState) = column {
         addView(LinearLayout(context).apply {
-            layoutParams = LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-            for (name in shots.take(VIEWS)) addView(ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.argb(40, 255, 255, 255))
-                val file = File(folder, "$name.jpg")
-                kotlin.concurrent.thread {
-                    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
-                    post { setImageBitmap(bitmap) }
-                }
-            }, LayoutParams(Ui.dp(context, 54), Ui.dp(context, 72)).apply { setMargins(Ui.dp(context, 4), 0, Ui.dp(context, 4), 0) })
+            gravity = Gravity.CENTER
+            minimumHeight = Ui.dp(context, 44)
+            fun pill(text: String, icon: Icon.Kind, action: () -> Unit) = addView(Ui.chip(context, text, Color.argb(36, 255, 255, 255), Color.WHITE, icon, 44).apply { setOnClickListener { action() } },
+                LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(Ui.dp(context, 5), 0, Ui.dp(context, 5), 0) })
+            if (state.maySkip) pill("Bu bölümü geç", Icon.Kind.PLAY) { camera.skipPart() }
+            if (state.part >= FilmState.BELOW) pill("Burada bitir", Icon.Kind.STOP) { camera.finish() }
         })
-        addView(Ui.primaryButton(context, "Avatarı oluştur", Icon.Kind.SPARK, onDark = true).apply { setOnClickListener { onFinish(folder) } },
-            LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 12) })
-        addView(Ui.secondaryButton(context, "Baştan çek", onDark = true).apply {
-            setOnClickListener {
-                folder.deleteRecursively()
-                folder = newFolder()
-                shots.clear()
-                firstSide = null
-                frontYaw = 0.0
-                stillSince = 0L
-                settled = false
-                held = 0f
-                refresh()
-            }
-        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
+        addView(hint(if (state.part <= FilmState.OTHER_SIDE) "Başınız döndükçe geçtiğiniz çizgiler yeşile döner" else "Alttaki çizgiler dolunca sonraki bölüme geçilir"))
+    }
+
+    private fun doneControls() = column {
+        addView(Ui.primaryButton(context, "Avatarı oluştur", Icon.Kind.SPARK, onDark = true).apply { setOnClickListener { camera.session?.let { finished = true; onFinish(it) } } }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(Ui.secondaryButton(context, "Baştan çek", onDark = true).apply { setOnClickListener { camera.again() } }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (ready || width != camera.previewSize.width || height != camera.previewSize.height) return
-        camera.open(holder.surface) { error ->
-            ready = error == null
-            problem = error
-            Log.i("AvatarProto", "CAPTURE " + (error ?: "Hazır (fotoğraf ${camera.photoSize.width}×${camera.photoSize.height})"))
-            if (ready) guide.start(preview) { follow(it) }
-            refresh()
-        }
+        if (opened) return
+        opened = true
+        camera.open(preview)
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        ready = false
-        guide.stop()
-    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {}
 
-    /** Releases the camera; call when the screen is left. An unfinished capture with no photo leaves nothing behind. */
+    /** Releases the camera; call when the screen is left. A film that was not taken on to an avatar is deleted. */
     fun close() {
-        ready = false
-        guide.close()
+        if (camera.phase == FilmCamera.Phase.DONE && !finished) camera.session?.deleteRecursively()
         camera.close()
-        if (!capturing) meter?.close()          // while a pose is being chosen the meter is still at work; it goes with the screen then
-        meter = null
-    }
-
-    private companion object {
-        const val VIEWS = FaceGuide.VIEWS
-        const val BURST = 3                 // photos taken at each pose; the one that scores highest is kept
-        const val HOLD_SECONDS = 0.9
-        const val HOLD_SECONDS_SIDE = 0.5
-        const val SETTLE_SECONDS = 1.2      // how long the head has to stand still, wherever it is, to count as settled there (FaceGuide.advice)
-        const val HOLD_SHARE = 0.25f        // how much of a gate holding the pose fills; the photos fill the rest
-        const val GRACE_NANOS = 350_000_000L
     }
 }

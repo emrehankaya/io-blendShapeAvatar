@@ -20,7 +20,8 @@ import java.nio.ByteOrder
  * Prepares a capture session for the shared C++ code: upright photos, the face's landmarks and
  * the facial-skin mask, all written to one pack file (core/include/avatar_core_capture.h).
  *
- * A session is a folder of shots, three files each, as the iPhone capture app writes them:
+ * A session is a folder of shots, three files each, as VideoFrames takes them from a video
+ * (or as earlier versions photographed them):
  * NN_label.jpg, NN_label.json (sizes, lens values, how to turn the photo upright) and, when
  * the phone measured depth, NN_label.depth. The steps mirror avatarproto/capture.py and
  * avatarproto/landmarks.py on the Mac and AvatarPipeline.swift on the iPhone.
@@ -112,13 +113,13 @@ object CapturePipeline {
 
         val landmarker = timed("modelleri yükleme") {
             FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
-                .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
+                .setBaseOptions(Models.options(context, Models.FACE).build())
                 .setRunningMode(RunningMode.IMAGE).setNumFaces(1)
                 .setMinFaceDetectionConfidence(0.3f).setMinFacePresenceConfidence(0.3f).build())
         }
         val segmenter = timed("modelleri yükleme") {
             ImageSegmenter.createFromOptions(context, ImageSegmenter.ImageSegmenterOptions.builder()
-                .setBaseOptions(BaseOptions.builder().setModelAssetPath("selfie_multiclass.tflite").build())
+                .setBaseOptions(Models.options(context, Models.SEGMENTER).build())
                 .setRunningMode(RunningMode.IMAGE).setOutputConfidenceMasks(true).setOutputCategoryMask(false).build())
         }
         val normals = normalModel?.let { file -> timed("normal modelini yükleme") { NormalModel(file, threads, provider) } }
@@ -127,6 +128,8 @@ object CapturePipeline {
         val wide = metas.size > 3
         try {
             entries += Entry("view_count", 1, intArrayOf(1), ints(metas.size))
+            // The avatars made from a video have no hair for now (its mask still keeps the hair out of the skin's texture).
+            if (FilmInfo.load(folder) != null) entries += Entry("hair", 1, intArrayOf(1), ints(0))
             entries += Entry("texture_reach", 0, intArrayOf(1), floats(floatArrayOf(if (wide) WIDE_REACH_M else SIDE_REACH_M)))
             entries += Entry("texture_below_chin", 0, intArrayOf(1), floats(floatArrayOf(BELOW_CHIN_M)))
             if (wide) entries += Entry("texture_detail_sigma", 0, intArrayOf(1), floats(floatArrayOf(DETAIL_BLUR_TEXELS)))

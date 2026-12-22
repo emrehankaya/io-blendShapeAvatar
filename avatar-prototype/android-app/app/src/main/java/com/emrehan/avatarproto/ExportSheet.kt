@@ -25,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.VideoView
+import com.emrehan.avatarproto.studio.SpeechModel
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
 import java.io.File
@@ -50,10 +51,13 @@ class ExportSheet(
     private val sceneLabel: String,
     private val clipName: String,
     private val wav: File,
+    private val look: VideoExport.Look,
+    private val network: SpeechModel.Network,
     private val mute: Boolean = false,
     start: VideoExport.Shape? = null,
     private val dumpFrames: Set<Int> = emptySet(),
     private val onWorking: (Boolean) -> Unit,
+    private val onMade: (File) -> Unit,
     private val onClosed: () -> Unit,
 ) {
     private enum class Phase { IDLE, WORKING, DONE, FAILED }
@@ -67,7 +71,6 @@ class ExportSheet(
     private var shape = start ?: VideoExport.Shape.PORTRAIT
     private var failure = ""
     private var outcome: VideoExport.Outcome? = null
-    private var saved: Uri? = null                  // the finished video's copy among the phone's videos
     private var player: VideoView? = null
     private var clipSeconds = 0.0
     @Volatile private var stop = false
@@ -155,7 +158,6 @@ class ExportSheet(
         if (isWorking) return
         phase = Phase.WORKING
         outcome = null
-        saved = null
         stop = false
         stopReason = null
         show()
@@ -168,14 +170,12 @@ class ExportSheet(
             var cancelled = false
             try {
                 val closures = File(wav.parentFile, "$clipName.closures.json")
-                val info = DoubleArray(7)
-                val take = Native.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
-                    "$res/blendshapes.txt", "$res/rig.txt", "$res/speech_model.txt", "", info)
+                val take = SpeechModel.take(res, network, wav, closures.takeIf { it.exists() }, "", DoubleArray(7))?.rows
                 val rate = IntArray(1)
                 val samples = Native.wavSamples(wav.absolutePath, rate)
                 if (take == null || samples == null) throw VideoExport.Failure("Ses işlenemedi.")
                 result = VideoExport.run(avatar, res, scene, shapeNames, take, 30.0, samples, rate[0], shape,
-                    VideoExport.file(shared, avatar, clipName, scene, shape), dumpFrames, VideoExport.checkFolder(shared)) { done, all ->
+                    VideoExport.file(shared, avatar, clipName, scene, shape), look, dumpFrames, VideoExport.checkFolder(shared)) { done, all ->
                     if (done % 3 == 0 || done == all) {
                         val elapsed = (System.nanoTime() - began) / 1e9
                         body.post { note(done, all, elapsed) }
@@ -202,6 +202,7 @@ class ExportSheet(
                     else -> Phase.FAILED
                 }
                 failure = problem ?: reason ?: ""
+                result?.let { onMade(it.file) }
                 onWorking(false)
                 if (!closed) show()
             }
@@ -262,7 +263,7 @@ class ExportSheet(
             }, 10), LinearLayout.LayoutParams(Ui.dp(context, 52), Ui.dp(context, 64)))
             addView(column().apply {
                 addView(Ui.label(context, Ui.clipName(clipName), 17f, bold = true).apply { maxLines = 1 })
-                addView(Ui.label(context, (if (clipSeconds > 0) Ui.clock(clipSeconds) + " · " else "") + "$sceneLabel sahnesi", 13f, Ui.secondary(context))
+                addView(Ui.label(context, (if (clipSeconds > 0) Ui.clock(clipSeconds) + " · " else "") + "$sceneLabel sahnesi" + (look.head?.let { " · baş: " + it.turkish.lowercase(Locale("tr", "TR")) } ?: ""), 13f, Ui.secondary(context))
                     .apply { setPadding(0, Ui.dp(context, 3), 0, 0) })
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(context, 14) })
         })
@@ -405,13 +406,7 @@ class ExportSheet(
         addView(Ui.primaryButton(context, "Paylaş", Icon.Kind.SHARE).apply {
             alpha = if (canSave) 1f else 0.4f
             setOnClickListener {
-                val uri = inGallery(made) ?: return@setOnClickListener
-                note.text = "Videonun bir kopyası galeriye (Movies › Avatar Prototip) kaydedildi."
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "video/mp4"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, "Avatar videosu"))
+                if (share(context, made.file)) note.text = "Videonun bir kopyası galeriye (Movies › Avatar Prototip) kaydedildi."
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 14) })
         addView(LinearLayout(context).apply {
@@ -420,7 +415,7 @@ class ExportSheet(
                 maxLines = 1
                 alpha = if (canSave) 1f else 0.4f
                 setOnClickListener {
-                    if (inGallery(made) != null) {
+                    if (inGallery(context, made.file) != null) {
                         note.text = "Galeriye kaydedildi: Movies › Avatar Prototip › ${made.file.name}"
                         text = "Kaydedildi"
                     }
@@ -436,33 +431,6 @@ class ExportSheet(
                 }
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(context, 10) })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
-    }
-
-    /**
-     * The finished video's copy among the phone's own videos (Movies/Avatar Prototip), made the first time it is
-     * asked for: other apps can be handed that copy, the app's own folder is closed to them. Null when it could
-     * not be made (and on Android 9, where this needs a permission the app does not ask for).
-     */
-    private fun inGallery(made: VideoExport.Outcome): Uri? {
-        saved?.let { return it }
-        if (Build.VERSION.SDK_INT < 29) return null
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, made.file.name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Avatar Prototip")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }) ?: return null
-        return try {
-            resolver.openOutputStream(uri)?.use { out -> made.file.inputStream().use { it.copyTo(out) } } ?: throw IllegalStateException("no stream")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            saved = uri
-            uri
-        } catch (e: Exception) {
-            Log.i("AvatarProto", "VIDEO could not be copied to the gallery: ${e.message}")
-            runCatching { resolver.delete(uri, null, null) }
-            null
-        }
     }
 
     // ---- failed
@@ -482,5 +450,47 @@ class ExportSheet(
                 show()
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
+    }
+
+    companion object {
+        private val saved = HashMap<String, Uri>()          // the videos' copies among the phone's videos, by file
+
+        /**
+         * The finished video's copy among the phone's own videos (Movies/Avatar Prototip), made the first time it is
+         * asked for: other apps can be handed that copy, the app's own folder is closed to them. Null when it could
+         * not be made (and on Android 9, where this needs a permission the app does not ask for).
+         */
+        private fun inGallery(context: Context, file: File): Uri? {
+            saved[file.path + file.lastModified()]?.let { return it }
+            if (Build.VERSION.SDK_INT < 29) return null
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Avatar Prototip")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }) ?: return null
+            return try {
+                resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: throw IllegalStateException("no stream")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                saved[file.path + file.lastModified()] = uri
+                uri
+            } catch (e: Exception) {
+                Log.i("AvatarProto", "VIDEO could not be copied to the gallery: ${e.message}")
+                runCatching { resolver.delete(uri, null, null) }
+                null
+            }
+        }
+
+        /** Offers a finished video to the phone's other apps, by way of its copy in the gallery. False when that cannot be made. */
+        fun share(context: Context, file: File): Boolean {
+            val uri = inGallery(context, file) ?: return false
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Avatar videosu"))
+            return true
+        }
     }
 }

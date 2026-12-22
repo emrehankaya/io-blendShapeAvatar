@@ -50,6 +50,12 @@ object VideoExport {
         val bytes: Long,
     )
 
+    /**
+     * How the avatar is shown in the video: the camera's distance, the head's motion with the speech (null: a still head)
+     * and the light, as the cards set them.
+     */
+    class Look(val framing: Double = 1.0, val head: com.emrehan.avatarproto.studio.HeadStyle? = null, val headAmount: Float = 1f, val lighting: FloatArray? = null)
+
     class Failure(message: String) : Exception(message)
     class Cancelled : Exception()
 
@@ -79,7 +85,7 @@ object VideoExport {
      * the file against what was drawn.
      */
     fun run(avatar: File, resources: String, scene: String, shapeNames: Array<String>, take: FloatArray, fps: Double,
-            samples: FloatArray, sampleRate: Int, shape: Shape, to: File, dumpFrames: Set<Int> = emptySet(), dumpTo: File? = null,
+            samples: FloatArray, sampleRate: Int, shape: Shape, to: File, look: Look = Look(), dumpFrames: Set<Int> = emptySet(), dumpTo: File? = null,
             progress: (Int, Int) -> Boolean = { _, _ -> true }): Outcome {
         val started = System.nanoTime()
         val width = shape.width
@@ -130,7 +136,8 @@ object VideoExport {
             // The avatar, off screen, and the face controller the screen uses too.
             renderer = Native.createOffscreenRenderer(width, height)
             if (renderer == 0L) throw Failure("Çizim başlatılamadı.")
-            Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "")?.let { throw Failure("Çizim hazırlanamadı: $it") }
+            Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "framing ${look.framing}")?.let { throw Failure("Çizim hazırlanamadı: $it") }
+            look.lighting?.let { if (it.size == 9) Native.setLighting(renderer, it) }
             face = Native.createFace(shapeNames)
             Native.setFaceSpeech(face, take, fps)
 
@@ -195,6 +202,7 @@ object VideoExport {
             }
 
             val weights = FloatArray(shapes)
+            val head = FloatArray(6)
             val picture = if (dumpFrames.isNotEmpty() && dumpTo != null) ByteArray(width * height * 4) else null
             var secondsDrawing = 0.0
             for (i in 0 until frameCount) {
@@ -207,6 +215,10 @@ object VideoExport {
                 // Frame n of the take covers audio time [n / fps, (n + 1) / fps): ask for the middle of it. Before the
                 // speech begins the face rests.
                 Native.faceWeights(face, t, if (i >= lead) (i - lead + 0.5) / fps else -1.0, weights)
+                look.head?.let {
+                    Native.faceHead(face, it.ordinal, look.headAmount, head)
+                    Native.setHeadPose(renderer, head[0], head[1], head[2])
+                }
                 val wanted = picture != null && i in dumpFrames
                 val drawn = Native.drawFrameYuv(renderer, weights, sway(t), width, height,
                     planes[0].buffer, planes[0].rowStride, planes[1].buffer, planes[1].rowStride, planes[1].pixelStride,
@@ -265,7 +277,8 @@ object VideoExport {
 
     /**
      * By how many samples the encoded sound comes out late: the first seconds are decoded again and laid over the
-     * clip at every delay up to 4096 samples (in steps of 4); the delay at which they agree best is the answer.
+     * clip at every delay up to 4096 samples (in steps of 4, looking at every fourth sample: both are thinned alike, and
+     * the whole of it took nine seconds on the Galaxy A56); the delay at which they agree best is the answer.
      * 2048 (what the Galaxy A56's encoder does) when the two never agree, e.g. for a clip that begins with silence.
      */
     private fun soundDelay(encoded: Sound, sound: FloatArray, rate: Int): Int {
@@ -331,14 +344,14 @@ object VideoExport {
             decoder.release()
         }
         var energy = 0.0
-        for (i in 0 until wanted) energy += sound[i] * sound[i]
+        for (i in 0 until wanted step 4) energy += sound[i] * sound[i]
         var best = fallback
         var bestScore = 0.5         // below this the two do not agree anywhere
         var lag = 0
         while (lag <= 4096 && lag + wanted <= filled) {
             var dot = 0.0
             var other = 0.0
-            for (i in 0 until wanted) {
+            for (i in 0 until wanted step 4) {
                 val d = decoded[lag + i]
                 dot += sound[i] * d
                 other += d * d

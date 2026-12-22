@@ -16,6 +16,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.emrehan.avatarproto.studio.FaceInputs
+import com.emrehan.avatarproto.studio.Speech
+import com.emrehan.avatarproto.studio.Take
 import com.emrehan.avatarproto.ui.Ui
 import java.io.File
 import java.nio.ByteBuffer
@@ -26,14 +29,23 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
 /**
  * The app: one screen at a time (the same flow as the iPhone app's ContentView.swift).
  *
- *   home (the chosen avatar, alive)  ->  capture  ->  processing  ->  the speaking avatar
+ *   home (the chosen avatar, alive)  ->  a new avatar (film or pick a video)  ->  processing  ->  the speaking avatar
  *
  * Without arguments the app opens on the home screen. For checks from a computer:
- *   adb shell am start -n com.emrehan.avatarproto/.MainActivity --ei capture 1     opens the camera (--ez guidelog true: every
- *                                    measurement of the guidance goes to the log as a GUIDEALL line)
+ *   adb shell am start -n com.emrehan.avatarproto/.MainActivity --ei capture 1     opens the camera. With --es filmtest <file>
+ *                                    a video in the app folder is played in the camera's place and the camera stays shut (FILMGUIDE
+ *                                    lines); --ez filmgo true starts and goes on to the avatar without a touch
+ *   ... --ei new 1                   the screen before it
+ *   ... --es bring <file>            makes a session of a video in the app folder, as picking it in the gallery does, and its avatar
  *   ... --es process <session>       makes the avatar from the capture session <app folder>/<session> (the app makes the folder
  *                                    if it is missing: one made with adb cannot be listed). --ez nodepth true uses the photos
  *                                    only; --ez nonormals true leaves the normal model out. Prints PROCESS lines.
+ *   ... --es avatar <folder>         chooses the avatar to show, with any of the others
+ *   ... --ei speak 1                 the chosen avatar's screen, silent. With this, speech, mirror or video: --es card mood|headMotion|
+ *                                    scene|performance|light|head|speech|weights|export goes to that card, --ez wide true gives
+ *                                    the avatar the whole screen
+ *   ... --es import mac_<name>       makes the folders <app folder>/mac_<name>/avatar, for an avatar of the Mac app's to be pushed
+ *                                    into with adb (the app cannot read folders adb has made)
  *   ... --es speech <clip>           the chosen avatar speaks that clip (--ef volume 0 plays it silently); leaves
  *                                    speech_take.pack in the app folder for tools/compare_speech.py. --ez stream true hands
  *                                    the clip over in pieces, as a voice service would (STREAM lines); --ez stall true stops
@@ -50,10 +62,8 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    --ez trackgpu true: the measurement's models on the graphics chip
  *                                    --ef rate 30: ask the display for that many frames a second instead of 60
  *                                    (--ef rate 0: leave the display alone, 120 on a 120 Hz screen)
- *   ... --es guidetest <folder>      runs the capture guidance's face measurement on the photos in <app folder>/<folder>
- *   ... --es photoquality <folder>   scores the photos in <app folder>/<folder> with the code the capture uses to keep the
- *                                    best of the several it takes at each pose (QUALITY lines); no camera
- *   ... --ei capture 1 --ez keepburst true   the capture keeps the photos it did not choose, in the session's "adaylar" folder
+ *   ... --es photoquality <folder>   scores the photos in <app folder>/<folder> with the code that chooses a video's frames
+ *                                    (QUALITY lines); no camera
  *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines).
  *                                    --es mirrorpictures <folder>: it follows the stored pictures in <app folder>/<folder>
  *                                    (a mirror recording's pictures) instead, and the camera stays shut, unless
@@ -88,7 +98,10 @@ class MainActivity : Activity(), Navigator {
         shared = getExternalFilesDir(null) ?: filesDir
         resourcesPath = unpackAssets().absolutePath
         shapeNames = File(resourcesPath, "blendshapes.txt").readLines().filter { it.isNotBlank() }.toTypedArray()
+        intent.getStringExtra("import")?.let { name -> if (name.startsWith("mac_") && '/' !in name) Log.i("AvatarProto", "IMPORT $name: " + if (File(File(shared, name), "avatar").mkdirs()) "ready" else "there already") }
+        File(shared, "Sesler").mkdirs()
         library = AvatarLibrary(this, shared)
+        intent.getStringExtra("avatar")?.let { library.selectedId = it }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
@@ -100,16 +113,16 @@ class MainActivity : Activity(), Navigator {
         AvatarView.framesAhead = intent.getIntExtra("ahead", AvatarView.framesAhead)     // --ei ahead N: frames on their way at once (0: no limit)
         val session = intent.getStringExtra("process")
         val clip = intent.getStringExtra("speech")
-        val guideFolder = intent.getStringExtra("guidetest")
         when {
             perfSeconds > 0 || intent.getIntExtra("live", 0) > 0 -> showMeasured(perfSeconds)
             session != null -> process(File(shared, session).apply { mkdirs() })
             clip != null -> library.current?.avatar?.let { showSpeaking(it, clip) } ?: run { tools(); say("SPEECH error: avatar yok, önce bir çekimden avatar oluşturun") }
-            intent.getIntExtra("mirror", 0) > 0 -> library.current?.avatar?.let { showSpeaking(it, null) } ?: run { tools(); say("LIVE error: avatar yok, önce bir çekimden avatar oluşturun") }
+            intent.getIntExtra("mirror", 0) > 0 || intent.getIntExtra("speak", 0) > 0 -> library.current?.avatar?.let { showSpeaking(it, null) } ?: run { tools(); say("LIVE error: avatar yok, önce bir çekimden avatar oluşturun") }
             intent.getStringExtra("livetest") != null -> { tools(); inBackground { liveTest(intent.getStringExtra("livetest")!!) } }
             intent.getStringExtra("mirrortest") != null -> { tools(); inBackground { mirrorTest(intent.getStringExtra("mirrortest")!!) } }
             intent.getIntExtra("selftest", 0) > 0 -> { tools(); inBackground { selfTest() } }
-            guideFolder != null -> { tools(); inBackground { guideTest(guideFolder) } }
+            intent.getStringExtra("bring") != null -> { tools(); inBackground { bring(File(shared, intent.getStringExtra("bring")!!)) } }
+            intent.getIntExtra("new", 0) > 0 -> newAvatar()
             intent.getStringExtra("photoquality") != null -> { tools(); inBackground { photoQuality(intent.getStringExtra("photoquality")!!) } }
             intent.getIntExtra("thumbs", 0) > 0 -> { tools(); inBackground { redrawThumbnails() } }
             intent.getIntExtra("capture", 0) > 0 -> capture()
@@ -161,20 +174,23 @@ class MainActivity : Activity(), Navigator {
         show(HomeScreen(this, library, resourcesPath, shapeNames, this), lightBars = !Ui.dark(this))
     }
 
+    /** A new avatar: film a video, or pick one. */
+    override fun newAvatar() = show(NewAvatarScreen(this, shared, onFilm = { capture() }, onVideo = { process(it) }, onBack = { home() }), lightBars = !Ui.dark(this))
+
     /** The camera screen; asks for the camera permission the first time. */
-    override fun capture() {
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+    private fun capture() {
+        val standIn = intent.getStringExtra("filmtest")?.let { File(shared, it) }
+        if (standIn == null && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1)
         }
-        show(CaptureScreen(this, shared, onFinish = { folder -> process(folder) }, onCancel = { home() },
-            logGuide = intent.getBooleanExtra("guidelog", false), keepBurst = intent.getBooleanExtra("keepburst", false)), lightBars = false)
+        show(CaptureScreen(this, shared, onFinish = { folder -> process(folder) }, onCancel = { newAvatar() }, standIn = standIn, goAlone = intent.getBooleanExtra("filmgo", false)), lightBars = false)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (requestCode == 2) {             // asked by the avatar screen's mirror
-            if (granted) (screen as? SpeakingScreen)?.cameraGranted()
+            (screen as? SpeakingScreen)?.cameraAnswered(granted)
             return
         }
         if (granted) capture()
@@ -189,23 +205,24 @@ class MainActivity : Activity(), Navigator {
                 library.reload()
                 library.selectedId = session.name
                 showSpeaking(avatar, null)
-            }, onRetake = { capture() }, onClose = { home() }), lightBars = !Ui.dark(this))
+            }, onRetake = { newAvatar() }, onClose = { home() }), lightBars = !Ui.dark(this))
     }
 
     override fun speak(avatar: File) = showSpeaking(avatar, null)
 
     private fun showSpeaking(avatar: File, autoplay: String?) {
-        show(SpeakingScreen(this, avatar, resourcesPath, shapeNames, clips(), this, autoplay,
-            volume = intent.getFloatExtra("volume", 1f), dump = if (autoplay != null) File(shared, "speech_take.pack").absolutePath else "",
-            startMirror = intent.getIntExtra("mirror", 0) > 0, streamed = intent.getBooleanExtra("stream", false),
-            stall = intent.getBooleanExtra("stall", false), shared = shared, video = VideoExport.Shape.named(intent.getStringExtra("video")),
+        show(SpeakingScreen(this, avatar, resourcesPath, shapeNames, shared, this, SpeakingScreen.Options(
+            autoplay = autoplay, volume = intent.getFloatExtra("volume", 1f), dump = if (autoplay != null) File(shared, "speech_take.pack").absolutePath else "",
+            streamed = intent.getBooleanExtra("stream", false), stall = intent.getBooleanExtra("stall", false),
+            card = intent.getStringExtra("card"), wide = intent.getBooleanExtra("wide", false),
+            mirror = intent.getIntExtra("mirror", 0) > 0, mirrorPictures = intent.getStringExtra("mirrorpictures"), cameraTest = intent.getStringExtra("cameratest"),
+            video = VideoExport.Shape.named(intent.getStringExtra("video")),
             videoFrames = (intent.getStringExtra("videoframes") ?: "").split(",").mapNotNull { it.trim().toIntOrNull() }.toSet(),
             overlay = when (intent.getStringExtra("overlay")) {
                 "points" -> FaceOverlayView.Kind.POINTS
                 "values" -> FaceOverlayView.Kind.VALUES
                 else -> FaceOverlayView.Kind.NONE
-            }, clay = intent.getBooleanExtra("clay", false), mirrorPictures = intent.getStringExtra("mirrorpictures"),
-            cameraTest = intent.getStringExtra("cameratest"), quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n")), lightBars = false)
+            }, clay = intent.getBooleanExtra("clay", false), quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n"))), lightBars = false)
     }
 
     /** The developer screen: the self test and a log of what ran. */
@@ -241,9 +258,17 @@ class MainActivity : Activity(), Navigator {
         if (busy) return
         when (screen) {
             is HomeScreen -> finish()
+            is CaptureScreen -> (screen as CaptureScreen).cancel()
             is ProcessingScreen -> Unit         // nowhere to go while the avatar is being made; a failure offers its own ways out
+            is SpeakingScreen -> if (!(screen as SpeakingScreen).goBack()) home()
             else -> home()
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SpeakingScreen.PICK_SOUND && resultCode == RESULT_OK) data?.data?.let { (screen as? SpeakingScreen)?.soundPicked(it) }
+        if (requestCode == NewAvatarScreen.PICK_VIDEO && resultCode == RESULT_OK) data?.data?.let { (screen as? NewAvatarScreen)?.videoPicked(it) }
     }
 
     @Deprecated("Android 12 and older call this; newer versions use the callback registered in onCreate")
@@ -288,13 +313,12 @@ class MainActivity : Activity(), Navigator {
         return filesDir
     }
 
-    /** Speech clips by name: the ones shipped in the app, and any .wav copied into the app's folder. */
-    private fun clips(): Map<String, File> =
-        listOf(File(resourcesPath), shared)
-            .flatMap { dir -> dir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) }?.toList() ?: emptyList() }
-            .associateBy { it.nameWithoutExtension }.toSortedMap()
-
     // ---- checks from a computer
+
+    private fun bring(file: File) {
+        val made = runCatching { FilmInfo.bring(file.name, shared) { file.copyTo(it) } }
+        made.onSuccess { say("BRING ${file.name} -> ${it.name}"); runOnUiThread { busy = false; process(it) } }.onFailure { say("BRING error: ${it.message}") }
+    }
 
     /** Every avatar's small picture, drawn again (after the drawing has changed: eyes, lashes). */
     private fun redrawThumbnails() {
@@ -319,10 +343,15 @@ class MainActivity : Activity(), Navigator {
         }
         val raw = File(resourcesPath, "speech_demo.f32").readBytes()
         val floats = ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        val frames = Array(raw.size / 4 / shapeNames.size) { f -> FloatArray(shapeNames.size) { floats.get(f * shapeNames.size + it) } }
+        val rows = FloatArray(raw.size / 4 / shapeNames.size * shapeNames.size) { floats.get(it) }
         val monitor = if (seconds > 0) PerformanceMonitor(this, seconds) else null
         val quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n")      // e.g. --es quality "msaa 1;shadowtype pcf"
-        val view = AvatarView(this, avatar.absolutePath, resourcesPath, "ev", frames, shapeNames, quality,
+        val inputs = FaceInputs().apply {
+            speech = Speech(Take(rows, rows.size / shapeNames.size, shapeNames.size), null)
+            mood = null                 // as it was measured until now: the speech and the blinks alone
+            headStyle = null
+        }
+        val view = AvatarView(this, avatar.absolutePath, resourcesPath, "ev", inputs, shapeNames, 1.0, quality,
             force = intent.getBooleanExtra("force", true), frameRate = intent.getFloatExtra("rate", AvatarView.DEFAULT_FRAME_RATE)) { drawn, time -> monitor?.frame(drawn, time) }
         val scale = intent.getFloatExtra("scale", 1f)                                   // e.g. --ef scale 0.75: draw smaller, let the screen enlarge it
         if (scale < 1f) view.holder.setFixedSize((resources.displayMetrics.widthPixels * scale).toInt(), (resources.displayMetrics.heightPixels * scale).toInt())
@@ -409,40 +438,6 @@ class MainActivity : Activity(), Navigator {
         }
         face.close()
         say("LIVETEST done")
-    }
-
-    /**
-     * The capture guidance's face measurement on saved photos: every .jpg in <app folder>/<folder>,
-     * upright and as small as the live picture, through the same code the camera screen uses.
-     */
-    private fun guideTest(folder: String) {
-        val dir = File(shared, folder).apply { mkdirs() }
-        val photos = (dir.listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
-        if (photos.isEmpty()) return say("GUIDETEST error: ${dir.path} içinde .jpg yok; fotoğrafları oraya kopyalayıp yeniden başlatın")
-        val guide = FaceGuide(this)
-        // With the three photos of a capture, in the order they were taken, the advice each would get at its step is
-        // printed too, as the capture screen works it out (what the front and the first side shot read counts for
-        // the later ones). A stored photo is not a mirror, as the preview is: only the signs differ.
-        var frontYaw = 0.0
-        var firstSide: Double? = null
-        for ((index, photo) in photos.withIndex()) {
-            var bitmap = BitmapFactory.decodeFile(photo.path, BitmapFactory.Options().apply { inSampleSize = 4 }) ?: continue
-            val turn = when (runCatching { android.media.ExifInterface(photo.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
-                6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
-            }
-            if (turn != 0f) bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
-            val small = Bitmap.createScaledBitmap(bitmap, 240, 320, true)
-            val r = guide.read(small)
-            var told = ""
-            if (photos.size == FaceGuide.VIEWS) {
-                if (r != null && index == FaceGuide.FRONT) frontYaw = r.yaw.coerceIn(-8.0, 8.0)
-                if (r != null && index == FaceGuide.SIDE && kotlin.math.abs(r.yaw - frontYaw) > 8) firstSide = if (r.yaw > frontYaw) 1.0 else -1.0
-                told = "; step ${index + 1}: " + FaceGuide.advice(index, r, true, firstSide, frontYaw).text
-            }
-            say("GUIDETEST ${photo.name}: " + (r?.let { "yaw %.1f pitch %.1f roll %.1f height %.2f centre %.2f,%.2f".format(it.yaw, it.pitch, it.roll, it.height, it.centerX, it.centerY) } ?: "no face") + told)
-        }
-        guide.close()
-        say("GUIDETEST done")
     }
 
     /** Scores the photos in a folder as the capture does when it keeps the best of a pose's several (PhotoMeter). No camera. */

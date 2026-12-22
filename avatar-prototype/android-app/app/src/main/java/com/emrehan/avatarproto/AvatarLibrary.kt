@@ -2,6 +2,8 @@ package com.emrehan.avatarproto
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.emrehan.avatarproto.ui.Ui
+import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
@@ -12,14 +14,22 @@ import java.util.Locale
  * The capture sessions in the app's folder and their avatars (the same arrangement as the iPhone
  * app's AvatarLibrary.swift): every avatar lives in its own session's folder, capture_…/avatar/,
  * and stays there until the session is deleted, so every avatar that was made can be shown again.
+ * An avatar the Mac app made from a video can be put here too: its folder, named mac_..., with the avatar/ folder and
+ * info.json (tools/mac_make_avatar.py). It has no photographs of its own, so it cannot be made again on the phone.
  */
 class AvatarLibrary(private val context: Context, val root: File) {
     /** One capture session, with or without a finished avatar. */
-    class Entry(val folder: File, val date: Date, val photos: List<File>, val avatar: File?, val thumbnail: File?) {
+    class Entry(val folder: File, val date: Date, val photos: List<File>, val avatar: File?, val thumbnail: File?, val name: String? = null,
+                val film: FilmInfo? = null) {      // the video it is made from (since 21 December 2026; photographed before)
         val id: String get() = folder.name
+        val fromMac get() = folder.name.startsWith("mac_")
+        /** What the entry is called: its name, or the day it was made. */
+        val title: String get() = name ?: Ui.day(date)
         /** What stands for this entry in a list: the avatar's own picture, or the front photo until there is one. */
-        val picture: File? get() = thumbnail ?: photos.firstOrNull()
-        val summary: String get() = "${photos.size} fotoğraf"
+        val picture: File? get() = thumbnail ?: photos.firstOrNull() ?: film?.let { FilmInfo.poster(folder) }
+        val summary: String get() = if (fromMac) "Mac'te videodan · " + Ui.day(date)
+            else (if (name == null) "" else Ui.day(date) + " · ") +
+                (film?.let { (if (it.filmed) "telefonda çekilen videodan · " else "galerideki videodan · ") + Ui.clock(it.seconds) } ?: "${photos.size} fotoğraf")
     }
 
     var entries: List<Entry> = emptyList()
@@ -44,18 +54,43 @@ class AvatarLibrary(private val context: Context, val root: File) {
 
     fun reload() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-        entries = (root.listFiles { f -> f.isDirectory && f.name.startsWith("capture_") } ?: emptyArray()).mapNotNull { folder ->
+        entries = (root.listFiles { f -> f.isDirectory && (f.name.startsWith("capture_") || f.name.startsWith("mac_")) } ?: emptyArray()).mapNotNull { folder ->
+            if (folder.name.startsWith("mac_")) return@mapNotNull fromMac(folder)
             val files = folder.listFiles() ?: return@mapNotNull null
             if (files.isEmpty()) {              // a capture that was opened and never shot
                 folder.delete()
                 return@mapNotNull null
             }
             val photos = files.filter { it.name.endsWith(".jpg", ignoreCase = true) }.sortedBy { it.name }
-            if (photos.isEmpty()) return@mapNotNull null
+            val film = FilmInfo.load(folder)
+            if (photos.isEmpty() && film == null) return@mapNotNull null
             val avatar = File(folder, "avatar").takeIf { File(it, "avatar.job").exists() }
             val date = runCatching { stamp.parse(folder.name.removePrefix("capture_")) }.getOrNull() ?: Date(folder.lastModified())
-            Entry(folder, date, photos, avatar, avatar?.let { File(it, "thumb.png") }?.takeIf { it.exists() })
+            Entry(folder, date, photos, avatar, avatar?.let { File(it, "thumb.png") }?.takeIf { it.exists() }, named(info(folder)), film)
         }.sortedByDescending { it.date }
+    }
+
+    private fun info(folder: File): JSONObject = runCatching { JSONObject(File(folder, "info.json").readText()) }.getOrDefault(JSONObject())
+    private fun named(info: JSONObject): String? = info.optString("name").trim().takeIf { it.isNotEmpty() }
+
+    private fun fromMac(folder: File): Entry? {
+        val avatar = File(folder, "avatar").takeIf { File(it, "avatar.job").exists() } ?: return null
+        val info = info(folder)
+        val made = runCatching { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(info.optString("created").take(19)) }.getOrNull()
+        return Entry(folder, made ?: Date(folder.lastModified()), emptyList(), avatar, File(avatar, "thumb.png").takeIf { it.exists() }, named(info) ?: folder.name.removePrefix("mac_"))
+    }
+
+    /**
+     * The name the app shows (info.json in the entry's folder; the folder keeps its own, and all else in the file stays).
+     * An empty name takes it away. Returns why it could not be changed, or null.
+     */
+    fun rename(entry: Entry, wanted: String): String? {
+        val name = wanted.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        val info = info(entry.folder)
+        if (name.isEmpty()) info.remove("name") else info.put("name", name)
+        val problem = runCatching { File(entry.folder, "info.json").writeText(info.toString(1)) }.exceptionOrNull()
+        reload()
+        return problem?.let { it.message ?: "bilinmeyen hata" }
     }
 
     /**

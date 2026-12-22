@@ -38,7 +38,7 @@ class SpeechPlayback(samples: FloatArray, private val sampleRate: Int, volume: F
     }
 
     /** Starts the clip from its beginning. */
-    fun play() {
+    @Synchronized fun play() {
         if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
         track.reloadStaticData()
         isPaused = false
@@ -47,21 +47,21 @@ class SpeechPlayback(samples: FloatArray, private val sampleRate: Int, volume: F
         track.play()
     }
 
-    fun pause() {
+    @Synchronized fun pause() {
         val at = seconds() ?: return
         heldAt = at
         isPaused = true
         track.pause()
     }
 
-    fun resume() {
+    @Synchronized fun resume() {
         if (!isPaused) return
         isPaused = false
         startedAt = System.nanoTime()
         track.play()
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         isPaused = false
         startedAt = 0L
         if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
@@ -71,7 +71,7 @@ class SpeechPlayback(samples: FloatArray, private val sampleRate: Int, volume: F
      * Seconds of the clip that have been heard: where the sound is while it plays, where it was
      * paused while it is paused, null when it is not running (not started, stopped, or over).
      */
-    fun seconds(): Double? {
+    @Synchronized fun seconds(): Double? {
         val began = startedAt
         if (began == 0L) return null
         if (isPaused) return heldAt
@@ -97,7 +97,7 @@ class SpeechPlayback(samples: FloatArray, private val sampleRate: Int, volume: F
         return frames / sampleRate
     }
 
-    fun release() {
+    @Synchronized fun release() {
         startedAt = 0L
         track.release()
     }

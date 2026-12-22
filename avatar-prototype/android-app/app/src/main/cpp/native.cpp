@@ -1,6 +1,7 @@
 // JNI face of the shared C++ code for the Android app.
 #include <jni.h>
 
+#include <android/bitmap.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
@@ -16,7 +17,10 @@
 #include "avatar_core_avatar.h"
 #include "avatar_core_capture.h"
 #include "avatar_core_control.h"
+#include "avatar_core_film.h"
 #include "avatar_core_quality.h"
+#include "avatar_core_scan.h"
+#include "avatar_core_make.h"
 #include "avatar_core_fixture.h"
 #include "avatar_core_speech.h"
 #include "avatar_renderer.h"
@@ -517,10 +521,303 @@ Java_com_emrehan_avatarproto_Native_measurePhoto(JNIEnv* env, jclass, jbyteArray
     return JNI_TRUE;
 }
 
+// ---- the video an avatar is made from (avatar_core_film.h)
+
+// A picture of a camera or a video decoder (YUV 4:2:0, three direct buffers) into `bitmap` (ARGB_8888): turned `turn` degrees
+// clockwise, brought to the bitmap's size, a mirror of itself when asked. bt709: its colours are Rec. 709's (else 601's);
+// full: they use the whole range of values (else a video's 16 to 235).
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_pictureFromYuv(JNIEnv* env, jclass, jobject yPlane, jint yRow, jobject uPlane, jint uRow, jint uStep, jobject vPlane, jint vRow, jint vStep,
+                                                   jint left, jint top, jint width, jint height, jint turn, jboolean mirror, jboolean bt709, jboolean full, jobject bitmap) {
+    const auto* luma = static_cast<const uint8_t*>(env->GetDirectBufferAddress(yPlane));
+    const auto* blue = static_cast<const uint8_t*>(env->GetDirectBufferAddress(uPlane));
+    const auto* red = static_cast<const uint8_t*>(env->GetDirectBufferAddress(vPlane));
+    AndroidBitmapInfo info = {};
+    if (!luma || !blue || !red || AndroidBitmap_getInfo(env, bitmap, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
+    void* locked = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &locked) != 0) return JNI_FALSE;
+    const int W = int(info.width), H = int(info.height);
+    const bool lying = turn == 90 || turn == 270;
+    const float sx = float(lying ? height : width) / float(W), sy = float(lying ? width : height) / float(H);      // picture pixels per bitmap pixel
+    const int bx = std::max(1, int(sx + 0.5f)), by = std::max(1, int(sy + 0.5f));                                // averaged over so many
+    const float scale = full ? 1.0f : 255.0f / 219, chroma = full ? 1.0f : 255.0f / 224, black = full ? 0 : 16;
+    const float rv = (bt709 ? 1.5748f : 1.402f) * chroma, gu = (bt709 ? 0.1873f : 0.3441f) * chroma, gv = (bt709 ? 0.4681f : 0.7141f) * chroma, bu = (bt709 ? 1.8556f : 1.772f) * chroma;
+    // From the upright picture's pixel to the stored one's.
+    auto stored = [&](int x, int y, int& i, int& j) {
+        switch (turn) {
+        case 90: i = y; j = height - 1 - x; break;
+        case 180: i = width - 1 - x; j = height - 1 - y; break;
+        case 270: i = width - 1 - y; j = x; break;
+        default: i = x; j = y;
+        }
+        i = std::min(std::max(i, 0), width - 1) + left;
+        j = std::min(std::max(j, 0), height - 1) + top;
+    };
+    auto byte = [](float v) { return uint8_t(std::min(std::max(v + 0.5f, 0.0f), 255.0f)); };
+    for (int r = 0; r < H; ++r) {
+        auto* out = static_cast<uint8_t*>(locked) + size_t(r) * info.stride;
+        const int y0 = int(float(r) * sy);
+        for (int c = 0; c < W; ++c, out += 4) {
+            const int x0 = int(float(mirror ? W - 1 - c : c) * sx);
+            int sum = 0, i = 0, j = 0;
+            for (int b = 0; b < by; ++b) for (int a = 0; a < bx; ++a) { stored(x0 + a, y0 + b, i, j); sum += luma[size_t(j) * size_t(yRow) + size_t(i)]; }
+            stored(x0 + bx / 2, y0 + by / 2, i, j);
+            const float l = (float(sum) / float(bx * by) - black) * scale;
+            const float u = float(blue[size_t(j / 2) * size_t(uRow) + size_t(i / 2) * size_t(uStep)]) - 128, v = float(red[size_t(j / 2) * size_t(vRow) + size_t(i / 2) * size_t(vStep)]) - 128;
+            out[0] = byte(l + rv * v); out[1] = byte(l - gu * u - gv * v); out[2] = byte(l + bu * u); out[3] = 255;
+        }
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return JNI_TRUE;
+}
+
+// avc_read_face: points 478 x 3, pose 16 values or null; out: the reading's seven values.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_readFace(JNIEnv* env, jclass, jfloatArray points, jfloatArray pose, jint width, jint height, jfloatArray out) {
+    if (env->GetArrayLength(points) < 478 * 3 || env->GetArrayLength(out) < 7) return JNI_FALSE;
+    jfloat p[478 * 3], m[16];
+    env->GetFloatArrayRegion(points, 0, 478 * 3, p);
+    const bool posed = pose && env->GetArrayLength(pose) == 16;
+    if (posed) env->GetFloatArrayRegion(pose, 0, 16, m);
+    avc_face_reading r;
+    if (!avc_read_face(p, posed ? m : nullptr, width, height, &r)) return JNI_FALSE;
+    const jfloat values[7] = {r.yaw, r.pitch, r.roll, r.height, r.center_x, r.center_y, r.lips};
+    env->SetFloatArrayRegion(out, 0, 7, values);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jlong JNICALL Java_com_emrehan_avatarproto_Native_filmingCreate(JNIEnv*, jclass) { return reinterpret_cast<jlong>(avc_filming_create()); }
+JNIEXPORT void JNICALL Java_com_emrehan_avatarproto_Native_filmingFree(JNIEnv*, jclass, jlong f) { avc_filming_free(reinterpret_cast<avc_filming*>(f)); }
+JNIEXPORT void JNICALL Java_com_emrehan_avatarproto_Native_filmingReset(JNIEnv*, jclass, jlong f) { avc_filming_reset(reinterpret_cast<avc_filming*>(f)); }
+JNIEXPORT void JNICALL Java_com_emrehan_avatarproto_Native_filmingStart(JNIEnv*, jclass, jlong f, jdouble now) { avc_filming_start(reinterpret_cast<avc_filming*>(f), now); }
+JNIEXPORT void JNICALL Java_com_emrehan_avatarproto_Native_filmingSkip(JNIEnv*, jclass, jlong f, jdouble now) { avc_filming_skip(reinterpret_cast<avc_filming*>(f), now); }
+
+// reading: readFace's seven values, or null when the picture showed no face.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_filmingReading(JNIEnv* env, jclass, jlong f, jdouble now, jfloatArray reading) {
+    if (!reading) return avc_filming_reading(reinterpret_cast<avc_filming*>(f), now, nullptr);
+    jfloat v[7];
+    env->GetFloatArrayRegion(reading, 0, 7, v);
+    const avc_face_reading r = {v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+    avc_filming_reading(reinterpret_cast<avc_filming*>(f), now, &r);
+}
+
+// out: part, advice, ready, progress, turn, side, may_skip, seconds, then AVC_FILM_TURNS values of 0 or 1.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_filmingState(JNIEnv* env, jclass, jlong f, jfloatArray out) {
+    avc_film_state s;
+    avc_filming_state(reinterpret_cast<avc_filming*>(f), &s);
+    unsigned char turned[AVC_FILM_TURNS];
+    avc_filming_turns(reinterpret_cast<avc_filming*>(f), turned);
+    jfloat v[8 + AVC_FILM_TURNS] = {float(s.part), float(s.advice), float(s.ready), s.progress, s.turn, float(s.side), float(s.may_skip), float(s.seconds)};
+    for (int k = 0; k < AVC_FILM_TURNS; ++k) v[8 + k] = turned[k];
+    if (env->GetArrayLength(out) >= 8 + AVC_FILM_TURNS) env->SetFloatArrayRegion(out, 0, 8 + AVC_FILM_TURNS, v);
+}
+
+// out: from and to, seconds. False: the part was not filmed.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_filmingPart(JNIEnv* env, jclass, jlong f, jint part, jdoubleArray out) {
+    jdouble v[2];
+    if (!avc_filming_part(reinterpret_cast<avc_filming*>(f), part, &v[0], &v[1])) return JNI_FALSE;
+    env->SetDoubleArrayRegion(out, 0, 2, v);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jstring JNICALL Java_com_emrehan_avatarproto_Native_filmTitle(JNIEnv* env, jclass, jint part) { return env->NewStringUTF(avc_film_title(part)); }
+JNIEXPORT jstring JNICALL Java_com_emrehan_avatarproto_Native_filmWords(JNIEnv* env, jclass, jint advice) { return env->NewStringUTF(avc_film_words(advice)); }
+
+namespace {
+// Twelve values a frame: seconds, found, the reading's seven, sharpness, eyes, mouth.
+std::vector<avc_film_frame> film_frames(JNIEnv* env, jfloatArray values) {
+    std::vector<float> v(size_t(env->GetArrayLength(values)));
+    env->GetFloatArrayRegion(values, 0, jsize(v.size()), v.data());
+    std::vector<avc_film_frame> frames(v.size() / 12);
+    for (size_t i = 0; i < frames.size(); ++i) {
+        const float* p = &v[12 * i];
+        frames[i] = {p[0], p[1] > 0.5f, {p[2], p[3], p[4], p[5], p[6], p[7], p[8]}, p[9], p[10], p[11]};
+    }
+    return frames;
+}
+jintArray ints(JNIEnv* env, const std::vector<int>& v, int count) {
+    jintArray out = env->NewIntArray(count);
+    env->SetIntArrayRegion(out, 0, count, v.data());
+    return out;
+}
+} // namespace
+
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseView(JNIEnv* env, jclass, jfloatArray frames, jfloat turn, jdouble near, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> chosen(static_cast<size_t>(most));
+    return ints(env, chosen, avc_film_choose_view(all.data(), int(all.size()), turn, near, most, chosen.data()));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_filmSteady(JNIEnv* env, jclass, jfloatArray frames, jint index) {
+    const auto all = film_frames(env, frames);
+    return avc_film_steady(all.data(), int(all.size()), index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseSpread(JNIEnv* env, jclass, jfloatArray frames, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> chosen(static_cast<size_t>(most));
+    const int count = avc_film_choose_spread(all.data(), int(all.size()), most, chosen.data());
+    return ints(env, chosen, count);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_emrehan_avatarproto_Native_chooseRound(JNIEnv* env, jclass, jfloatArray frames, jint most) {
+    const auto all = film_frames(env, frames);
+    std::vector<int> chosen(static_cast<size_t>(most));
+    const int count = avc_film_choose_round(all.data(), int(all.size()), most, chosen.data());
+    return ints(env, chosen, count);
+}
+
+// ---- an avatar from the frames of a whole video (avatar_core_make.h)
+
+JNIEXPORT jlong JNICALL
+Java_com_emrehan_avatarproto_Native_makerCreate(JNIEnv*, jclass, jdouble focal) { return reinterpret_cast<jlong>(avc_maker_create(focal)); }
+
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_makerFree(JNIEnv*, jclass, jlong handle) { avc_maker_free(reinterpret_cast<avc_maker*>(handle)); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_makerAdd(JNIEnv* env, jclass, jlong handle, jobject picture, jfloatArray landmarks, jobject hair, jobject body, jobject face,
+                                             jint maskWidth, jint maskHeight, jfloat sharpness) {
+    AndroidBitmapInfo info;
+    void* pixels = nullptr;
+    const jlong cells = jlong(maskWidth) * maskHeight * 4;
+    for (jobject b : {hair, body, face}) if (!env->GetDirectBufferAddress(b) || env->GetDirectBufferCapacity(b) < cells) return JNI_FALSE;
+    if (env->GetArrayLength(landmarks) < 956 || AndroidBitmap_getInfo(env, picture, &info) != 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        AndroidBitmap_lockPixels(env, picture, &pixels) != 0) return JNI_FALSE;
+    const auto at = [&](jobject b) { return static_cast<const float*>(env->GetDirectBufferAddress(b)); };
+    jfloat* l = env->GetFloatArrayElements(landmarks, nullptr);
+    const int failed = avc_maker_add(reinterpret_cast<avc_maker*>(handle), static_cast<const unsigned char*>(pixels), int(info.width), int(info.height), 4, int(info.stride), l,
+                                     at(hair), at(body), at(face), maskWidth, maskHeight, sharpness);
+    env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
+    AndroidBitmap_unlockPixels(env, picture);
+    return failed == 0;
+}
+
+// report: frames given, placed; views of the surface, of the fit, of the skin; focal, pixels off; the face's mm from the
+// surface, the ears'; the surface's vertices; the skin's coverage; the four steps' seconds. progress: told each step as it begins.
+JNIEXPORT jstring JNICALL
+Java_com_emrehan_avatarproto_Native_makerMake(JNIEnv* env, jclass, jlong handle, jstring templatePath, jstring staticDir, jstring outDir, jobject progress, jdoubleArray report) {
+    char error[256] = "";
+    avc_template* tpl = avc_template_load(str(env, templatePath).c_str(), error, sizeof(error));
+    if (!tpl) return env->NewStringUTF(error);
+    struct Told { JNIEnv* env; jobject to; jmethodID step; } told{env, progress, env->GetMethodID(env->GetObjectClass(progress), "step", "(I)V")};
+    avc_make_options options = avc_make_default_options();
+    options.user = &told;
+    options.progress = [](void* user, int step) {           // on this thread
+        auto* t = static_cast<Told*>(user);
+        t->env->CallVoidMethod(t->to, t->step, step);
+        if (t->env->ExceptionCheck()) t->env->ExceptionClear();
+    };
+    avc_make_report r = {};
+    const int failed = avc_maker_make(reinterpret_cast<avc_maker*>(handle), tpl, str(env, staticDir).c_str(), str(env, outDir).c_str(), &options, nullptr, &r, error, sizeof(error));
+    avc_template_free(tpl);
+    if (failed) return env->NewStringUTF(error);
+    const jdouble values[16] = {double(r.frames), double(r.placed), double(r.surface_views), double(r.fit_views), double(r.skin_views), r.focal, r.camera_error, r.surface_mm,
+                                r.ears_mm[0], r.ears_mm[1], double(r.surface_vertices), r.coverage, r.seconds[0], r.seconds[1], r.seconds[2], r.seconds[3]};
+    env->SetDoubleArrayRegion(report, 0, 16, values);
+    return nullptr;
+}
+
+// avc_scan_head_mask: the segmenter's hair, body and face masks, three direct buffers of maskWidth x maskHeight floats, into
+// width x height bytes of `out` from `offset` on.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_headMask(JNIEnv* env, jclass, jobject hair, jobject body, jobject face, jint maskWidth, jint maskHeight, jint width, jint height,
+                                             jbyteArray out, jint offset) {
+    const auto at = [&](jobject b) { return static_cast<const float*>(env->GetDirectBufferAddress(b)); };
+    std::vector<unsigned char> inside(size_t(width) * size_t(height));
+    if (at(hair) && at(body) && at(face)) avc_scan_head_mask(at(hair), at(body), at(face), maskWidth, maskHeight, width, height, inside.data());
+    env->SetByteArrayRegion(out, offset, jsize(inside.size()), reinterpret_cast<const jbyte*>(inside.data()));
+}
+
+// avc_scan_find_focal over `count` frames of width x height: pixels 4 bytes each, red green blue first; where the head is
+// in them (headMask, one after another); landmarks 478 x 2.
+// out: the focal length in these frames' pixels and how many of them were placed. Returns what went wrong, or null.
+JNIEXPORT jstring JNICALL
+Java_com_emrehan_avatarproto_Native_findFocal(JNIEnv* env, jclass, jstring templatePath, jbyteArray pixels, jbyteArray masks, jfloatArray landmarks,
+                                               jint count, jint width, jint height, jint threads, jdoubleArray out) {
+    const size_t area = size_t(width) * size_t(height);
+    if (size_t(env->GetArrayLength(pixels)) < size_t(count) * area * 4 || size_t(env->GetArrayLength(masks)) < size_t(count) * area ||
+        env->GetArrayLength(landmarks) < count * 478 * 2) return env->NewStringUTF("too little was given");
+    std::vector<unsigned char> rgb(size_t(count) * area * 3), inside(size_t(count) * area);
+    {
+        jbyte* p = env->GetByteArrayElements(pixels, nullptr);
+        const auto* from = reinterpret_cast<const unsigned char*>(p);
+        for (size_t k = 0; k < size_t(count) * area; ++k) for (int c = 0; c < 3; ++c) rgb[3 * k + size_t(c)] = from[4 * k + size_t(c)];
+        env->ReleaseByteArrayElements(pixels, p, JNI_ABORT);
+        env->GetByteArrayRegion(masks, 0, jsize(inside.size()), reinterpret_cast<jbyte*>(inside.data()));
+    }
+    char error[256] = "";
+    avc_template* tpl = avc_template_load(str(env, templatePath).c_str(), error, sizeof(error));
+    if (!tpl) return env->NewStringUTF(error);
+    jfloat* l = env->GetFloatArrayElements(landmarks, nullptr);
+    double focal = 0;
+    int placed = 0;
+    const int failed = avc_scan_find_focal(tpl, rgb.data(), inside.data(), l, count, width, height, threads, &focal, &placed, error, sizeof(error));
+    env->ReleaseFloatArrayElements(landmarks, l, JNI_ABORT);
+    avc_template_free(tpl);
+    if (failed) return env->NewStringUTF(error);
+    const jdouble values[2] = {focal, double(placed)};
+    env->SetDoubleArrayRegion(out, 0, 2, values);
+    return nullptr;
+}
+
 // 0..1: how much the live face counts right now.
 JNIEXPORT jfloat JNICALL
 Java_com_emrehan_avatarproto_Native_faceLiveActivity(JNIEnv*, jclass, jlong handle) {
     return avc_controller_live_activity(reinterpret_cast<Face*>(handle)->controller, AVC_FACE_LIVE);
+}
+
+// The feeling on the face and its idle life (avc_controller_set_mood): AVC_MOOD_*, or negative for none; pace and noise:
+// how slowly and how unevenly the face goes over from one feeling to another (avc_controller_set_mood_feel).
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setFaceMood(JNIEnv*, jclass, jlong handle, jint mood, jfloat intensity, jfloat pace, jfloat noise) {
+    auto* c = reinterpret_cast<Face*>(handle)->controller;
+    avc_controller_set_mood_feel(c, AVC_FACE_MOOD, pace, noise);
+    if (mood < 0) avc_controller_clear_mood(c, AVC_FACE_MOOD);
+    else avc_controller_set_mood(c, AVC_FACE_MOOD, mood, intensity);
+}
+
+// The head for the moment of the last faceWeights, degrees: yaw, pitch, roll of its motion with the speech in this style
+// (avc_controller_head_pose; 0 for a negative style), then of the waiting (avc_controller_idle_head_pose). Six values.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_faceHead(JNIEnv* env, jclass, jlong handle, jint style, jfloat amount, jfloatArray out) {
+    if (env->GetArrayLength(out) < 6) return;
+    auto* face = reinterpret_cast<Face*>(handle);
+    float pose[6] = {0, 0, 0, 0, 0, 0};
+    if (style >= 0) avc_controller_head_pose(face->controller, face->speech, style, amount, pose);
+    avc_controller_idle_head_pose(face->controller, AVC_FACE_MOOD, pose + 3);
+    env->SetFloatArrayRegion(out, 0, 6, pose);
+}
+
+// Seconds into the waiting's round, the round in round[0]; negative without a mood (avc_controller_idle_time).
+JNIEXPORT jdouble JNICALL
+Java_com_emrehan_avatarproto_Native_faceIdleTime(JNIEnv* env, jclass, jlong handle, jintArray round) {
+    int r = 0;
+    double seconds = avc_controller_idle_time(reinterpret_cast<Face*>(handle)->controller, AVC_FACE_MOOD, &r);
+    jint value = r;
+    env->SetIntArrayRegion(round, 0, 1, &value);
+    return seconds;
+}
+
+// What a feeling's round of the waiting does (avc_controller_idle_beats): start, length and kind of each, one after the other.
+JNIEXPORT jfloatArray JNICALL
+Java_com_emrehan_avatarproto_Native_faceIdleBeats(JNIEnv* env, jclass, jlong handle, jint mood, jint round) {
+    auto* c = reinterpret_cast<Face*>(handle)->controller;
+    int count = std::max(avc_controller_idle_beats(c, AVC_FACE_MOOD, mood, round, nullptr, 0), 0);
+    std::vector<avc_idle_beat> beats(size_t(count) + 1);
+    avc_controller_idle_beats(c, AVC_FACE_MOOD, mood, round, beats.data(), count);
+    std::vector<float> flat;
+    for (int i = 0; i < count; ++i) { flat.push_back(beats[i].start); flat.push_back(beats[i].length); flat.push_back(float(beats[i].kind)); }
+    jfloatArray out = env->NewFloatArray(jsize(flat.size()));
+    env->SetFloatArrayRegion(out, 0, jsize(flat.size()), flat.data());
+    return out;
 }
 
 JNIEXPORT void JNICALL
@@ -581,6 +878,53 @@ Java_com_emrehan_avatarproto_Native_drawFrame(JNIEnv* env, jclass, jlong handle,
     env->ReleaseFloatArrayElements(weights, values, JNI_ABORT);
     screen->renderer->setYaw(yaw);
     return screen->renderer->draw(force) ? JNI_TRUE : JNI_FALSE;
+}
+
+// The head turned on the neck, degrees (avatar::Renderer::setHeadPose), for the pictures drawn from here on.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setHeadPose(JNIEnv*, jclass, jlong handle, jfloat yaw, jfloat pitch, jfloat roll) {
+    reinterpret_cast<Screen*>(handle)->renderer->setHeadPose(yaw, pitch, roll);
+}
+
+// The scene's light as nine numbers (avatar::Lighting): azimuth, elevation, lux, red, green, blue, shadows (0 or 1),
+// softness, the room's light.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_lighting(JNIEnv* env, jclass, jlong handle, jfloatArray out) {
+    if (env->GetArrayLength(out) < 9) return;
+    const avatar::Lighting l = reinterpret_cast<Screen*>(handle)->renderer->lighting();
+    const jfloat values[9] = {l.azimuth, l.elevation, l.lux, l.color[0], l.color[1], l.color[2], l.shadows ? 1.0f : 0.0f, l.softness, l.room};
+    env->SetFloatArrayRegion(out, 0, 9, values);
+}
+
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setLighting(JNIEnv* env, jclass, jlong handle, jfloatArray light) {
+    if (env->GetArrayLength(light) < 9) return;
+    jfloat v[9];
+    env->GetFloatArrayRegion(light, 0, 9, v);
+    avatar::Lighting l;
+    l.azimuth = v[0]; l.elevation = v[1]; l.lux = v[2];
+    l.color[0] = v[3]; l.color[1] = v[4]; l.color[2] = v[5];
+    l.shadows = v[6] > 0.5f; l.softness = v[7]; l.room = v[8];
+    reinterpret_cast<Screen*>(handle)->renderer->setLighting(l);
+}
+
+// The avatar's mesh instead of, or over, its picture (avatar::Renderer::MeshView, in its order). False: it cannot be drawn.
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_setMeshView(JNIEnv*, jclass, jlong handle, jint view) {
+    return reinterpret_cast<Screen*>(handle)->renderer->setMeshView(avatar::Renderer::MeshView(view)) ? JNI_TRUE : JNI_FALSE;
+}
+
+// What the mesh is made of (avatar::Renderer::meshParts), one part a line: name, vertices, points, triangles, moved, red, green, blue.
+JNIEXPORT jstring JNICALL
+Java_com_emrehan_avatarproto_Native_meshParts(JNIEnv* env, jclass, jlong handle) {
+    std::string text;
+    for (const auto& p : reinterpret_cast<Screen*>(handle)->renderer->meshParts()) {
+        char line[256];
+        std::snprintf(line, sizeof(line), "%s %zu %zu %zu %zu %.4f %.4f %.4f\n", p.name.c_str(), p.vertices, p.points, p.triangles, p.moved,
+                      p.color[0], p.color[1], p.color[2]);
+        text += line;
+    }
+    return env->NewStringUTF(text.c_str());
 }
 
 // At most this many frames on their way to the screen at once (avatar::Renderer::setFramesAhead; 0: no limit).

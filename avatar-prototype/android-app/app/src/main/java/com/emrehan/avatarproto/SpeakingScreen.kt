@@ -1,251 +1,449 @@
 package com.emrehan.avatarproto
 
-import android.app.AlertDialog
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
-import android.graphics.Canvas
+import android.content.Intent
 import android.graphics.Color
-import android.graphics.Paint
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import com.emrehan.avatarproto.studio.ButtonRow
+import com.emrehan.avatarproto.studio.Card
+import com.emrehan.avatarproto.studio.HeadCard
+import com.emrehan.avatarproto.studio.HeadMotionCard
+import com.emrehan.avatarproto.studio.LightCard
+import com.emrehan.avatarproto.studio.MeshPanel
+import com.emrehan.avatarproto.studio.MoodCard
+import com.emrehan.avatarproto.studio.PerformanceCard
+import com.emrehan.avatarproto.studio.PerformanceModel
+import com.emrehan.avatarproto.studio.SceneCard
+import com.emrehan.avatarproto.studio.SmallButton
+import com.emrehan.avatarproto.studio.SpeechCard
+import com.emrehan.avatarproto.studio.SpeechModel
+import com.emrehan.avatarproto.studio.StudioModel
+import com.emrehan.avatarproto.studio.ToggleRow
+import com.emrehan.avatarproto.studio.WeightsCard
+import com.emrehan.avatarproto.studio.chip
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
 import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * The avatar, full screen, with the scene on top and the voice underneath (the iPhone app's
- * SpeakingScreen.swift). A clip's weights come from the shared C++ code (mel spectrogram, the
- * lip-sync network, jaw gain, smoothing, M/B/P closures when <clip>.closures.json lies next to
- * the .wav); the frame shown follows the sound. With "Parça parça gelsin (akış)" on, the clip is
- * handed over in pieces as a voice service would send it, and the avatar starts speaking while
- * the rest is still on its way (SpeechStream.kt).
+ * One avatar and everything there is to set on it: the Mac app's screen, laid out for the phone as on the iPhone
+ * (SpeakingScreen.swift). The avatar is drawn live on top, with the camera, the mesh and the playing sound over it;
+ * underneath are the Mac's nine cards in its order (studio/) and a strip of their names to jump from one to another.
  *
- * clips: speech clips by name. autoplay: a clip to speak as soon as the screen opens (for checks
- * from a computer); volume 0 plays it silently; dump, when not empty, receives the take as a pack
- * for tools/compare_speech.py. streamed: the clip arrives in pieces; stall: sending stops for a
- * second and a half, three seconds in (a bad connection). shared: the app's folder (videos go to
- * its Videolar). video: opens the video sheet and starts making one of that shape; videoFrames:
- * frames of it whose drawn picture is also kept (VideoExport.run). overlay, clay: the filters the
- * screen opens with (what is laid over the face; the head without its photographs).
+ * options: what the screen opens with, for checks from a computer (MainActivity).
  */
 class SpeakingScreen(
     context: Context,
     private val avatar: File,
     private val res: String,
     private val shapeNames: Array<String>,
-    private val clips: Map<String, File>,
+    private val shared: File,
     private val go: Navigator,
-    autoplay: String? = null,
-    private val volume: Float = 1f,
-    private val dump: String = "",
-    startMirror: Boolean = false,
-    private var streamed: Boolean = false,
-    private val stall: Boolean = false,
-    private val shared: File = avatar,
-    video: VideoExport.Shape? = null,
-    private val videoFrames: Set<Int> = emptySet(),
-    private var overlay: FaceOverlayView.Kind = FaceOverlayView.Kind.NONE,
-    private var clay: Boolean = false,
-    private val mirrorPictures: String? = null,     // the mirror follows the stored pictures in <shared>/<this> and leaves the camera shut
-    private val cameraTest: String? = null,         // with mirrorPictures: the camera runs as well, unlooked at (LiveFace.runCamera)
-    private val quality: String = "",               // job lines for a lighter drawing ("msaa 1\nshadowtype pcf")
+    private val options: Options = Options(),
 ) : LinearLayout(context) {
-    private val scenes = listOf("ev" to "Ev", "ofis" to "Ofis", "dis" to "Dış mekân", "studyo" to "Stüdyo")
-    private var scene = "ev"
-    private var clip: String? = autoplay ?: clips.keys.firstOrNull()
-    private var prepared: String? = null
-    private var frames: Array<FloatArray>? = null
-    private var playback: SpeechPlayback? = null
-    private var stream: StreamPlayback? = null          // the clip that is arriving in pieces right now
-    private var streamer: ClipStreamer? = null
+
+    /**
+     * autoplay: a clip to speak at once (volume 0: silently; dump, when not empty: receives the take as a pack for
+     * tools/compare_speech.py; streamed: it arrives in pieces; stall: sending stops for a second and a half, three
+     * seconds in). card: the card to go to. wide: the avatar on the whole screen. mirror: the camera is opened, or with
+     * mirrorPictures the face in the stored pictures of <shared>/<that> is followed and the camera stays shut, unless
+     * cameraTest runs it as well, unlooked at (LiveFace.runCamera). video: a video of that shape is made;
+     * videoFrames: frames of it whose drawn picture is also kept (VideoExport.run). overlay, clay: the filters.
+     * quality: job lines for a lighter drawing.
+     */
+    class Options(
+        val autoplay: String? = null, val volume: Float = 1f, val dump: String = "", val streamed: Boolean = false, val stall: Boolean = false,
+        val card: String? = null, val wide: Boolean = false, val mirror: Boolean = false, val mirrorPictures: String? = null, val cameraTest: String? = null,
+        val video: VideoExport.Shape? = null, val videoFrames: Set<Int> = emptySet(), val overlay: FaceOverlayView.Kind = FaceOverlayView.Kind.NONE,
+        val clay: Boolean = false, val quality: String = "",
+    )
+
+    private val studio = StudioModel(context)
+    private val speech = SpeechModel(studio.inputs, res, shapeNames, listOf(File(shared, "Sesler"), shared, File(res)), options.volume, options.dump, options.stall)
+        .apply { streamed = options.streamed }
+    private val performance = PerformanceModel(studio.inputs)
+    private val ticker = Handler(Looper.getMainLooper())
+    private var closed = false
+
+    // ---- the avatar and what lies over it
+    private val stage = FrameLayout(context)
+    private var avatarView: AvatarView? = null
     private val overlayView = FaceOverlayView(context, shapeNames)
-    private val filterSlot = FrameLayout(context)       // the filters' button, under the scenes
-    private var insetTop = 0
-    private var exportSheet: ExportSheet? = null         // the video sheet, while it is up
-    private var exporting = false                       // a video is being drawn off screen: the avatar on screen has made way for it
-    private val still = android.widget.ImageView(context).apply {
-        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+    private var overlay = options.overlay
+    private var clay = options.clay
+    private val still = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
         setColorFilter(Color.argb(115, 0, 0, 0), android.graphics.PorterDuff.Mode.SRC_ATOP)
         visibility = View.GONE
     }
-    private var streamLength = 0.0                      // of the clip being streamed (the stand-in for a network knows it; a real stream would not)
-    private var busy = false
-    private var problem: String? = null
-    private var detail = ""
-    private var closed = false
-
-    private val stage = FrameLayout(context)
-    private var avatarView: AvatarView? = null
-    private val sceneRow = LinearLayout(context)
-    private val title = Ui.label(context, "", 17f, bold = true).apply { maxLines = 1 }
-    private val streamBadge = Ui.label(context, "Akış", 11f, bold = true).apply {
-        background = Ui.rounded(Ui.subtle(context), Ui.dp(context, 10).toFloat())
-        setPadding(Ui.dp(context, 7), Ui.dp(context, 2), Ui.dp(context, 7), Ui.dp(context, 2))
+    private val topBar = LinearLayout(context)
+    private val chips = LinearLayout(context)
+    private var chipsShown = ""
+    private val corner = LinearLayout(context)          // the camera's small picture and the resting face's button
+    private val recording = Ui.label(context, "", 14f, Color.WHITE, bold = true)
+    private val bottomBar = LinearLayout(context)
+    private val playback = LinearLayout(context)
+    private val pause = View(context)
+    private val progress = Bar(context)
+    private val clock = Ui.label(context, "", 12.5f, Color.WHITE).apply { fontFeatureSettings = "tnum" }
+    private val mesh = MeshPanel(context, studio, shapeNames.size)
+    private val filterSlot = FrameLayout(context)
+    private val cameraButton = Ui.label(context, "", 14f, Color.WHITE, bold = true)
+    private val wideSlot = FrameLayout(context)
+    private val restButton: TextView = Ui.label(context, "", 13f, Color.WHITE, bold = true).apply {
+        text = Ui.withIcon(context, "Dinlenme yüzü", Icon.Kind.FACE, Color.WHITE, 15)
+        gravity = Gravity.CENTER
+        minHeight = Ui.dp(context, 36)
+        setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 13), 0)
+        background = Ui.pressable(Color.argb(128, 0, 0, 0), Ui.dp(context, 18).toFloat(), true)
+        contentDescription = "Dinlenme yüzü: yüzünüzü gevşek tutun, ağzınız kapalı telefona bakın; avatar bu hali sıfır sayar."
+        setOnClickListener { liveFace?.measureRest(); showCorner() }
     }
-    private val status = Ui.label(context, "", 13f, Ui.secondary(context)).apply { maxLines = 2 }
-    private val time = Ui.label(context, "", 13f, Ui.secondary(context))
-    private val bar = Bar(context)
-    private val play = Ui.iconButton(context, Icon.Kind.PLAY, Ui.text(context), Ui.background(context), 64, "Konuştur")
-    private val ticker = Handler(Looper.getMainLooper())
-    private lateinit var topBar: LinearLayout
-    private lateinit var panel: LinearLayout
+    private var wide = options.wide
+    private var insetTop = 0
+    private var insetBottom = 0
 
-    // The mirror: the avatar does what the person's own face does, live.
-    private var mirror = false
+    // ---- the cards
+    private val panel = LinearLayout(context)
+    private val strip = LinearLayout(context)
+    private val stripScroll = HorizontalScrollView(context)
+    private val column = LinearLayout(context)
+    private val scroll = CardScroll()
+    private val cards: List<Triple<String, Pair<String, Icon.Kind>, Card>>
+    private val lightCard = LightCard(context, studio)
+    private val performanceCard = PerformanceCard(context, performance, speech)
+    private val speechCard = SpeechCard(context, speech) { pickSound() }
+    private var card = 0
+    private var held = false                            // the chosen card stays chosen until the panel is scrolled by hand
+
+    // ---- the video
+    private var exportSheet: ExportSheet? = null
+    private var exporting = false                       // a video is being drawn off screen: the avatar on screen has made way for it
+    private var videoHead = true
+    private var lastVideo: File? = null
+    private val exportCard = ExportCard()
+
+    // ---- the person's face, followed live
     private var liveFace: LiveFace? = null
-    private var tracking = false
-    private var mirrorProblem: String? = null
+    private var cameraWanted = false                    // the button was pressed; the permission may still be asked for
+    private var cameraProblem: String? = null
+    private var cornerShown = ""
+    private val preview = FrameLayout(context)
     // The camera takes graphics power from the drawing (on a Galaxy A56 the same avatar is drawn at under a third of
-    // the rate while the camera runs, whatever the camera is asked for). When the mirror's drawing stays under 28
-    // pictures a second it is drawn lighter (no MSAA, plain shadows) until the mirror is left.
+    // the rate while the camera runs, whatever the camera is asked for). When the drawing stays under 28 pictures a
+    // second meanwhile it is drawn lighter (no MSAA, plain shadows) until the camera is closed.
     private var lighter = false
     private var slowSeconds = 0
     private var paceSeen = 0
-    private val modeRow = LinearLayout(context)
-    private val voiceControls = LinearLayout(context).apply { orientation = VERTICAL }
-    private val mirrorControls = LinearLayout(context).apply { orientation = VERTICAL }
-    private val mirrorTitle = Ui.label(context, "", 17f, bold = true)
-    private val mirrorDetail = Ui.label(context, "", 13f, Ui.secondary(context)).apply { setLineSpacing(0f, 1.2f) }
-    private val selfView = FrameLayout(context)         // the small camera picture under the back button
-    private val restButton = Ui.chip(context, "Nötrle", Ui.subtle(context), Ui.text(context), Icon.Kind.TARGET, 44)
-    private val recordButton = Ui.chip(context, "Hareketi kaydet", Ui.subtle(context), Ui.text(context), Icon.Kind.RECORD, 44)
-    private var shownMode = ""                          // what showMode last drew, so that the ticker redraws only on a change
-
-    /** The avatar runs under the status bar and the panel under the navigation bar; their contents keep clear of them. */
-    fun setInsets(top: Int, bottom: Int) {
-        insetTop = top
-        (filterSlot.layoutParams as FrameLayout.LayoutParams).setMargins(0, top + Ui.dp(context, 60), Ui.dp(context, 16), 0)
-        placeOverlay()
-        (selfView.layoutParams as FrameLayout.LayoutParams).setMargins(Ui.dp(context, 16), top + Ui.dp(context, 64), 0, 0)
-        topBar.setPadding(topBar.paddingLeft, Ui.dp(context, 8) + top, topBar.paddingRight, 0)
-        panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, Ui.dp(context, 14) + bottom)
-    }
-
-    /** A thin progress line: how much has been heard (dark) and, for a streamed clip, how much has arrived (pale). */
-    private class Bar(context: Context) : View(context) {
-        var fraction = 0f
-            set(value) { field = value; invalidate() }
-        var arrived = 0f
-            set(value) { field = value; invalidate() }
-        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.subtle(context) }
-        private val pale = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.text(context); alpha = 70 }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.text(context) }
-
-        override fun onDraw(canvas: Canvas) {
-            val r = height / 2f
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, track)
-            if (arrived > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * arrived, height.toFloat()), height.toFloat(), r, r, pale)
-            if (fraction > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * fraction, height.toFloat()), height.toFloat(), r, r, fill)
-        }
-    }
 
     init {
         orientation = VERTICAL
         setBackgroundColor(Color.BLACK)
         keepScreenOn = true
-
-        // The avatar with the back button and the scenes on top of it.
-        val top = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(context, 16), Ui.dp(context, 8), Ui.dp(context, 16), 0)
-            addView(Ui.iconButton(context, Icon.Kind.BACK, Color.argb(120, 0, 0, 0), Color.WHITE, 40, "Geri").apply { setOnClickListener { go.home() } },
-                LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
-            addView(Ui.iconButton(context, Icon.Kind.CAMERA, Color.argb(120, 0, 0, 0), Color.WHITE, 40, "Yeni çekim").apply { setOnClickListener { go.capture() } },
-                LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)).apply { marginStart = Ui.dp(context, 8) })
-            addView(View(context), LayoutParams(0, 1, 1f))
-            addView(sceneRow)
-        }
-        topBar = top
-        stage.addView(still, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        stage.addView(overlayView, 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        stage.addView(filterSlot, FrameLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40), Gravity.TOP or Gravity.END))
-        showFilters()
-        stage.addView(top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
-        addView(stage, LayoutParams(MATCH_PARENT, 0, 1f))
+        cards = listOf(
+            Triple("mood", "Duygu" to Icon.Kind.MASKS, MoodCard(context, studio.inputs)),
+            Triple("headMotion", "Konuşurken baş" to Icon.Kind.HEAD, HeadMotionCard(context, studio)),
+            Triple("scene", "Sahne" to Icon.Kind.BULB, SceneCard(context, studio)),
+            Triple("performance", "Performans" to Icon.Kind.GAUGE, performanceCard),
+            Triple("light", "Işık" to Icon.Kind.SUN, lightCard),
+            Triple("head", "Baş ve boyun" to Icon.Kind.PERSON, HeadCard(context, studio)),
+            Triple("speech", "Konuşma" to Icon.Kind.SOUND, speechCard),
+            Triple("weights", "Blendshape'ler" to Icon.Kind.TOOLS, WeightsCard(context, studio, shapeNames)),
+            Triple("export", "Dışa aktar" to Icon.Kind.SHARE, exportCard),
+        )
+        buildStage()
+        buildPanel()
+        performanceCard.liveRate = { liveFace?.rate }
+        performance.onChange = { if (performanceCard.onScreen()) performanceCard.show() }
+        speech.onChange = { speechCard.show(); performanceCard.show(); exportCard.show(); showChips(); showPlayback() }
+        studio.onLight = { lightCard.show() }
+        studio.onChange = { avatarView?.show(studio.scene, studio.framing, quality()); showChips(); mesh.show(); exportCard.show() }
         showAvatar()
-
-        // The voice: which clip, how far along, and the buttons.
-        val gutter = Ui.dp(context, 20)
-        panel = LinearLayout(context).apply {
-            orientation = VERTICAL
-            val r = Ui.dp(context, 24).toFloat()
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Ui.background(context))
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
-            setPadding(gutter, Ui.dp(context, 18), gutter, Ui.dp(context, 14))
-            // Voice or mirror.
-            addView(modeRow.apply { background = Ui.rounded(Ui.subtle(context), Ui.dp(context, 20).toFloat()) },
-                LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = Ui.dp(context, 14) })
-            voiceControls.addView(LinearLayout(context).apply {
-                addView(LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    addView(LinearLayout(context).apply {
-                        gravity = Gravity.CENTER_VERTICAL
-                        addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0f))
-                        addView(streamBadge, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = Ui.dp(context, 8) })
-                    })
-                    addView(status.apply { setPadding(0, Ui.dp(context, 3), 0, 0) })
-                }, LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(time)
-            })
-            voiceControls.addView(bar, LayoutParams(MATCH_PARENT, Ui.dp(context, 4)).apply { topMargin = Ui.dp(context, 10) })
-            voiceControls.addView(FrameLayout(context).apply {
-                addView(Ui.chip(context, "Ses seç", Ui.subtle(context), Ui.text(context), Icon.Kind.SOUND, 44).apply { setOnClickListener { chooseClip() } },
-                    FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
-                addView(play.apply { setOnClickListener { toggle() } }, FrameLayout.LayoutParams(Ui.dp(context, 64), Ui.dp(context, 64), Gravity.CENTER))
-                addView(Ui.chip(context, "Video", Ui.subtle(context), Ui.text(context), Icon.Kind.FILM, 44).apply { setOnClickListener { openExport() } },
-                    FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
-            }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 14) })
-            addView(voiceControls)
-            // The mirror: the lines say whether the face is being followed; "Nötrle" takes the face as it is now for
-            // the resting face, the second button records what the tracker and the avatar do (for finding faults).
-            mirrorControls.addView(mirrorTitle)
-            mirrorControls.addView(mirrorDetail, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 4) })
-            mirrorControls.addView(LinearLayout(context).apply {
-                addView(restButton.apply { setOnClickListener { liveFace?.measureRest(); showMode() } }, LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(recordButton.apply {
-                    setOnClickListener {
-                        val face = liveFace ?: return@setOnClickListener
-                        if (face.recording) face.stopRecording() else face.startRecording()
-                        showMode()
-                    }
-                }, LayoutParams(0, WRAP_CONTENT, 1.4f).apply { marginStart = Ui.dp(context, 8) })
-            }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 14) })
-            addView(mirrorControls)
-        }
-        stage.addView(selfView, FrameLayout.LayoutParams(Ui.dp(context, 84), Ui.dp(context, 112), Gravity.TOP or Gravity.START))
-        selfView.visibility = View.GONE
-        addView(panel, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = -Ui.dp(context, 24) })
-
-        refresh()
+        showChips()
+        showPlayback()
+        performance.start()
         ticker.post(object : Runnable {
             override fun run() {
                 if (closed) return
-                refresh()
-                if (mirror) showMode()          // the resting face's measuring and a recording's length change by themselves
-                if (mirror) watchPace()
+                tick()
                 ticker.postDelayed(this, 100)
             }
         })
-        if (video != null) post { openExport(video) }
-        else if (autoplay != null) { if (streamed) startStream(autoplay) else speak(autoplay) }
-        showMode()
-        if (startMirror) setMirror(true)
+        options.card?.let { name -> cards.indexOfFirst { it.first == name }.takeIf { it >= 0 }?.let { at -> postDelayed({ goTo(at, false) }, 400) } }
+        if (options.video != null) post { options.autoplay?.let { speech.choose(it) }; openExport(options.video) }
+        else options.autoplay?.let { speech.play(it) }
+        if (options.mirror) openCamera()
+    }
+
+    private fun tick() {
+        speech.tick()
+        showPlayback()
+        for ((_, _, each) in cards) if (each.onScreen()) each.tick()
+        if (liveFace != null) { showCorner(); showChips(); watchPace() }
+    }
+
+    // ---- building
+
+    private fun round(icon: Icon.Kind, name: String, onClick: (View) -> Unit) =
+        Ui.iconButton(context, icon, Color.argb(120, 0, 0, 0), Color.WHITE, 40, name).apply { setOnClickListener(onClick) }
+
+    private fun buildStage() {
+        val side = Ui.dp(context, 14)
+        val size = Ui.dp(context, 40)
+        stage.addView(still, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        stage.addView(overlayView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        val over = LinearLayout(context).apply { orientation = VERTICAL }
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setPadding(side, 0, side, 0)
+        topBar.addView(round(Icon.Kind.BACK, "Geri") { go.home() }, LayoutParams(size, size))
+        topBar.addView(round(Icon.Kind.FILM, "Yeni avatar") { go.newAvatar() }, LayoutParams(size, size).apply { marginStart = Ui.dp(context, 8) })
+        topBar.addView(filterSlot, LayoutParams(size, size).apply { marginStart = Ui.dp(context, 8) })
+        topBar.addView(View(context), LayoutParams(0, 1, 1f))
+        cameraButton.apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            minHeight = Ui.dp(context, 38)
+            setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 15), 0)
+            isClickable = true
+            setOnClickListener { if (cameraWanted) closeCamera() else openCamera() }
+        }
+        topBar.addView(cameraButton)
+        over.addView(topBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        chips.setPadding(side, 0, side, 0)
+        over.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(chips) },
+            LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 8) })
+        over.addView(FrameLayout(context).apply {
+            setPadding(side, 0, side, 0)
+            recording.apply {
+                gravity = Gravity.CENTER
+                minHeight = Ui.dp(context, 36)
+                setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 14), 0)
+                background = Ui.rounded(Color.argb(150, 0, 0, 0), Ui.dp(context, 18).toFloat())
+                visibility = View.GONE
+                setOnClickListener { liveFace?.stopRecording(); showCorner() }
+            }
+            addView(recording, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.TOP))
+            corner.orientation = VERTICAL
+            corner.gravity = Gravity.END
+            addView(corner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.TOP))
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 8) })
+        stage.addView(over, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+
+        // The playing sound, the mesh, and the avatar on the whole screen.
+        bottomBar.orientation = VERTICAL
+        bottomBar.setPadding(side, 0, side, Ui.dp(context, 12))
+        playback.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = Ui.dp(context, 40)
+            setPadding(Ui.dp(context, 8), 0, Ui.dp(context, 14), 0)
+            background = Ui.rounded(Color.argb(128, 0, 0, 0), Ui.dp(context, 20).toFloat())
+            addView(pause.apply { setOnClickListener { speech.togglePause() } }, LayoutParams(Ui.dp(context, 34), Ui.dp(context, 34)))
+            addView(View(context).apply {
+                background = symbol(Icon.Kind.STOP)
+                contentDescription = "Durdur"
+                setOnClickListener { speech.stop() }
+            }, LayoutParams(Ui.dp(context, 34), Ui.dp(context, 34)))
+            addView(progress, LayoutParams(0, Ui.dp(context, 4), 1f).apply { marginStart = Ui.dp(context, 8); marginEnd = Ui.dp(context, 12) })
+            addView(clock)
+        }
+        bottomBar.addView(playback, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = Ui.dp(context, 8) })
+        bottomBar.addView(LinearLayout(context).apply {
+            gravity = Gravity.BOTTOM
+            addView(mesh, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(View(context), LayoutParams(0, 1, 1f))
+            addView(wideSlot, LayoutParams(size, size))
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        stage.addView(bottomBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        addView(stage, LayoutParams(MATCH_PARENT, 0, 1f))
+        // The mesh's table keeps below the buttons at the top.
+        stage.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val most = maxOf(bottom - top - topBar.bottom - Ui.dp(context, 8) - Ui.dp(context, 36 + 38 + 8 + 12) - if (wide) insetBottom else 0, Ui.dp(context, 80))
+            stage.post { mesh.most = most }
+        }
+        showFilters()
+        showCameraButton()
+        showWide()
+    }
+
+    private fun symbol(kind: Icon.Kind) = android.graphics.drawable.InsetDrawable(Icon(kind, Color.WHITE), Ui.dp(context, 9))
+
+    private fun buildPanel() {
+        panel.orientation = VERTICAL
+        panel.setBackgroundColor(Ui.background(context))
+        strip.setPadding(Ui.dp(context, 14), Ui.dp(context, 9), Ui.dp(context, 14), Ui.dp(context, 9))
+        stripScroll.isHorizontalScrollBarEnabled = false
+        stripScroll.addView(strip)
+        panel.addView(stripScroll, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        panel.addView(View(context).apply { setBackgroundColor(Ui.line(context)) }, LayoutParams(MATCH_PARENT, Ui.dp(context, 1)))
+        column.orientation = VERTICAL
+        for ((_, _, each) in cards) column.addView(each, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = Ui.dp(context, 12) })
+        scroll.addView(column)
+        // A card above that grows (the light card when the scene's light is known, the performance card when a clip was
+        // played) does not push what is being looked at away: the panel scrolls along.
+        val tops = IntArray(cards.size)
+        column.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val moved = cards[card].third.top - tops[card]
+            for ((i, each) in cards.withIndex()) tops[i] = each.third.top
+            if (moved != 0 && scroll.scrollY > 0) scroll.post { scroll.scrollBy(0, moved) }
+        }
+        panel.addView(scroll, LayoutParams(MATCH_PARENT, 0, 1f))
+        addView(panel, LayoutParams(MATCH_PARENT, context.resources.displayMetrics.heightPixels / 2))
+        showStrip()
+    }
+
+    /** The avatar runs under the status bar and the panel under the navigation bar; their contents keep clear of them. */
+    fun setInsets(top: Int, bottom: Int) {
+        insetTop = top
+        insetBottom = bottom
+        topBar.setPadding(topBar.paddingLeft, top + Ui.dp(context, 8), topBar.paddingRight, 0)
+        val side = Ui.dp(context, 14)
+        column.setPadding(side, Ui.dp(context, 12), side, bottom)
+        panel.layoutParams = LayoutParams(MATCH_PARENT, (rootView.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels) / 2)
+        showWide()
+        placeOverlay()
+    }
+
+    // ---- the cards' strip
+
+    /** The cards' scrolling: which card is on top is marked in the strip. */
+    private inner class CardScroll : ScrollView(context) {
+        init { isVerticalScrollBarEnabled = false }
+
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) held = false
+            return super.onInterceptTouchEvent(event)
+        }
+
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            if (held) return
+            val line = t + Ui.dp(context, 60)
+            val at = cards.indexOfLast { it.third.top <= line }.coerceAtLeast(0)
+            if (at != card) { card = at; showStrip() }
+        }
+    }
+
+    private fun goTo(at: Int, smooth: Boolean = true) {
+        card = at
+        held = true
+        showStrip()
+        val y = cards[at].third.top - Ui.dp(context, 12)
+        if (smooth) scroll.smoothScrollTo(0, y) else scroll.scrollTo(0, y)
+    }
+
+    private fun showStrip() {
+        strip.removeAllViews()
+        for ((i, each) in cards.withIndex()) {
+            val on = i == card
+            val ink = if (on) Ui.background(context) else Ui.text(context)
+            strip.addView(Ui.label(context, "", 13.5f, ink, bold = on).apply {
+                text = Ui.withIcon(context, each.second.first, each.second.second, ink, 15)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                minHeight = Ui.dp(context, 36)
+                setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 13), 0)
+                background = Ui.pressable(if (on) Ui.text(context) else Ui.tint(Ui.text(context), 0.07f), Ui.dp(context, 18).toFloat(), Ui.dark(context) != on)
+                isSelected = on
+                isClickable = true
+                setOnClickListener { goTo(i) }
+            }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i > 0) marginStart = Ui.dp(context, 6) })
+        }
+        stripScroll.post {
+            val chosen = strip.getChildAt(card) ?: return@post
+            stripScroll.smoothScrollTo(chosen.left - (stripScroll.width - chosen.width) / 2, 0)
+        }
+    }
+
+    // ---- the avatar
+
+    private fun quality() = listOf(options.quality, if (clay) "clay 1" else "", if (lighter) "msaa 1\nshadowtype pcf" else "").filter { it.isNotEmpty() }.joinToString("\n")
+
+    private fun showAvatar() {
+        if (exporting || closed) return
+        val view = AvatarView(context, avatar.absolutePath, res, studio.scene, studio.inputs, shapeNames, studio.framing, quality())
+        view.onLighting = { scene, own -> if (!closed && scene == studio.scene) studio.sceneLoaded(own) }
+        view.onMesh = { studio.meshParts = it }
+        avatarView = view
+        stage.addView(view, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        showFilters()
+    }
+
+    /** What is going on, as on the Mac: the scene, the live face, the sound, the shapes set by hand. */
+    private fun showChips() {
+        val face = liveFace
+        val manual = studio.manual
+        val all = listOfNotNull(
+            Triple(studio.sceneLabel + if (studio.lightChanged) " · ışık ayarlı" else "", Icon.Kind.BULB, Color.WHITE),
+            face?.let {
+                Triple(if (!it.isTracking) "Yüz aranıyor" else if (it.measuringRest) "Dinlenme yüzü ölçülüyor…" else "Yüz takip ediliyor", Icon.Kind.CAMERA,
+                    if (it.isTracking) Ui.good else Ui.warn)
+            },
+            speech.playing?.let { Triple(it.id, Icon.Kind.SOUND, Ui.accent) },
+            if (manual.order.isEmpty()) null else Triple("Elle ${manual.order.size} blendshape" + if (manual.only) " · yalnız bunlar" else "", Icon.Kind.HAND, Ui.warn),
+        )
+        val state = all.joinToString("|") { "${it.first}${it.third}" }
+        if (state == chipsShown) return
+        chipsShown = state
+        chips.removeAllViews()
+        for ((i, each) in all.withIndex()) chips.addView(chip(context, each.first, each.second, each.third),
+            LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i > 0) marginStart = Ui.dp(context, 6) })
+    }
+
+    private fun showPlayback() {
+        val on = speech.playing != null
+        playback.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) return
+        pause.visibility = if (speech.streamed) View.GONE else View.VISIBLE
+        val want = if (speech.paused) Icon.Kind.PLAY else Icon.Kind.PAUSE
+        if (pause.tag != want) {
+            pause.tag = want
+            pause.background = symbol(want)
+            pause.contentDescription = if (speech.paused) "Sürdür" else "Duraklat"
+        }
+        val length = maxOf(speech.duration, 0.01)
+        progress.fraction = (speech.position / length).toFloat().coerceIn(0f, 1f)
+        progress.arrived = ((speech.arrived ?: 0.0) / length).toFloat().coerceIn(0f, 1f)
+        clock.text = "${Ui.clock(speech.position)} / ${Ui.clock(length)}"
+    }
+
+    /** The panel folded away: the avatar has the whole screen. */
+    private fun showWide() {
+        panel.visibility = if (wide) View.GONE else View.VISIBLE
+        bottomBar.setPadding(bottomBar.paddingLeft, 0, bottomBar.paddingRight, Ui.dp(context, 12) + if (wide) insetBottom else 0)
+        wideSlot.removeAllViews()
+        wideSlot.addView(round(if (wide) Icon.Kind.SHRINK else Icon.Kind.EXPAND, if (wide) "Kartları göster" else "Avatarı tam ekran göster") { wide = !wide; showWide() })
+    }
+
+    /** The back key: first out of the whole screen. False when there is nothing to go back from here. */
+    fun goBack(): Boolean {
+        if (!wide) return false
+        wide = false
+        showWide()
+        return true
     }
 
     /** The callouts of the filters keep below what the screen puts on top of the avatar (the bars, the camera's small picture). */
     private fun placeOverlay() {
-        overlayView.topLeft = (insetTop + Ui.dp(context, if (mirror) 186 else 64)).toFloat()
-        overlayView.topRight = (insetTop + Ui.dp(context, 112)).toFloat()
+        overlayView.topLeft = (insetTop + Ui.dp(context, 92)).toFloat()
+        overlayView.topRight = (insetTop + Ui.dp(context, if (liveFace != null) 256 else 92)).toFloat()
         overlayView.invalidate()
     }
 
@@ -254,8 +452,7 @@ class SpeakingScreen(
         val active = overlay != FaceOverlayView.Kind.NONE || clay
         filterSlot.removeAllViews()
         filterSlot.addView(Ui.iconButton(context, Icon.Kind.LAYERS, if (active) Color.WHITE else Color.argb(120, 0, 0, 0),
-            if (active) Color.BLACK else Color.WHITE, 40, "Filtreler").apply { setOnClickListener { chooseFilters(it) } },
-            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            if (active) Color.BLACK else Color.WHITE, 40, "Filtreler").apply { setOnClickListener { chooseFilters(it) } })
         overlayView.kind = overlay
         val shown = overlayView
         avatarView?.onDrawn = if (overlay != FaceOverlayView.Kind.NONE) { weights, anchors -> shown.feed(weights, anchors) } else null
@@ -263,18 +460,17 @@ class SpeakingScreen(
 
     /** Filters: what to lay over the avatar, or how to draw it, to see how its face is being driven. */
     private fun chooseFilters(anchor: View) {
-        val menu = android.widget.PopupMenu(context, anchor, Gravity.END)
+        val menu = android.widget.PopupMenu(context, anchor)
         menu.menu.add(0, 1, 0, "Blendshape noktaları").setCheckable(true).isChecked = overlay == FaceOverlayView.Kind.POINTS
         menu.menu.add(0, 2, 1, "Tüm değerler").setCheckable(true).isChecked = overlay == FaceOverlayView.Kind.VALUES
         menu.menu.add(1, 3, 2, "Yalnız şekil (fotoğrafsız)").setCheckable(true).isChecked = clay
+        liveFace?.let { menu.menu.add(2, 4, 3, if (it.recording) "Kaydı bitir" else "Hareketi kaydet") }
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> overlay = if (overlay == FaceOverlayView.Kind.POINTS) FaceOverlayView.Kind.NONE else FaceOverlayView.Kind.POINTS
                 2 -> overlay = if (overlay == FaceOverlayView.Kind.VALUES) FaceOverlayView.Kind.NONE else FaceOverlayView.Kind.VALUES
-                3 -> {
-                    clay = !clay
-                    showAvatar()
-                }
+                3 -> { clay = !clay; avatarView?.show(studio.scene, studio.framing, quality()) }
+                4 -> liveFace?.let { if (it.recording) it.stopRecording() else it.startRecording(); showCorner() }
             }
             showFilters()
             true
@@ -282,21 +478,161 @@ class SpeakingScreen(
         menu.show()
     }
 
-    /** The app is leaving the screen: drawing off screen is not allowed then, and the camera is let go. */
-    fun paused() {
-        exportSheet?.cancel("Uygulama arka plana alındığı için video yarıda kaldı.")
-        if (mirror) setMirror(false)
+    // ---- the camera
+
+    private fun showCameraButton() {
+        cameraButton.text = Ui.withIcon(context, if (cameraWanted) "Kapat" else "Kamerayı aç", if (cameraWanted) Icon.Kind.STOP else Icon.Kind.CAMERA, Color.WHITE, 15)
+        cameraButton.background = Ui.pressable(if (cameraWanted) Ui.tint(Ui.bad, 0.85f) else Ui.accent, Ui.dp(context, 19).toFloat(), true)
+        cameraButton.contentDescription = if (cameraWanted) "Kamerayı kapat" else "Kamerayı aç: avatar ayna gibi sizi taklit eder. Görüntü bu telefondan çıkmaz."
     }
 
-    /** The video sheet for the chosen clip and scene. start: a shape to begin making at once. */
+    private fun openCamera() {
+        cameraWanted = true
+        cameraProblem = null
+        if (options.mirrorPictures != null || context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startLive()
+        } else {
+            (context as? Activity)?.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2)
+        }
+        showCameraButton()
+    }
+
+    /** The answer to the camera permission this screen asked for. */
+    fun cameraAnswered(granted: Boolean) {
+        if (!cameraWanted) return
+        if (granted) return startLive()
+        closeCamera()
+        cameraProblem = "Canlı yüz için kamera izni gerekir."
+        showCorner()
+    }
+
+    private fun startLive() {
+        if (liveFace != null) return
+        val face = LiveFace(context)
+        liveFace = face
+        val follow = { _: Boolean, problem: String? ->
+            if (problem != null && liveFace === face) {
+                closeCamera()
+                cameraProblem = problem
+            }
+            showCorner()
+            showChips()
+        }
+        preview.removeAllViews()
+        // The small picture of what the camera sees; it lies over the avatar's own drawing surface.
+        val picture = if (options.mirrorPictures == null || options.cameraTest.let { it != null && it != "pictures" })
+            android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) } else null
+        picture?.let { preview.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+        cornerShown = ""
+        showCorner()
+        studio.inputs.live = face
+        if (options.mirrorPictures != null) {
+            face.startFromPictures(File(shared, options.mirrorPictures), follow)
+            options.cameraTest?.let { face.runCamera(it, picture) }
+        } else {
+            face.start(picture!!, follow)
+        }
+        placeOverlay()
+        showCameraButton()
+    }
+
+    private fun closeCamera() {
+        cameraWanted = false
+        slowSeconds = 0
+        paceSeen = 0
+        studio.inputs.live = null
+        liveFace?.close()
+        liveFace = null
+        preview.removeAllViews()
+        cameraProblem = null
+        if (lighter) {
+            lighter = false
+            avatarView?.show(studio.scene, studio.framing, quality())
+        }
+        showCameraButton()
+        showCorner()
+        showChips()
+        placeOverlay()
+    }
+
+    /** What the tracker sees, small, and the resting face to be measured anew; or why there is none. */
+    private fun showCorner() {
+        val face = liveFace
+        recording.visibility = if (face?.recording == true) View.VISIBLE else View.GONE
+        if (face?.recording == true) recording.text = "● Kayıt ${Ui.clock(face.recordedSeconds)}  ■"
+        val state = "${face != null} ${face?.isTracking} ${face?.measuringRest} $cameraProblem"
+        if (state == cornerShown) return
+        cornerShown = state
+        if (face == null) {
+            corner.removeAllViews()
+            cameraProblem?.let { why ->
+                corner.addView(Ui.label(context, why, 13f, Color.WHITE).apply {
+                    val pad = Ui.dp(context, 11)
+                    setPadding(pad, pad, pad, pad)
+                    maxWidth = Ui.dp(context, 230)
+                    setLineSpacing(0f, 1.15f)
+                    background = Ui.rounded(Ui.tint(Ui.bad, 0.85f), Ui.dp(context, 11).toFloat())
+                    setOnClickListener { cameraProblem = null; showCorner() }
+                })
+            }
+            return
+        }
+        if (preview.parent == null) {
+            corner.removeAllViews()
+            if (preview.childCount > 0) corner.addView(preview, LayoutParams(Ui.dp(context, 84), Ui.dp(context, 112)).apply { bottomMargin = Ui.dp(context, 8) })
+            corner.addView(restButton)
+        }
+        preview.foreground = Ui.rounded(0, 0f, if (face.isTracking) Ui.good else Color.argb(128, 255, 255, 255), Ui.dp(context, 2))
+        val can = face.isTracking && !face.measuringRest
+        restButton.isEnabled = can
+        restButton.alpha = if (can) 1f else 0.5f
+    }
+
+    /** Once a second of the live face: is the avatar being drawn often enough with the camera on? (see `lighter`) */
+    private fun watchPace() {
+        val face = liveFace ?: return
+        if (lighter || exporting || face.paceStamp == paceSeen) return
+        paceSeen = face.paceStamp
+        slowSeconds = if (paceSeen > 2 && face.drawnPerSecond < 28f) slowSeconds + 1 else 0     // the first seconds are the camera starting
+        if (slowSeconds < 2) return
+        Log.i("AvatarProto", "LIVE the avatar is drawn %.0f times a second with the camera on: drawn lighter from here on".format(face.drawnPerSecond))
+        lighter = true
+        avatarView?.show(studio.scene, studio.framing, quality())
+    }
+
+    // ---- sounds and videos
+
+    private fun pickSound() {
+        val ask = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
+        runCatching { (context as Activity).startActivityForResult(ask, PICK_SOUND) }.onFailure { tell("Dosya seçici açılamadı.") }
+    }
+
+    /** The sound picked in the phone's file picker: brought in as a WAV and spoken. */
+    fun soundPicked(uri: Uri) {
+        thread {
+            val brought = runCatching { SoundFile.bring(context, uri, File(shared, "Sesler")) }
+            post {
+                if (closed) return@post
+                brought.onSuccess { speech.add(it) }.onFailure { tell("Ses dosyası alınamadı: ${it.message}") }
+            }
+        }
+    }
+
+    private fun tell(what: String) = android.widget.Toast.makeText(context, what, android.widget.Toast.LENGTH_LONG).show()
+
+    /** The video is drawn as the cards have it. */
+    private fun look() = VideoExport.Look(studio.framing, if (videoHead) studio.headStyle else null, studio.inputs.headMotionAmount,
+        if (studio.lightChanged) studio.light?.values else null)
+
+    /** The video sheet for the clip played last and the scene. start: a shape to begin making at once. */
     private fun openExport(start: VideoExport.Shape? = null) {
-        val name = clip ?: return
-        val wav = clips[name] ?: return
-        if (busy || mirror || exportSheet != null) return
-        stopSpeech()
-        refresh()
-        exportSheet = ExportSheet(context, shared, avatar, res, shapeNames, scene, scenes.first { it.first == scene }.second, name, wav,
-            mute = volume == 0f, start = start, dumpFrames = videoFrames, onWorking = { setExporting(it) }, onClosed = { exportSheet = null })
+        val clip = speech.chosen ?: return
+        if (exportSheet != null) return
+        speech.stop()
+        if (cameraWanted) closeCamera()
+        exportSheet = ExportSheet(context, shared, avatar, res, shapeNames, studio.scene, studio.sceneLabel, clip.id, clip.wav, look(), speech.network,
+            mute = options.volume == 0f, start = start, dumpFrames = options.videoFrames, onWorking = { setExporting(it) },
+            onMade = { lastVideo = it; exportCard.show() }, onClosed = { exportSheet = null })
     }
 
     /**
@@ -319,392 +655,67 @@ class SpeakingScreen(
         }
     }
 
-    /** The camera permission was given after the mirror asked for it. */
-    fun cameraGranted() {
-        if (mirror) startMirror()
+    /** The Mac's export card, with what the phone has of it. */
+    @SuppressLint("ViewConstructor")
+    private inner class ExportCard : Card(context, "Dışa aktar", Icon.Kind.SHARE) {
+        private val make = SmallButton(context, "Konuşma videosu üret", Icon.Kind.FILM) { openExport() }
+        private val share = SmallButton(context, "Son videoyu paylaş", Icon.Kind.SHARE) { lastVideo?.let { if (!ExportSheet.share(context, it)) tell("Video paylaşılamadı.") } }
+        private val clip = note()
+        private val head = ToggleRow(context, "Videoda baş da oynasın", "Açık: avatar konuşurken başını \"Konuşurken baş\" kartındaki tarzla oynatır. Kapalı: baş sabit, yalnız kamera salınır.", videoHead) { videoHead = it }
+
+        init {
+            line(ButtonRow(context, make), 12)
+            line(clip, 9)
+            line(head, 4)
+            line(ButtonRow(context, share), 4)
+            line(note("Videolar bu avatarın sesi, sahnesi ve ışığıyla çizilir; uygulamanın Videolar klasöründe durur, paylaşınca galeriye de kopyalanır.", 11.5f, Ui.faint(context)), 10)
+            show()
+        }
+
+        fun show() {
+            make.isEnabled = speech.chosen != null
+            clip.text = speech.chosen?.let { "Ses: ${it.id} (Konuşma kartında son çalınan)" } ?: "Önce bir ses ekleyin."
+            head.isEnabled = studio.headStyle != null
+            share.visibility = if (lastVideo == null) View.GONE else View.VISIBLE
+        }
     }
 
-    /** Switches between the voice (false) and the mirror (true): they do not run together. */
-    private fun setMirror(on: Boolean) {
-        if (mirror == on) return
-        mirror = on
-        if (on) {
-            stopSpeech()
-            if (mirrorPictures != null || context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                startMirror()
-            } else {
-                mirrorProblem = "Canlı ayna için kamera izni gerekir"
-                (context as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2)
-            }
-        } else {
-            stopMirror()
-        }
-        showMode()
-    }
+    // ---- leaving
 
-    private fun startMirror() {
-        stopMirror()
-        mirrorProblem = null
-        val face = LiveFace(context)
-        liveFace = face
-        val follow = { seen: Boolean, problem: String? ->
-            tracking = seen
-            if (problem != null) mirrorProblem = problem
-            showMode()
-        }
-        selfView.removeAllViews()
-        if (mirrorPictures != null) {
-            face.startFromPictures(File(shared, mirrorPictures), follow)
-            if (cameraTest != null) {
-                val preview = if (cameraTest == "pictures") null else android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) }
-                if (preview != null) {
-                    selfView.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-                    selfView.visibility = View.VISIBLE
-                }
-                face.runCamera(cameraTest, preview)
-            }
-        } else {
-            // The small picture of what the camera sees; it lies over the avatar's own drawing surface.
-            val preview = android.view.SurfaceView(context).apply { setZOrderMediaOverlay(true) }
-            selfView.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            selfView.visibility = View.VISIBLE
-            face.start(preview, follow)
-        }
-        avatarView?.live = { face.latest }
-        avatarView?.onLiveWeights = { face.noteAvatar(it) }
-        showMode()
-    }
-
-    /** Once a second of mirror: is the avatar being drawn often enough with the camera on? (see `lighter`) */
-    private fun watchPace() {
-        val face = liveFace ?: return
-        if (lighter || exporting || face.paceStamp == paceSeen) return
-        paceSeen = face.paceStamp
-        slowSeconds = if (paceSeen > 2 && face.drawnPerSecond < 28f) slowSeconds + 1 else 0     // the first seconds are the camera starting
-        if (slowSeconds < 2) return
-        Log.i("AvatarProto", "LIVE the avatar is drawn %.0f times a second with the camera on: drawn lighter from here on".format(face.drawnPerSecond))
-        lighter = true
-        showAvatar()
-    }
-
-    private fun stopMirror() {
-        slowSeconds = 0
-        paceSeen = 0
-        if (lighter) {
-            lighter = false
-            if (!closed) showAvatar()
-        }
-        avatarView?.live = null
-        avatarView?.onLiveWeights = null
-        liveFace?.close()
-        liveFace = null
-        tracking = false
-        selfView.removeAllViews()
-        selfView.visibility = View.GONE
-    }
-
-    /** Brings the mode switch and the panel under it up to date. */
-    private fun showMode() {
-        val face = liveFace
-        val measuring = face?.measuringRest == true
-        val recording = face?.recording == true
-        val state = "$mirror $tracking $mirrorProblem $measuring $recording ${if (recording) face?.recordedSeconds?.toInt() else face?.lastRecording?.first?.name}"
-        if (state == shownMode) return
-        shownMode = state
-        placeOverlay()
-        modeRow.removeAllViews()
-        for ((name, on) in listOf("Ses" to false, "Canlı" to true)) {
-            val chosen = mirror == on
-            modeRow.addView(Ui.chip(context, name, if (chosen) Ui.text(context) else 0, if (chosen) Ui.background(context) else Ui.text(context), heightDp = 40).apply {
-                setOnClickListener { setMirror(on) }
-            }, LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        voiceControls.visibility = if (mirror) View.GONE else View.VISIBLE
-        mirrorControls.visibility = if (mirror) View.VISIBLE else View.GONE
-        mirrorTitle.text = mirrorProblem ?: if (measuring) "Rahat bir yüzle bakın…" else if (tracking) "Yüzünüz izleniyor" else "Yüzünüzü kameraya gösterin"
-        mirrorTitle.setTextColor(if (mirrorProblem != null) Ui.caution else Ui.text(context))
-        val last = face?.lastRecording
-        mirrorDetail.text = when {
-            mirrorProblem != null -> "Canlı ayna şu an kullanılamıyor."
-            measuring -> "Dinlenen yüzünüz ölçülüyor (1–2 sn); avatar bunu sıfır sayacak."
-            recording -> "Hareketiniz ve küçük kamera görüntüleri kaydediliyor (${face?.recordedSeconds?.toInt() ?: 0} sn); bitirmek için \"Kaydı bitir\"e dokunun."
-            last != null -> "Kayıt saklandı: ${last.first.name} (${Ui.seconds(last.second)}, ${last.third} ölçüm). Yalnızca bu telefonda durur."
-            else -> "Avatar, yüz ifadenizi aynadaki gibi izler. Yüzünüz rahatken avatar rahat durmuyorsa \"Nötrle\"ye basın."
-        }
-        restButton.alpha = if (mirrorProblem != null || !tracking || measuring) 0.4f else 1f
-        restButton.isEnabled = mirrorProblem == null && tracking && !measuring
-        recordButton.text = if (recording) "Kaydı bitir" else "Hareketi kaydet"
-        recordButton.alpha = if (mirrorProblem != null || face == null) 0.4f else 1f
-        selfView.foreground = Ui.rounded(0, 0f, if (tracking) Ui.good else android.graphics.Color.argb(128, 255, 255, 255), Ui.dp(context, 2))
+    /** The app is leaving the screen: drawing off screen is not allowed then, and the camera is let go. */
+    fun paused() {
+        exportSheet?.cancel("Uygulama arka plana alındığı için video yarıda kaldı.")
+        if (cameraWanted && liveFace != null) closeCamera()
     }
 
     /** Stops the sound and the drawing; call when the screen is left. */
     fun close() {
         closed = true
         ticker.removeCallbacksAndMessages(null)
-        stopMirror()
-        stopSpeech()
+        performance.stop()
+        closeCamera()
+        speech.close()
         exportSheet?.dismiss()
-        playback?.release()
-        playback = null
         avatarView?.shutdown()
         avatarView = null
     }
 
-    /** (Re)builds the drawing for the chosen scene; the take and the sound carry over. */
-    private fun showAvatar() {
-        if (exporting) return
-        avatarView?.let {
-            stage.removeView(it)
-            it.shutdown()
-        }
-        val voice = playback
-        val view = AvatarView(context, avatar.absolutePath, res, scene, frames, shapeNames, quality = listOf(quality, if (clay) "clay 1" else "", if (lighter) "msaa 1\nshadowtype pcf" else "").filter { it.isNotEmpty() }.joinToString("\n"),
-            force = true, clock = { voice?.seconds() })
-        avatarView = view
-        if (overlay != FaceOverlayView.Kind.NONE) {
-            val shown = overlayView
-            view.onDrawn = { weights, anchors -> shown.feed(weights, anchors) }
-        }
-        liveFace?.let { face ->
-            view.live = { face.latest }
-            view.onLiveWeights = { face.noteAvatar(it) }
-        }
-        stream?.let { view.setStream(it) }
-        stage.addView(view, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        sceneRow.removeAllViews()
-        for ((key, name) in scenes) {
-            val chosen = key == scene
-            sceneRow.addView(Ui.chip(context, name, if (chosen) Color.WHITE else Color.argb(120, 0, 0, 0), if (chosen) Color.BLACK else Color.WHITE).apply {
-                setOnClickListener {
-                    if (scene != key) {
-                        scene = key
-                        showAvatar()
-                    }
-                }
-            }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = Ui.dp(context, 6) })
+    /** A thin progress line: how much has been heard and, for a streamed clip, how much has arrived (pale). */
+    private class Bar(context: Context) : View(context) {
+        var fraction = 0f
+            set(value) { field = value; invalidate() }
+        var arrived = 0f
+        private val track = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 255, 255, 255) }
+        private val pale = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 255, 255, 255) }
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val r = height / 2f
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, track)
+            if (arrived > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * arrived, height.toFloat()), height.toFloat(), r, r, pale)
+            if (fraction > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * fraction, height.toFloat()), height.toFloat(), r, r, fill)
         }
     }
 
-    /** The big button: prepare and play the chosen clip, pause it, pick it up again, or play it once more. */
-    private fun toggle() {
-        val name = clip ?: return
-        if (busy) return
-        if (streamed) {
-            if (stream?.isActive == true) stopSpeech() else startStream(name)
-            return refresh()
-        }
-        val voice = playback
-        if (voice != null && prepared == name) {
-            when {
-                voice.isPaused -> voice.resume()
-                voice.isPlaying -> voice.pause()
-                else -> voice.play()
-            }
-            refresh()
-        } else {
-            speak(name)
-        }
-    }
-
-    /** The clips to choose from and, under them, whether the clip should arrive in pieces. */
-    private fun chooseClip() {
-        if (busy) return
-        val names = clips.keys.toList()
-        if (names.isEmpty()) return
-        val pad = Ui.dp(context, 24)
-        val list = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(0, Ui.dp(context, 8), 0, Ui.dp(context, 8))
-        }
-        val dialog = AlertDialog.Builder(context).setTitle("Ses seçin").setView(android.widget.ScrollView(context).apply { addView(list) })
-            .setNegativeButton("Kapat", null).create()
-        for (name in names) {
-            val chosen = name == clip
-            list.addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = Ui.dp(context, 48)
-                setPadding(pad, 0, pad, 0)
-                background = Ui.pressable(0, 0f, Ui.dark(context))
-                addView(Ui.label(context, Ui.clipName(name), 16f, bold = chosen), LayoutParams(0, WRAP_CONTENT, 1f))
-                if (chosen) addView(View(context).apply { background = Icon(Icon.Kind.CHECK, Ui.text(context)) }, LayoutParams(Ui.dp(context, 18), Ui.dp(context, 18)))
-                setOnClickListener {
-                    dialog.dismiss()
-                    clip = name
-                    if (streamed) startStream(name) else speak(name)
-                }
-            })
-        }
-        list.addView(View(context).apply { setBackgroundColor(Ui.subtle(context)) },
-            LayoutParams(MATCH_PARENT, Ui.dp(context, 1)).apply { topMargin = Ui.dp(context, 8); bottomMargin = Ui.dp(context, 8) })
-        list.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(pad, Ui.dp(context, 6), pad, Ui.dp(context, 6))
-            addView(LinearLayout(context).apply {
-                orientation = VERTICAL
-                addView(Ui.label(context, "Parça parça gelsin (akış)", 16f))
-                addView(Ui.label(context, "Ses, bir ses hizmetinden geliyormuş gibi parçalar hâlinde verilir; avatar tamamını beklemeden konuşur.", 13f, Ui.secondary(context))
-                    .apply { setPadding(0, Ui.dp(context, 2), 0, 0) })
-            }, LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(android.widget.Switch(context).apply {
-                isChecked = streamed
-                setOnCheckedChangeListener { _, on ->
-                    if (streamed != on) {
-                        stopSpeech()
-                        streamed = on
-                        refresh()
-                    }
-                }
-            }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = Ui.dp(context, 12) })
-        })
-        dialog.show()
-    }
-
-    /** Silences whatever is speaking: a clip that is playing, a clip that is arriving in pieces. */
-    private fun stopSpeech() {
-        playback?.stop()
-        streamer?.cancel()
-        streamer = null
-        val was = stream
-        stream = null
-        was?.stop()
-        if (was != null) avatarView?.setStream(null)
-    }
-
-    /** The clip as a stream: pieces of a tenth of a second, a little faster than they are heard. */
-    private fun startStream(name: String) {
-        val wav = clips[name]
-        if (wav == null) {
-            problem = "'$name' adında bir ses yok"
-            return refresh()
-        }
-        stopSpeech()
-        busy = true
-        problem = null
-        clip = name
-        refresh()
-        thread {
-            val rate = IntArray(1)
-            val samples = Native.wavSamples(wav.absolutePath, rate)
-            val source = samples?.let { runCatching { SpeechStream(res, rate[0].toDouble(), shapeNames, File(wav.parentFile, "$name.closures.json")) }.getOrNull() }
-            post {
-                busy = false
-                if (closed || samples == null || source == null || !streamed || mirror) {
-                    source?.close()
-                    if (!closed && (samples == null || source == null)) {
-                        problem = "Ses akışı başlatılamadı"
-                        Log.i("AvatarProto", "STREAM error: $name could not be started (see the lines above)")
-                        refresh()
-                    }
-                    return@post
-                }
-                val player = StreamPlayback(rate[0], source.fps, source.width, volume)
-                player.onEnd = {
-                    post {
-                        if (stream === player) {
-                            stream = null
-                            streamer = null
-                            avatarView?.setStream(null)
-                            refresh()
-                        }
-                    }
-                }
-                val sender = ClipStreamer()
-                streamLength = samples.size.toDouble() / rate[0]
-                stream = player
-                streamer = sender
-                avatarView?.setStream(player)
-                Log.i("AvatarProto", "STREAM %s: %.2f s of sound in pieces; frames trail the sound by %.2f s".format(name, streamLength, source.lookahead))
-                sender.start(samples, rate[0], source, player, stallAt = if (stall) 3.0 else null)
-                refresh()
-            }
-        }
-    }
-
-    /** Works the clip's weights out in the background, then plays it. */
-    private fun speak(name: String) {
-        val wav = clips[name]
-        if (wav == null) {
-            problem = "'$name' adında bir ses yok"
-            return refresh()
-        }
-        playback?.stop()
-        busy = true
-        problem = null
-        clip = name
-        refresh()
-        thread {
-            val closures = File(wav.parentFile, "$name.closures.json")
-            val info = DoubleArray(7)
-            val started = System.nanoTime()
-            val flat = Native.speechFromWav("$res/speech_model.pack", wav.absolutePath, if (closures.exists()) closures.absolutePath else "",
-                "$res/blendshapes.txt", "$res/rig.txt", "$res/speech_model.txt", dump, info)
-            val rate = IntArray(1)
-            val samples = flat?.let { Native.wavSamples(wav.absolutePath, rate) }
-            post {
-                busy = false
-                if (closed) return@post
-                if (flat == null || samples == null) {
-                    problem = "Ses işlenemedi"
-                    Log.i("AvatarProto", "SPEECH error: $name could not be prepared (see the lines above)")
-                    return@post refresh()
-                }
-                val count = info[0].toInt()
-                val width = info[1].toInt()
-                Log.i("AvatarProto", "SPEECH %s: %.2f s ses, %d kare, çene kazancı %.3f, %d kapanma; mel %.0f ms, model %.0f ms, toplam %.0f ms".format(
-                    name, info[6], count, info[2], info[3].toInt(), info[4] * 1000, info[5] * 1000, (System.nanoTime() - started) / 1e6))
-                val take = Array(count) { f -> flat.copyOfRange(f * width, (f + 1) * width) }
-                playback?.release()
-                val voice = SpeechPlayback(samples, rate[0], volume)
-                playback = voice
-                frames = take
-                prepared = name
-                detail = if (info[3] > 0) "${info[3].toInt()} dudak kapanması işaretli" else "Dudak kapanması verisi yok"
-                avatarView?.setSpeech(take) { voice.seconds() }
-                voice.play()
-                refresh()
-            }
-        }
-    }
-
-    /** Brings the texts, the progress line and the button up to date. */
-    private fun refresh() {
-        val voice = playback
-        val arriving = if (streamed) stream else null
-        val length = if (streamed) (if (arriving == null) 0.0 else streamLength) else voice?.duration ?: 0.0
-        val at = if (streamed) arriving?.position ?: 0.0 else voice?.seconds() ?: 0.0
-        title.text = clip?.let { Ui.clipName(it) } ?: "Ses yok"
-        streamBadge.visibility = if (streamed) View.VISIBLE else View.GONE
-        status.text = problem ?: when {
-            busy -> "Ses işleniyor…"
-            streamed -> {
-                val after = arriving?.startedAfter
-                when {
-                    arriving == null -> "Oynatınca ses parça parça gelir, avatar beklemeden konuşur"
-                    after == null -> "İlk parçalar bekleniyor…"
-                    arriving.isWaiting -> "Ses bekleniyor…"
-                    else -> "İlk ses, ilk parçadan ${Ui.seconds(after)} sonra" + (if (arriving.waits > 0) " · ${arriving.waits} kez ses beklendi" else "")
-                }
-            }
-            voice == null -> "Oynat düğmesine basın"
-            else -> detail
-        }
-        status.setTextColor(if (problem != null) Ui.caution else Ui.secondary(context))
-        time.text = if (length > 0) "${Ui.clock(at)} / ${Ui.clock(length)}" else ""
-        bar.fraction = if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f
-        bar.arrived = if (arriving != null && length > 0) (arriving.arrivedSeconds / length).toFloat().coerceIn(0f, 1f) else 0f
-        val playing = if (streamed) arriving?.isActive == true else voice != null && voice.isPlaying
-        play.alpha = if (busy || clip == null) 0.4f else 1f
-        val want = if (!playing) Icon.Kind.PLAY else if (streamed) Icon.Kind.STOP else Icon.Kind.PAUSE
-        if (play.tag != want) {
-            play.tag = want
-            val size = Ui.dp(context, 64)
-            play.background = android.graphics.drawable.LayerDrawable(arrayOf(
-                Ui.pressable(Ui.text(context), size / 2f, !Ui.dark(context)), Icon(want, Ui.background(context)))).apply {
-                val inset = (size * 0.32f).toInt()
-                setLayerInset(1, inset, inset, inset, inset)
-            }
-            play.contentDescription = if (!playing) "Konuştur" else if (streamed) "Durdur" else "Duraklat"
-        }
-    }
+    companion object { const val PICK_SOUND = 7 }
 }

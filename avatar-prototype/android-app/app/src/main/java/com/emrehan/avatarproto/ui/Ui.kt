@@ -31,6 +31,10 @@ import java.util.Locale
 object Ui {
     val good = Color.rgb(92, 201, 166)          // "this is right" during capture
     val caution = Color.rgb(250, 199, 117)
+    // The cards' colours, as in the Mac and iPhone apps.
+    val accent = Color.rgb(64, 158, 242)
+    val warn = Color.rgb(245, 168, 56)
+    val bad = Color.rgb(224, 70, 66)
 
     fun dark(context: Context) =
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -40,6 +44,14 @@ object Ui {
     fun secondary(context: Context) = if (dark(context)) Color.rgb(154, 154, 154) else Color.rgb(107, 107, 107)
     /** A faint fill for secondary buttons, rows and chips. */
     fun subtle(context: Context) = if (dark(context)) Color.argb(36, 255, 255, 255) else Color.argb(15, 0, 0, 0)
+
+    /** A card of the avatar's screen, and the line round it. */
+    fun card(context: Context) = if (dark(context)) Color.rgb(28, 28, 30) else Color.rgb(244, 244, 247)
+    fun line(context: Context) = if (dark(context)) Color.argb(40, 255, 255, 255) else Color.argb(26, 0, 0, 0)
+    /** Text that matters least: hints, axis marks. */
+    fun faint(context: Context) = if (dark(context)) Color.rgb(116, 116, 118) else Color.rgb(142, 142, 147)
+    /** `color` at `share` of its strength. */
+    fun tint(color: Int, share: Float) = Color.argb((share * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
     fun dp(context: Context, value: Float): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
     fun dp(context: Context, value: Int): Int = dp(context, value.toFloat())
@@ -119,6 +131,14 @@ object Ui {
         contentDescription = description
     }
 
+    /** `text` with an icon before it, both centred. */
+    fun withIcon(context: Context, text: String, icon: Icon.Kind, ink: Int, sizeDp: Int): CharSequence {
+        val drawable = Icon(icon, ink).apply { setBounds(0, 0, dp(context, sizeDp), dp(context, sizeDp)) }
+        return android.text.SpannableString("  $text").apply {
+            setSpan(android.text.style.ImageSpan(drawable, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0)
+        }
+    }
+
     // ---- formatting, as on the iPhone
 
     private val turkish = Locale("tr", "TR")
@@ -143,6 +163,16 @@ object Ui {
     /** "0,8 sn". */
     fun seconds(value: Double) = "%.1f sn".format(Locale.US, value).replace('.', ',')
 
+    /** "3,4 sn", "42 sn", "2 dk 13 sn". */
+    fun duration(value: Double): String {
+        if (value < 9.95) return seconds(maxOf(value, 0.0))
+        val s = Math.round(value).toInt()
+        return if (s < 60) "$s sn" else "${s / 60} dk " + "%02d sn".format(s % 60)
+    }
+
+    /** "24.947", as Turkish writes it. */
+    fun count(value: Int) = java.text.NumberFormat.getIntegerInstance(turkish).format(value)
+
     /** A clip's file name as something to read: "01_Chirp3-HD-Leda" -> "Chirp3 HD Leda". */
     fun clipName(raw: String): String {
         val name = raw.dropWhile { it.isDigit() || it == '_' || it == '-' }.replace('_', ' ').replace('-', ' ')
@@ -152,7 +182,8 @@ object Ui {
 
 /** The few icons the screens need, drawn as simple shapes in one colour. */
 class Icon(private val kind: Kind, color: Int) : Drawable() {
-    enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK, TARGET, RECORD, STOP, FILM, WAVES, LAYERS, CLOSE, SHARE, SAVE, RETRY, WARNING, PERSON }
+    enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK, TARGET, RECORD, STOP, FILM, WAVES, LAYERS, CLOSE, SHARE, SAVE, RETRY, WARNING, PERSON,
+        MASKS, HEAD, BULB, GAUGE, SUN, LEAF, BOLT, FLAME, HOURGLASS, HAND, FOLDER, INFO, EXPAND, SHRINK, COPY, PLUS, FACE, STOPWATCH, UP, DOWN }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -246,6 +277,122 @@ class Icon(private val kind: Kind, color: Int) : Drawable() {
                 canvas.drawCircle(px(0.5f), py(0.3f), s * 0.2f, fill)
                 canvas.drawPath(Path().apply { moveTo(px(0.12f), py(0.94f)); quadTo(px(0.14f), py(0.56f), px(0.5f), py(0.56f)); quadTo(px(0.86f), py(0.56f), px(0.88f), py(0.94f)); close() }, fill)
             }
+            Kind.MASKS -> {       // a mask smiling over one that does not
+                fun mask(u: Float, v: Float, bend: Float) {
+                    canvas.drawPath(Path().apply {
+                        moveTo(px(u), py(v)); quadTo(px(u + 0.26f), py(v + 0.08f), px(u + 0.52f), py(v))
+                        lineTo(px(u + 0.52f), py(v + 0.3f)); quadTo(px(u + 0.48f), py(v + 0.56f), px(u + 0.26f), py(v + 0.62f))
+                        quadTo(px(u + 0.04f), py(v + 0.56f), px(u), py(v + 0.3f)); close()
+                    }, line)
+                    canvas.drawCircle(px(u + 0.16f), py(v + 0.22f), s * 0.035f, fill)
+                    canvas.drawCircle(px(u + 0.36f), py(v + 0.22f), s * 0.035f, fill)
+                    canvas.drawPath(Path().apply { moveTo(px(u + 0.14f), py(v + 0.4f)); quadTo(px(u + 0.26f), py(v + 0.4f + bend), px(u + 0.38f), py(v + 0.4f)) }, line)
+                }
+                line.strokeWidth = s * 0.075f
+                mask(0.04f, 0.08f, 0.11f)
+                canvas.save()
+                canvas.clipRect(px(0.62f), py(0f), px(1f), py(1f))
+                mask(0.44f, 0.3f, -0.11f)
+                canvas.restore()
+            }
+            Kind.HEAD -> {        // a head, turning
+                canvas.drawCircle(px(0.5f), py(0.36f), s * 0.2f, line)
+                canvas.drawPath(Path().apply { moveTo(px(0.2f), py(0.92f)); quadTo(px(0.22f), py(0.66f), px(0.5f), py(0.66f)); quadTo(px(0.78f), py(0.66f), px(0.8f), py(0.92f)) }, line)
+                canvas.drawArc(RectF(px(0.12f), py(-0.02f), px(0.88f), py(0.74f)), 150f, 55f, false, line)
+                canvas.drawArc(RectF(px(0.12f), py(-0.02f), px(0.88f), py(0.74f)), -25f, 55f, false, line)
+            }
+            Kind.BULB -> {
+                canvas.drawPath(Path().apply {
+                    moveTo(px(0.36f), py(0.7f)); lineTo(px(0.36f), py(0.62f)); quadTo(px(0.18f), py(0.5f), px(0.2f), py(0.34f))
+                    quadTo(px(0.24f), py(0.08f), px(0.5f), py(0.07f)); quadTo(px(0.76f), py(0.08f), px(0.8f), py(0.34f))
+                    quadTo(px(0.82f), py(0.5f), px(0.64f), py(0.62f)); lineTo(px(0.64f), py(0.7f)); close()
+                }, line)
+                canvas.drawLine(px(0.38f), py(0.82f), px(0.62f), py(0.82f), line)
+                canvas.drawLine(px(0.44f), py(0.94f), px(0.56f), py(0.94f), line)
+            }
+            Kind.GAUGE -> {
+                canvas.drawArc(RectF(px(0.06f), py(0.12f), px(0.94f), py(1f)), 160f, 220f, false, line)
+                canvas.drawLine(px(0.5f), py(0.58f), px(0.7f), py(0.32f), line)
+                canvas.drawCircle(px(0.5f), py(0.58f), s * 0.08f, fill)
+            }
+            Kind.SUN -> {
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.19f, line)
+                for (k in 0 until 8) {
+                    val a = Math.PI * k / 4
+                    val c = Math.cos(a).toFloat(); val n = Math.sin(a).toFloat()
+                    canvas.drawLine(px(0.5f + 0.32f * c), py(0.5f + 0.32f * n), px(0.5f + 0.43f * c), py(0.5f + 0.43f * n), line)
+                }
+            }
+            Kind.LEAF -> {
+                canvas.drawPath(Path().apply {
+                    moveTo(px(0.2f), py(0.78f)); quadTo(px(0.02f), py(0.2f), px(0.9f), py(0.12f)); quadTo(px(0.92f), py(0.92f), px(0.2f), py(0.78f)); close()
+                }, fill)
+                canvas.drawLine(px(0.08f), py(0.92f), px(0.24f), py(0.74f), line)
+            }
+            Kind.BOLT -> canvas.drawPath(Path().apply {
+                moveTo(px(0.58f), py(0.04f)); lineTo(px(0.18f), py(0.56f)); lineTo(px(0.46f), py(0.56f)); lineTo(px(0.4f), py(0.96f)); lineTo(px(0.82f), py(0.42f)); lineTo(px(0.54f), py(0.42f)); close()
+            }, fill)
+            Kind.FLAME -> canvas.drawPath(Path().apply {
+                moveTo(px(0.54f), py(0.03f)); quadTo(px(0.58f), py(0.28f), px(0.76f), py(0.42f)); quadTo(px(0.98f), py(0.72f), px(0.68f), py(0.92f))
+                quadTo(px(0.74f), py(0.7f), px(0.52f), py(0.54f)); quadTo(px(0.5f), py(0.7f), px(0.38f), py(0.76f)); quadTo(px(0.32f), py(0.84f), px(0.36f), py(0.94f))
+                quadTo(px(0.06f), py(0.8f), px(0.18f), py(0.52f)); quadTo(px(0.22f), py(0.42f), px(0.32f), py(0.36f)); quadTo(px(0.54f), py(0.22f), px(0.54f), py(0.03f)); close()
+            }, fill)
+            Kind.HOURGLASS -> {
+                canvas.drawLine(px(0.2f), py(0.08f), px(0.8f), py(0.08f), line)
+                canvas.drawLine(px(0.2f), py(0.92f), px(0.8f), py(0.92f), line)
+                canvas.drawPath(Path().apply {
+                    moveTo(px(0.28f), py(0.08f)); quadTo(px(0.28f), py(0.36f), px(0.5f), py(0.5f)); quadTo(px(0.28f), py(0.64f), px(0.28f), py(0.92f))
+                    moveTo(px(0.72f), py(0.08f)); quadTo(px(0.72f), py(0.36f), px(0.5f), py(0.5f)); quadTo(px(0.72f), py(0.64f), px(0.72f), py(0.92f))
+                }, line)
+                canvas.drawPath(Path().apply { moveTo(px(0.36f), py(0.88f)); quadTo(px(0.5f), py(0.62f), px(0.64f), py(0.88f)); close() }, fill)
+            }
+            Kind.HAND -> {        // a finger on something
+                canvas.drawArc(RectF(px(0.24f), py(0.04f), px(0.64f), py(0.44f)), 170f, 200f, false, line)
+                canvas.drawPath(Path().apply {
+                    moveTo(px(0.36f), py(0.68f)); lineTo(px(0.36f), py(0.28f)); quadTo(px(0.44f), py(0.16f), px(0.52f), py(0.28f)); lineTo(px(0.52f), py(0.5f))
+                    lineTo(px(0.76f), py(0.56f)); quadTo(px(0.86f), py(0.6f), px(0.84f), py(0.7f)); lineTo(px(0.78f), py(0.94f)); lineTo(px(0.44f), py(0.94f)); lineTo(px(0.2f), py(0.7f)); quadTo(px(0.24f), py(0.58f), px(0.36f), py(0.68f)); close()
+                }, fill)
+            }
+            Kind.FOLDER -> canvas.drawPath(Path().apply {
+                moveTo(px(0.08f), py(0.2f)); lineTo(px(0.38f), py(0.2f)); lineTo(px(0.48f), py(0.32f)); lineTo(px(0.92f), py(0.32f)); lineTo(px(0.92f), py(0.82f)); lineTo(px(0.08f), py(0.82f)); close()
+            }, line)
+            Kind.INFO -> {
+                line.strokeWidth = s * 0.08f
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.42f, line)
+                canvas.drawCircle(px(0.5f), py(0.3f), s * 0.055f, fill)
+                canvas.drawLine(px(0.5f), py(0.46f), px(0.5f), py(0.72f), line)
+            }
+            Kind.EXPAND -> {      // two arrows apart
+                canvas.drawLine(px(0.56f), py(0.44f), px(0.86f), py(0.14f), line)
+                canvas.drawPath(Path().apply { moveTo(px(0.6f), py(0.12f)); lineTo(px(0.88f), py(0.12f)); lineTo(px(0.88f), py(0.4f)) }, line)
+                canvas.drawLine(px(0.44f), py(0.56f), px(0.14f), py(0.86f), line)
+                canvas.drawPath(Path().apply { moveTo(px(0.4f), py(0.88f)); lineTo(px(0.12f), py(0.88f)); lineTo(px(0.12f), py(0.6f)) }, line)
+            }
+            Kind.SHRINK -> {      // a panel under a picture
+                canvas.drawRoundRect(RectF(px(0.12f), py(0.1f), px(0.88f), py(0.9f)), s * 0.1f, s * 0.1f, line)
+                canvas.drawRect(RectF(px(0.12f), py(0.56f), px(0.88f), py(0.86f)), fill)
+            }
+            Kind.COPY -> {
+                canvas.drawRoundRect(RectF(px(0.32f), py(0.3f), px(0.88f), py(0.92f)), s * 0.08f, s * 0.08f, line)
+                canvas.drawPath(Path().apply { moveTo(px(0.68f), py(0.12f)); lineTo(px(0.12f), py(0.12f)); lineTo(px(0.12f), py(0.72f)) }, line)
+            }
+            Kind.PLUS -> {
+                canvas.drawLine(px(0.5f), py(0.14f), px(0.5f), py(0.86f), line)
+                canvas.drawLine(px(0.14f), py(0.5f), px(0.86f), py(0.5f), line)
+            }
+            Kind.FACE -> {
+                canvas.drawCircle(px(0.5f), py(0.5f), s * 0.42f, line)
+                canvas.drawCircle(px(0.35f), py(0.42f), s * 0.05f, fill)
+                canvas.drawCircle(px(0.65f), py(0.42f), s * 0.05f, fill)
+                canvas.drawLine(px(0.36f), py(0.66f), px(0.64f), py(0.66f), line)
+            }
+            Kind.STOPWATCH -> {
+                canvas.drawCircle(px(0.5f), py(0.56f), s * 0.36f, line)
+                canvas.drawLine(px(0.5f), py(0.56f), px(0.5f), py(0.36f), line)
+                canvas.drawLine(px(0.4f), py(0.07f), px(0.6f), py(0.07f), line)
+            }
+            Kind.UP -> canvas.drawPath(Path().apply { moveTo(px(0.16f), py(0.66f)); lineTo(px(0.5f), py(0.32f)); lineTo(px(0.84f), py(0.66f)) }, line.apply { strokeWidth = s * 0.14f })
+            Kind.DOWN -> canvas.drawPath(Path().apply { moveTo(px(0.16f), py(0.34f)); lineTo(px(0.5f), py(0.68f)); lineTo(px(0.84f), py(0.34f)) }, line.apply { strokeWidth = s * 0.14f })
             Kind.SPARK -> canvas.drawPath(Path().apply {
                 moveTo(px(0.5f), py(0.04f)); quadTo(px(0.54f), py(0.46f), px(0.96f), py(0.5f)); quadTo(px(0.54f), py(0.54f), px(0.5f), py(0.96f))
                 quadTo(px(0.46f), py(0.54f), px(0.04f), py(0.5f)); quadTo(px(0.46f), py(0.46f), px(0.5f), py(0.04f)); close()
