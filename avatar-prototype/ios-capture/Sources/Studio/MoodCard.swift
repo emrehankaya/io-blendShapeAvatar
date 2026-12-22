@@ -44,9 +44,10 @@ struct MoodCard: View {
                 .onChange(of: noise) { apply() }
                 .disabled(!alive)
             if alive { IdleSection(inputs: inputs, mood: mood) }
-            Toggle("Bekleme ve duygu", isOn: $alive)
-                .onChange(of: alive) { apply() }
-                .help("Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.")
+            Toggle(isOn: $alive) {
+                TipLabel("Bekleme ve duygu", tip: "Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.")
+            }
+            .onChange(of: alive) { apply() }
         }
         .onAppear { apply() }
     }
@@ -164,7 +165,7 @@ private struct IdleSection: View {
         TimelineView(.periodic(from: .now, by: 0.2)) { _ in
             let clock = inputs.idleClock
             let beats = inputs.idleBeatsOf?.mood == mood.rawValue ? inputs.idleBeats : []
-            let talking = inputs.speech?.isPlaying == true
+            let talking = inputs.talking
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
                     Image(systemName: "hourglass").foregroundStyle(mood.tint)

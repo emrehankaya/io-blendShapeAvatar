@@ -7,4 +7,7 @@
 #include "avatar_core_speech.h"
 #include "avatar_core_control.h"
 #include "avatar_core_quality.h"
+#include "avatar_core_film.h"
+#include "avatar_core_scan.h"
+#include "avatar_core_make.h"
 #import "FilamentBridge.h"

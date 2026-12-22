@@ -8,6 +8,11 @@ struct HomeScreen: View {
     @State private var showTools = false
     @State private var deleting: CaptureEntry?
     @State private var remaking: CaptureEntry?
+    @State private var renaming: CaptureEntry?
+    @State private var newName = ""
+    @State private var problem: String?
+    @State private var detailed: CaptureEntry?
+    @State private var inputs = FaceInputs()            // the avatar waits, looking about (the shared controller's idle life)
 
     var body: some View {
         Group {
@@ -29,21 +34,31 @@ struct HomeScreen: View {
         .task { await library.prepareThumbnails() }
         .confirmationDialog("Bu avatar silinsin mi?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { entry in
-            Button("Avatarı ve fotoğraflarını sil", role: .destructive) {
+            Button(entry.fromMac ? "Avatarı sil" : entry.film != nil ? "Avatarı ve videosunu sil" : "Avatarı ve fotoğraflarını sil", role: .destructive) {
                 withAnimation(.easeInOut(duration: 0.25)) { library.delete(entry) }
             }
             Button("Vazgeç", role: .cancel) {}
         } message: { entry in
-            Text("\(Format.day(entry.date)) tarihli çekimin fotoğrafları ve avatarı bu telefondan silinir. Geri alınamaz.")
+            Text(entry.fromMac ? "\(entry.title) avatarı bu telefondan silinir; Mac'teki kalır."
+                               : "\(Format.day(entry.date)) tarihli çekimin \(entry.film != nil ? "videosu" : "fotoğrafları") ve avatarı bu telefondan silinir. Geri alınamaz.")
         }
-        // The photos of every capture stay on the phone, so its avatar can be made again from them: with the
+        .alert("Avatarın adını değiştir", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { entry in
+            TextField("Ad", text: $newName)
+            Button("Kaydet") { problem = library.rename(entry, to: newName) }
+            Button("Vazgeç", role: .cancel) {}
+        } message: { entry in Text("Şimdiki adı: \(entry.title)") }
+        .alert("Ad değiştirilemedi", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Tamam") {}
+        } message: { Text(problem ?? "") }
+        .sheet(item: $detailed) { AvatarDetailsSheet(entry: $0) }
+        // The video (or the photos) of every capture stays on the phone, so its avatar can be made again from them: with the
         // method as it is today, which may have changed since the avatar was made.
         .confirmationDialog("Avatar yeniden oluşturulsun mu?", isPresented: Binding(get: { remaking != nil }, set: { if !$0 { remaking = nil } }),
                             titleVisibility: .visible, presenting: remaking) { entry in
             Button("Yeniden oluştur") { path.append(.processing(session: entry.folder)) }
             Button("Vazgeç", role: .cancel) {}
         } message: { entry in
-            Text("\(Format.day(entry.date)) tarihli çekimin \(entry.photos.count) fotoğrafından avatar yeniden oluşturulur ve şimdikinin yerini alır. Fotoğraflar değişmez; yeni çekim gerekmez.")
+            Text("\(Format.day(entry.date)) tarihli çekimin \(entry.film != nil ? "videosundan" : "\(entry.photos.count) fotoğrafından") avatar yeniden oluşturulur ve şimdikinin yerini alır. Yeni çekim gerekmez.")
         }
     }
 
@@ -54,7 +69,7 @@ struct HomeScreen: View {
                     // Drawn only while the home screen is in front and nothing else draws an avatar: one Filament engine at a time.
                     ZStack(alignment: .topLeading) {
                         if path.isEmpty && !library.preparing {
-                            AvatarLiveView(avatarFolder: avatar, scene: "ev", speech: nil)
+                            AvatarLiveView(avatarFolder: avatar, scene: "ev", inputs: inputs)
                             OverlayChip(text: "Canlı", systemImage: "dot.radiowaves.left.and.right").padding(12)
                         } else {
                             Color.black
@@ -69,14 +84,11 @@ struct HomeScreen: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Format.day(current.date)).font(.headline)
+                        Text(current.title).font(.headline).lineLimit(1)
                         Text(current.summary).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Menu {
-                        Button { remaking = current } label: { Label("Aynı fotoğraflarla yeniden oluştur", systemImage: "arrow.triangle.2.circlepath") }
-                        Button(role: .destructive) { deleting = current } label: { Label("Bu avatarı sil", systemImage: "trash") }
-                    } label: {
+                    Menu { choices(for: current) } label: {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.secondary)
@@ -89,7 +101,7 @@ struct HomeScreen: View {
                 HStack(spacing: 12) {
                     Button { path.append(.speak(avatar: avatar)) } label: { Label("Konuştur", systemImage: "play.fill") }
                         .buttonStyle(PrimaryButtonStyle())
-                    Button { path.append(.capture) } label: { Label("Yeni çekim", systemImage: "camera") }
+                    Button { path.append(.new) } label: { Label("Yeni avatar", systemImage: "video.badge.plus") }
                         .buttonStyle(SecondaryButtonStyle())
                 }
 
@@ -105,10 +117,7 @@ struct HomeScreen: View {
                                 AvatarTile(entry: entry, selected: entry.id == current.id) {
                                     withAnimation(.easeInOut(duration: 0.25)) { library.selectedID = entry.id }
                                 }
-                                .contextMenu {
-                                    Button { remaking = entry } label: { Label("Yeniden oluştur", systemImage: "arrow.triangle.2.circlepath") }
-                                    Button(role: .destructive) { deleting = entry } label: { Label("Sil", systemImage: "trash") }
-                                }
+                                .contextMenu { choices(for: entry) }
                             }
                         }
                         .padding(.horizontal, Theme.gutter)
@@ -141,6 +150,19 @@ struct HomeScreen: View {
         }
     }
 
+    /// What can be done with an avatar: the Mac app's side bar menu, and making it again.
+    @ViewBuilder private func choices(for entry: CaptureEntry) -> some View {
+        Button { detailed = entry } label: { Label("Ayrıntılar…", systemImage: "info.circle") }
+        Button {
+            newName = entry.name ?? ""
+            renaming = entry
+        } label: { Label("Adını değiştir…", systemImage: "pencil") }
+        if !entry.photos.isEmpty || entry.film != nil {
+            Button { remaking = entry } label: { Label(entry.film != nil ? "Aynı videodan yeniden oluştur" : "Aynı fotoğraflarla yeniden oluştur", systemImage: "arrow.triangle.2.circlepath") }
+        }
+        Button(role: .destructive) { deleting = entry } label: { Label("Sil", systemImage: "trash") }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 20) {
             Spacer()
@@ -149,13 +171,13 @@ struct HomeScreen: View {
                 .foregroundStyle(.secondary)
             VStack(spacing: 8) {
                 Text("İlk avatarınızı oluşturun").font(.title2.weight(.semibold))
-                Text("Üç görünüm alınır: önden ve iki yandan. Avatarınız bu telefonda hazırlanır.")
+                Text("Yarım dakikalık bir video çekin ya da galeriden seçin. Avatarınız bu telefonda hazırlanır.")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
             let waiting = library.unfinished.first
-            Button { path.append(.capture) } label: { Label("Çekime başla", systemImage: "camera") }
+            Button { path.append(.new) } label: { Label("Başla", systemImage: "video.badge.plus") }
                 .buttonStyle(PrimaryButtonStyle())
             if let waiting {
                 // Photos are on the phone but their avatar was never made (or failed).
@@ -185,7 +207,7 @@ private struct AvatarTile: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(selected ? Color.primary : Color.primary.opacity(0.1), lineWidth: selected ? 3 : 1)
                     }
-                Text(Format.day(entry.date))
+                Text(entry.title)
                     .font(.caption2)
                     .foregroundStyle(selected ? .primary : .secondary)
                     .lineLimit(1)
@@ -193,7 +215,7 @@ private struct AvatarTile: View {
             .frame(width: 84)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(Format.day(entry.date)) tarihli avatar" + (selected ? ", gösteriliyor" : ""))
+        .accessibilityLabel("\(entry.title) avatarı" + (selected ? ", gösteriliyor" : ""))
     }
 }
 
@@ -222,7 +244,7 @@ private struct CaptureRow: View {
     private var row: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                PhotoThumbnail(url: entry.frontPhoto)
+                PhotoThumbnail(url: entry.picture)
                     .frame(width: 40, height: 52)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
@@ -266,7 +288,7 @@ struct DeveloperScreen: View {
                     } header: {
                         Text("Gösterilen çekim")
                     } footer: {
-                        Text("Fotoğraflar, derinlik haritaları ve üretilen avatar dosyaları. Dosyalar uygulamasında da \"Derinlik Çekimi\" altında görünür.")
+                        Text("Çekimin videosu, ondan seçilen kareler ve üretilen avatar dosyaları. Dosyalar uygulamasında da \"Derinlik Çekimi\" altında görünür.")
                     }
                 }
                 Section {
@@ -285,7 +307,7 @@ struct DeveloperScreen: View {
     }
 
     private func files(of entry: CaptureEntry) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: entry.folder, includingPropertiesForKeys: nil)) ?? [])
+        ((try? FileManager.default.contentsOfDirectory(at: entry.folder, includingPropertiesForKeys: nil)) ?? [] + (entry.film.map { [$0.url(entry.folder)] } ?? []))
             .filter { !$0.hasDirectoryPath }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }

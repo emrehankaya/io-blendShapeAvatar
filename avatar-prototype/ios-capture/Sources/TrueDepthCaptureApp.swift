@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct TrueDepthCaptureApp: App {
     init() {
+        setvbuf(stdout, nil, _IOLBF, 0)         // what the app prints reaches a computer that listens line by line, not in lumps
         // `devicectl device process launch --console ... -speedtest` runs the speed test without
         // the UI and prints the timings, so they can be collected from the Mac.
         if CommandLine.arguments.contains("-speedtest") {
@@ -102,33 +103,32 @@ struct TrueDepthCaptureApp: App {
             PhotoMeter.printSession(CommandLine.arguments[i + 1])
             exit(0)
         }
-        // `... -- -guidecheck <session folder name>` reads the head's turn from a session's saved photos with the
-        // capture guide's own code (TurnMeter), without the camera, for comparing with the Mac.
-        if let i = CommandLine.arguments.firstIndex(of: "-guidecheck"), i + 1 < CommandLine.arguments.count {
-            let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(CommandLine.arguments[i + 1])
-            let photos = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.pathExtension.lowercased() == "jpg" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-            for photo in photos {
-                // The stored pixels, as the video frames come: no turning by the photo's orientation tag.
-                guard let picture = CIImage(contentsOf: photo, options: [.applyOrientationProperty: false]) else { continue }
-                let meter = TurnMeter()         // a new one for every photo: these are not frames of one film
-                let began = CFAbsoluteTimeGetCurrent()
-                let turn = meter.turn(picture)
-                print(String(format: "GUIDECHECK %@ turn %@ (%.0f ms)", photo.lastPathComponent,
-                             turn.map { String(format: "%+.1f", $0) } ?? "no face", (CFAbsoluteTimeGetCurrent() - began) * 1000))
-            }
+        // `... -- -film <session folder name>` takes a session's video apart (lens, best frames) without the screen and
+        // prints the times; `-bring <file in Documents>` first makes a session of a video, as picking one does. No camera.
+        if let i = CommandLine.arguments.firstIndex(of: "-film"), i + 1 < CommandLine.arguments.count {
+            VideoFrames.printSession(CommandLine.arguments[i + 1])
             exit(0)
         }
-        // `... -- -removetest <name>` deletes a session put on the phone for a test. Only folders named
-        // capture_test...: a person's own captures are never deleted this way.
+        if let i = CommandLine.arguments.firstIndex(of: "-bring"), i + 1 < CommandLine.arguments.count {
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            do {
+                let session = try FilmInfo.bring(documents.appendingPathComponent(CommandLine.arguments[i + 1]), to: documents)
+                print("BRING \(CommandLine.arguments[i + 1]) -> \(session.lastPathComponent)")
+            } catch { print("BRING error: \(error.localizedDescription)") }
+            exit(0)
+        }
+        // `... -- -removetest <name> ...` deletes what was put on the phone for a test: folders named capture_test..., videos
+        // lying in Documents itself (the app keeps its own in folders), and the sessions made of a film_test video. A person's own captures are never deleted this way.
         if let i = CommandLine.arguments.firstIndex(of: "-removetest"), i + 1 < CommandLine.arguments.count {
-            let name = CommandLine.arguments[i + 1]
-            if name.hasPrefix("capture_test"), !name.contains("/") {
-                let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
-                try? FileManager.default.removeItem(at: folder)
-                print("REMOVETEST \(name): \(FileManager.default.fileExists(atPath: folder.path) ? "still there" : "gone")")
-            } else {
-                print("REMOVETEST \(name): not a test session, left alone")
+            for name in CommandLine.arguments[(i + 1)...] {
+                let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+                let test = name.hasPrefix("capture_test") || ["mov", "mp4"].contains(file.pathExtension.lowercased()) || FilmInfo.load(file)?.original?.hasPrefix("film_test") == true
+                if test, !name.contains("/") {
+                    try? FileManager.default.removeItem(at: file)
+                    print("REMOVETEST \(name): \(FileManager.default.fileExists(atPath: file.path) ? "still there" : "gone")")
+                } else {
+                    print("REMOVETEST \(name): not a test's, left alone")
+                }
             }
             exit(0)
         }

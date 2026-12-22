@@ -38,6 +38,7 @@ enum PerformanceTest {
 @MainActor
 final class PerformanceRun: ObservableObject {
     @Published var playback: SpeechPlayback?
+    let inputs = FaceInputs()
     @Published var status = "Hazırlanıyor…"
 
     private var perSecond: [Int] = []          // frames drawn in each elapsed second
@@ -142,7 +143,7 @@ struct PerformanceScreen: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            MeasuredAvatarView(avatarFolder: avatarFolder, speech: run.playback) { drawn, time in run.frame(drawn: drawn, time: time) }
+            MeasuredAvatarView(avatarFolder: avatarFolder, inputs: run.inputs, speech: run.playback) { drawn, time in run.frame(drawn: drawn, time: time) }
                 .ignoresSafeArea()
             Text(run.status)
                 .font(.footnote)
@@ -157,13 +158,15 @@ struct PerformanceScreen: View {
 
 private struct MeasuredAvatarView: UIViewRepresentable {
     let avatarFolder: URL
+    let inputs: FaceInputs
     let speech: SpeechPlayback?
     let onFrame: (Bool, CFTimeInterval) -> Void
 
     func makeUIView(context: Context) -> AvatarMetalView { AvatarMetalView() }
 
     func updateUIView(_ view: AvatarMetalView, context: Context) {
-        view.speech = speech
+        inputs.speech = speech
+        view.inputs = inputs
         view.onFrame = onFrame
         view.show(avatarFolder: avatarFolder, scene: "ev")
     }

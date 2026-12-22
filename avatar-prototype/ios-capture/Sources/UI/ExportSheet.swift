@@ -16,6 +16,8 @@ final class ExportModel: ObservableObject {
     /// Seconds still to go, once enough frames have been written to tell.
     @Published private(set) var remaining: Double?
     @Published private(set) var outcome: VideoExport.Outcome?
+    /// The video made last on this screen.
+    @Published private(set) var last: URL?
 
     /// Set from the main thread, read by the thread that writes the video.
     private final class Flag: @unchecked Sendable {
@@ -30,7 +32,7 @@ final class ExportModel: ObservableObject {
     var isWorking: Bool { phase == .working }
     var fraction: Double { total > 0 ? Double(written) / Double(total) : 0 }
 
-    func start(avatarFolder: URL, scene: String, clip: SpeechModel.Clip) {
+    func start(avatarFolder: URL, scene: String, clip: SpeechModel.Clip, look: VideoExport.Look, network: SpeechModel.Network = .current) {
         guard !isWorking else { return }
         phase = .working
         written = 0
@@ -43,14 +45,14 @@ final class ExportModel: ObservableObject {
         let shape = shape
         Task {
             do {
-                let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures)
-                let url = VideoExport.fileURL(avatarFolder: avatarFolder, clipName: clip.name, scene: scene, shape: shape)
+                let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures, model: network.resource)
+                let url = VideoExport.fileURL(avatarFolder: avatarFolder, clipName: clip.id, scene: scene, shape: shape)
                 let began = CFAbsoluteTimeGetCurrent()
                 // Drawing and writing happen on a thread of their own: the renderer belongs to one thread.
                 let result: VideoExport.Outcome = try await withCheckedThrowingContinuation { continuation in
                     let thread = Thread { [weak self] in
                         do {
-                            let result = try VideoExport.run(avatarFolder: avatarFolder, scene: scene, take: take, wav: clip.wav, shape: shape, to: url) { done, all in
+                            let result = try VideoExport.run(avatarFolder: avatarFolder, scene: scene, take: take, wav: clip.wav, shape: shape, look: look, to: url) { done, all in
                                 if done % 3 == 0 || done == all {
                                     let elapsed = CFAbsoluteTimeGetCurrent() - began
                                     Task { @MainActor in self?.note(done, of: all, elapsed: elapsed) }
@@ -68,6 +70,7 @@ final class ExportModel: ObservableObject {
                     thread.start()
                 }
                 outcome = result
+                last = result.url
                 phase = .done
             } catch is VideoExport.Cancelled {
                 phase = stopReason.map { Phase.failed($0) } ?? .idle
@@ -106,6 +109,8 @@ struct ExportSheet: View {
     let avatarFolder: URL
     let scene: String
     let clip: SpeechModel.Clip
+    var look = VideoExport.Look()
+    var network = SpeechModel.Network.current
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -187,8 +192,8 @@ struct ExportSheet: View {
                     .frame(width: 52, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.smallCorner, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(Format.clipName(clip.name)).font(.headline).lineLimit(1)
-                    Text((clipSeconds > 0 ? Format.clock(clipSeconds) + " · " : "") + sceneLabel + " sahnesi")
+                    Text(Format.clipName(clip.id)).font(.headline).lineLimit(1)
+                    Text((clipSeconds > 0 ? Format.clock(clipSeconds) + " · " : "") + sceneLabel + " sahnesi" + (look.head.map { " · baş: " + $0.style.turkish.lowercased(with: Locale(identifier: "tr_TR")) } ?? ""))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -213,7 +218,7 @@ struct ExportSheet: View {
             }
 
             Spacer(minLength: 0)
-            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip) } label: {
+            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look, network: network) } label: {
                 Label("Videoyu oluştur", systemImage: "film")
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -345,7 +350,7 @@ struct ExportSheet: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer(minLength: 0)
-            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip) } label: {
+            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look, network: network) } label: {
                 Label("Yeniden dene", systemImage: "arrow.clockwise")
             }
             .buttonStyle(PrimaryButtonStyle())

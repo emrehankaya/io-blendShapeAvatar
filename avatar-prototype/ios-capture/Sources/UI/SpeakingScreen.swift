@@ -1,131 +1,26 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Prepares and plays speech clips for the avatar on screen.
-@MainActor
-final class SpeechModel: ObservableObject {
-    struct Clip: Equatable {
-        let name: String
-        let wav: URL
-        let closures: URL?
-    }
-
-    @Published private(set) var playback: SpeechPlayback?
-    @Published private(set) var busy = false
-    @Published private(set) var problem: String?
-    @Published private(set) var detail = ""
-    @Published var clip: Clip?
-    private var prepared: Clip?
-
-    /// The clip is handed over piece by piece, as a voice service would send it, and the avatar
-    /// starts speaking while the rest is still on its way ("-stream" on the command line turns it on).
-    @Published var streamed = CommandLine.arguments.contains("-stream") || CommandLine.arguments.contains("-streamrun") {
-        didSet {
-            guard streamed != oldValue else { return }
-            stop()
-            stream = nil
-            problem = nil
-        }
-    }
-    @Published private(set) var stream: StreamPlayback?
-    /// Length of the clip being streamed (the stand-in for a network knows it; a real stream would not).
-    private(set) var streamLength = 0.0
-    private var streamer: ClipStreamer?
-
-    let clips: [Clip] = SpeechDriver.bundledClips().map { Clip(name: $0.name, wav: $0.wav, closures: $0.closures) }
-
-    init() { clip = clips.first }
-
-    /// The big button: prepare and play the chosen clip, pause it, pick it up again, or play it once more.
-    func toggle() {
-        guard !busy, let clip else { return }
-        if streamed {
-            if stream?.isActive == true { stop() } else { startStream(clip) }
-            return
-        }
-        if let playback, prepared == clip {
-            if playback.isPlaying { playback.pause() } else if playback.isPaused { playback.resume() } else { playback.play() }
-            objectWillChange.send()
-            return
-        }
-        speak(clip)
-    }
-
-    /// Another clip was chosen: play it straight away.
-    func choose(_ clip: Clip) {
-        self.clip = clip
-        if streamed { startStream(clip) } else { speak(clip) }
-    }
-
-    /// The clip as a stream: pieces of a tenth of a second, a little faster than they are heard.
-    private func startStream(_ clip: Clip) {
-        stop()
-        problem = nil
-        do {
-            let sound = try ClipStreamer.samples(of: clip.wav)
-            let source = try SpeechStream(sampleRate: sound.sampleRate, closures: clip.closures)
-            let player = try StreamPlayback(sampleRate: sound.sampleRate, fps: source.fps, width: source.width,
-                                            volume: CommandLine.arguments.contains("-mute") ? 0 : 1)
-            player.onEnd = { [weak self] in self?.objectWillChange.send() }
-            let sender = ClipStreamer()
-            // "-streamstall": sending stops for a second and a half, three seconds in (a bad connection).
-            sender.start(samples: sound.samples, sampleRate: sound.sampleRate, stream: source, to: player,
-                         stallAt: CommandLine.arguments.contains("-streamstall") ? 3 : nil)
-            streamLength = Double(sound.samples.count) / sound.sampleRate
-            streamer = sender
-            stream = player
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
-
-    private func speak(_ clip: Clip) {
-        guard !busy else { return }
-        stop()
-        stream = nil
-        busy = true
-        problem = nil
-        Task {
-            do {
-                let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures)
-                // "-mute" on the command line plays without sound (for checking the screen from a computer).
-                let fresh = try SpeechPlayback(take: take, wav: clip.wav, volume: CommandLine.arguments.contains("-mute") ? 0 : 1)
-                playback = fresh
-                prepared = clip
-                detail = take.closureCount > 0 ? "\(take.closureCount) dudak kapanması işaretli" : "Dudak kapanması verisi yok"
-                fresh.play()
-            } catch {
-                problem = error.localizedDescription
-            }
-            busy = false
-        }
-    }
-
-    func stop() {
-        playback?.stop()
-        streamer?.cancel()
-        streamer = nil
-        stream?.stop()
-    }
-}
-
-/// The avatar, full screen, with the scene on top and, underneath, either the voice (a clip the
-/// avatar speaks) or the mirror (the avatar does what the person's own face does, live).
+/// One avatar and everything there is to set on it: the Mac app's screen, laid out for the phone. The avatar is drawn live
+/// on top, with the camera, the mesh and the playing sound over it as on the Mac; underneath are the same cards in the same
+/// order (Sources/Studio, the files both apps are built from), and a strip of their names to jump from one to another.
 struct SpeakingScreen: View {
-    enum Mode: String, CaseIterable {
-        case voice = "Ses"
-        case mirror = "Canlı"
-    }
-
     let avatarFolder: URL
     let onBack: () -> Void
     let onRetake: () -> Void
 
-    @State private var scene = "ev"
-    @State private var importing = false
-    @StateObject private var speech = SpeechModel()
+    @StateObject private var studio: StudioModel
+    @StateObject private var speech: SpeechModel
     @StateObject private var face = LiveFace()
     @StateObject private var export = ExportModel()
+    @StateObject private var performance = PerformanceModel()
+    @State private var importing = false
+    @State private var videoHead = true
+    @State private var problem: String?
+    /// The card at the top of the panel.
+    @State private var card: StudioCard? = .mood
+    /// The panel is folded away and the avatar has the whole screen.
+    @State private var wide = CommandLine.arguments.contains("-wide")
     // What is laid over the avatar to show how its face is driven. "-filter points", "-filter values" or
     // "-filter clay" on the command line (or several, with commas) turn them on at the start.
     @State private var overlay: FaceOverlay = {
@@ -133,153 +28,242 @@ struct SpeakingScreen: View {
         return wanted.contains("points") ? .points : (wanted.contains("values") ? .values : .none)
     }()
     @State private var clay = SpeakingScreen.filterArguments.contains("clay")
-
-    private static var filterArguments: [String] {
-        let arguments = CommandLine.arguments
-        guard let i = arguments.firstIndex(of: "-filter"), i + 1 < arguments.count else { return [] }
-        return arguments[i + 1].split(separator: ",").map(String.init)
-    }
     // "-video" on the command line opens the video sheet ("-videorun": and starts making one), for checking from a computer.
     @State private var exportShown = CommandLine.arguments.contains("-video") || CommandLine.arguments.contains("-videorun")
-    // "-live" on the command line opens the screen in mirror mode (for checking it from a computer).
-    @State private var mode: Mode = CommandLine.arguments.contains("-live") ? .mirror : .voice
+
+    init(avatarFolder: URL, onBack: @escaping () -> Void, onRetake: @escaping () -> Void) {
+        self.avatarFolder = avatarFolder
+        self.onBack = onBack
+        self.onRetake = onRetake
+        let studio = StudioModel()
+        _studio = StateObject(wrappedValue: studio)
+        _speech = StateObject(wrappedValue: SpeechModel(inputs: studio.inputs))
+    }
+
+    private static func argument(_ name: String) -> String? {
+        let arguments = CommandLine.arguments
+        guard let i = arguments.firstIndex(of: name), i + 1 < arguments.count else { return nil }
+        return arguments[i + 1]
+    }
+    private static var filterArguments: [String] { argument("-filter")?.split(separator: ",").map(String.init) ?? [] }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                if export.isWorking {
-                    // The video is being drawn off screen: the avatar on screen makes way for it (one
-                    // drawing engine at a time), its still picture stands in.
-                    Color.black
-                        .overlay { PhotoThumbnail(url: avatarFolder.appendingPathComponent("thumb.png")) }
-                        .overlay(Color.black.opacity(0.45))
-                        .clipped()                  // the picture fills the space without widening the screen
-                        .ignoresSafeArea(edges: .top)
-                } else {
-                    AvatarLiveView(avatarFolder: avatarFolder, scene: scene, speech: speech.playback, live: mode == .mirror ? face : nil,
-                                   stream: speech.stream, overlay: overlay, clay: clay)
-                        .ignoresSafeArea(edges: .top)
-                }
-                topBar
-                filterButton
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 16)
-                    .padding(.top, 60)
-                if face.recording {
-                    // Recording what the tracker measures: a red light and the seconds; a tap ends it.
-                    Button { face.stopRecording() } label: {
-                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                            HStack(spacing: 6) {
-                                Circle().fill(Color.red).frame(width: 9, height: 9)
-                                Text("Kayıt " + Format.clock(face.recordedSeconds)).monospacedDigit()
-                                Image(systemName: "stop.fill").font(.caption2)
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
-                        }
-                    }
-                    .accessibilityLabel("Kaydı bitir")
-                    .padding(.top, 64)
-                }
-                if mode == .mirror && face.problem == nil {
-                    // What the tracker sees, small, under the back button.
-                    LivePreview(session: face.session)
-                        .frame(width: 84, height: 112)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(face.tracking ? Theme.good : Color.white.opacity(0.5), lineWidth: 2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 16)
-                        .padding(.top, 64)
-                        .transition(.opacity)
+        GeometryReader { space in
+            VStack(spacing: 0) {
+                canvas
+                if !wide {
+                    panel.frame(height: space.size.height * 0.5)
                 }
             }
-            panel
         }
-        .onChange(of: mode) { _, new in switchTo(new) }
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(true)
+        .onChange(of: face.running) { studio.inputs.live = face.running ? face : nil }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.wav, .audio]) { result in
             guard case .success(let picked) = result else { return }
             // Copy the picked file into the app's temporary folder: access to it ends with this call.
             let scoped = picked.startAccessingSecurityScopedResource()
             defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-            let local = FileManager.default.temporaryDirectory.appendingPathComponent("picked_" + picked.lastPathComponent)
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(picked.lastPathComponent)
             try? FileManager.default.removeItem(at: local)
-            if (try? FileManager.default.copyItem(at: picked, to: local)) != nil {
-                speech.choose(.init(name: picked.deletingPathExtension().lastPathComponent, wav: local, closures: nil))
-            }
+            do {
+                try FileManager.default.copyItem(at: picked, to: local)
+                speech.add(file: local)
+            } catch { problem = "Ses dosyası alınamadı: \(error.localizedDescription)" }
         }
+        .alert("Olmadı", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Tamam") {}
+        } message: { Text(problem ?? "") }
         .sheet(isPresented: $exportShown, onDismiss: { export.reset() }) {
-            if let clip = speech.clip {
-                ExportSheet(model: export, avatarFolder: avatarFolder, scene: scene, clip: clip)
+            if let clip = speech.chosen {
+                ExportSheet(model: export, avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look, network: speech.network)
             }
         }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            if mode == .mirror { switchTo(.mirror) }
-            // "-liverecord <seconds>" on the command line records the mirror mode for that long (for checking from a computer).
-            if let i = CommandLine.arguments.firstIndex(of: "-liverecord"), i + 1 < CommandLine.arguments.count,
-               let seconds = Double(CommandLine.arguments[i + 1]), mode == .mirror {
-                face.startRecording()
-                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { face.stopRecording() }
-            }
-            // "-streamrun" on the command line starts the streamed clip at once (for checking from a computer).
-            if CommandLine.arguments.contains("-streamrun"), mode == .voice, speech.stream == nil { speech.toggle() }
-            if CommandLine.arguments.contains("-videorun"), let clip = speech.clip, export.phase == .idle {
-                export.start(avatarFolder: avatarFolder, scene: scene, clip: clip)
-            }
-        }
+        .onAppear { appeared() }
         .onDisappear {
             speech.stop()
             face.stop()
+            performance.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 
-    /// The voice and the mirror do not run together: the avatar either speaks a clip or follows the person.
-    private func switchTo(_ mode: Mode) {
-        switch mode {
-        case .voice: face.stop()
-        case .mirror:
-            speech.stop()
-            face.start()
+    private func appeared() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        let inputs = studio.inputs
+        performance.frameSource = { inputs.frameStats }
+        performance.start()
+        // For checking from a computer: "-card <name>" goes to a card; "-live" opens the camera, "-liverecord <seconds>" records it for that long;
+        // "-play <clip>" plays a clip, "-streamrun" the first one as a stream; "-videorun" makes a video.
+        if let wanted = Self.argument("-card").flatMap(StudioCard.init(rawValue:)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { card = wanted }
         }
+        if CommandLine.arguments.contains("-live") {
+            face.start()
+            if let seconds = Self.argument("-liverecord").flatMap(Double.init) {
+                face.startRecording()
+                DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { face.stopRecording() }
+            }
+        }
+        if let name = Self.argument("-play"), let clip = speech.clips.first(where: { $0.id == name }) { speech.play(clip) }
+        if CommandLine.arguments.contains("-streamrun"), speech.playing == nil, let clip = speech.clips.first { speech.play(clip) }
+        if CommandLine.arguments.contains("-videorun"), let clip = speech.chosen, export.phase == .idle {
+            export.start(avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look)
+        }
+    }
+
+    /// The video is drawn as the cards have it.
+    private var look: VideoExport.Look {
+        VideoExport.Look(framing: studio.framing,
+                         head: videoHead ? studio.headStyle.map { ($0, studio.inputs.headMotionAmount) } : nil,
+                         lighting: studio.lightChanged ? studio.light?.values : nil)
+    }
+
+    // MARK: the avatar
+
+    private var canvas: some View {
+        ZStack(alignment: .top) {
+            if export.isWorking {
+                // The video is being drawn off screen: the avatar on screen makes way for it (one
+                // drawing engine at a time), its still picture stands in.
+                Color.black
+                    .overlay { PhotoThumbnail(url: avatarFolder.appendingPathComponent("thumb.png")) }
+                    .overlay(Color.black.opacity(0.45))
+                    .clipped()                  // the picture fills the space without widening the screen
+                    .ignoresSafeArea()
+            } else {
+                AvatarLiveView(avatarFolder: avatarFolder, scene: studio.scene, framing: studio.framing, inputs: studio.inputs,
+                               overlay: overlay, clay: clay, onLighting: { own in
+                    DispatchQueue.main.async { studio.sceneLoaded(own) }
+                }, onMesh: { parts in
+                    DispatchQueue.main.async { studio.meshParts = parts }
+                })
+                .ignoresSafeArea(edges: wide ? .all : .top)
+            }
+            VStack(spacing: 8) {
+                topBar
+                chips
+                HStack(alignment: .top) {
+                    if face.recording { recordingButton }
+                    Spacer(minLength: 0)
+                    cameraCorner
+                }
+                .padding(.horizontal, 16)
+                Spacer(minLength: 0)
+                bottomBar
+            }
+            .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button { onBack() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
-            }
-            .accessibilityLabel("Geri")
-            Button { onRetake() } label: {
-                Image(systemName: "camera")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
-            }
-            .accessibilityLabel("Yeni çekim")
+            Button(action: onBack) { RoundSymbol("chevron.left") }.accessibilityLabel("Geri")
+            Button(action: onRetake) { RoundSymbol("arrow.triangle.2.circlepath.camera") }.accessibilityLabel("Yeni çekim")
+            filterButton
             Spacer(minLength: 0)
-            HStack(spacing: 5) {
-                ForEach(AvatarScene.scenes, id: \.key) { item in
-                    Button { scene = item.key } label: { OverlayChip(text: item.label, filled: scene == item.key, compact: true) }
-                        .buttonStyle(.plain)
-                }
+            if face.running {
+                CornerButton(text: "Kapat", symbol: "stop.fill", fill: .red.opacity(0.8)) { face.stop() }
+                    .accessibilityLabel("Kamerayı kapat")
+            } else {
+                CornerButton(text: "Kamerayı aç", symbol: "camera.fill", fill: Theme.accent) { face.start() }
+                    .accessibilityHint("Yüzünüzü ön kameradan izler; avatar ayna gibi sizi taklit eder. Görüntü bu telefondan çıkmaz.")
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
+    }
+
+    /// What is going on, as on the Mac: the scene, the live face, the sound, the shapes set by hand.
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Chip(text: studio.sceneLabel + (studio.lightChanged ? " · ışık ayarlı" : ""), symbol: "lightbulb")
+                if face.running {
+                    Chip(text: face.tracking ? (face.measuringRest ? "Dinlenme yüzü ölçülüyor…" : "Yüz takip ediliyor") : "Yüz aranıyor",
+                         symbol: "camera.fill", tint: face.tracking ? Theme.good : Theme.warn)
+                }
+                if let playing = speech.playing { Chip(text: playing, symbol: "waveform", tint: Theme.accent) }
+                if !studio.manual.order.isEmpty {
+                    Chip(text: "Elle \(studio.manual.order.count) blendshape" + (studio.manual.only ? " · yalnız bunlar" : ""),
+                         symbol: "hand.point.up.left", tint: Theme.warn)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    /// What the tracker sees, small, and the resting face to be measured anew.
+    @ViewBuilder private var cameraCorner: some View {
+        if face.running {
+            VStack(alignment: .trailing, spacing: 8) {
+                LivePreview(session: face.session)
+                    .frame(width: 78, height: 104)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(face.tracking ? Theme.good : Color.white.opacity(0.5), lineWidth: 2)
+                    }
+                CornerButton(text: "Dinlenme yüzü", symbol: "face.smiling") { face.measureRest() }
+                    .disabled(!face.tracking || face.measuringRest)
+                    .accessibilityHint("Yüzünüzü gevşek tutun, ağzınız kapalı telefona bakın: avatar bu hali sıfır sayar.")
+            }
+        } else if let why = face.problem {
+            Text(why).font(.caption).foregroundStyle(.white)
+                .padding(10).frame(maxWidth: 220, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.red.opacity(0.75)))
+        }
+    }
+
+    /// Recording what the tracker measures: a red light and the seconds; a tap ends it.
+    private var recordingButton: some View {
+        Button { face.stopRecording() } label: {
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                HStack(spacing: 6) {
+                    Circle().fill(Color.red).frame(width: 9, height: 9)
+                    Text("Kayıt " + Format.clock(face.recordedSeconds)).monospacedDigit()
+                    Image(systemName: "stop.fill").font(.caption2)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+            }
+        }
+        .accessibilityLabel("Kaydı bitir")
+    }
+
+    private var bottomBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if speech.playing != nil { playbackBar }
+            HStack(alignment: .bottom, spacing: 8) {
+                MeshPanel(view: $studio.meshView, parts: studio.meshParts, shapes: AvatarScene.blendshapeNames.count)
+                Spacer(minLength: 0)
+                Button { wide.toggle() } label: { RoundSymbol(wide ? "rectangle.bottomhalf.inset.filled" : "arrow.up.left.and.arrow.down.right") }
+                    .accessibilityLabel(wide ? "Kartları göster" : "Avatarı tam ekran göster")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
+    private var playbackBar: some View {
+        let length = speech.streamed ? speech.streamLength : (speech.clips.first { $0.id == speech.playing }?.seconds ?? 0)
+        return HStack(spacing: 12) {
+            if !speech.streamed {
+                Button { speech.togglePause() } label: { Image(systemName: speech.paused ? "play.fill" : "pause.fill").frame(width: 28, height: 32) }
+                    .accessibilityLabel(speech.paused ? "Sürdür" : "Duraklat")
+            }
+            Button { speech.stop() } label: { Image(systemName: "stop.fill").frame(width: 28, height: 32) }
+                .accessibilityLabel("Durdur")
+            ProgressView(value: min(speech.position / max(length, 0.01), 1)).tint(.white)
+            Text("\(Format.clock(speech.position)) / \(Format.clock(length))").font(.caption.monospacedDigit())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(Capsule().fill(.black.opacity(0.5)))
     }
 
     /// Filters: what to lay over the avatar, or how to draw it, to see how its face is being driven.
@@ -297,215 +281,181 @@ struct SpeakingScreen: View {
             Section("Çizim") {
                 Toggle(isOn: $clay) { Label("Yalnız şekil (fotoğrafsız)", systemImage: "cube") }
             }
-            if mode == .mirror {
-                Section("Canlı kip") {
+            if face.running {
+                Section("Canlı yüz") {
                     Button {
                         if face.recording { face.stopRecording() } else { face.startRecording() }
                     } label: {
                         Label(face.recording ? "Kaydı bitir" : "Hareketi kaydet", systemImage: face.recording ? "stop.circle" : "record.circle")
                     }
-                    .disabled(face.problem != nil)
                 }
             }
         } label: {
-            Image(systemName: "square.3.layers.3d")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(active ? Color.black : Color.white)
-                .frame(width: 40, height: 40)
-                .background {
-                    if active { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
-                }
+            RoundSymbol("square.3.layers.3d", filled: active)
         }
         .accessibilityLabel("Filtreler")
     }
 
+    // MARK: the cards
+
     private var panel: some View {
-        VStack(spacing: 14) {
-            Picker("Kip", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        VStack(spacing: 0) {
+            CardStrip(card: $card)
+            Divider()
+            ScrollView {
+                VStack(spacing: 12) {
+                    MoodCard(inputs: studio.inputs).id(StudioCard.mood)
+                    HeadMotionCard(inputs: studio.inputs, style: $studio.headStyle).id(StudioCard.headMotion)
+                    SceneCard(studio: studio).id(StudioCard.scene)
+                    PerformanceCard(performance: performance, speech: speech, liveRate: face.running ? face.rate : nil).id(StudioCard.performance)
+                    LightCard(studio: studio).id(StudioCard.light)
+                    HeadCard(studio: studio).id(StudioCard.head)
+                    SpeechCard(speech: speech) { importing = true }.id(StudioCard.speech)
+                    WeightsCard(inputs: studio.inputs, manual: $studio.manual).id(StudioCard.weights)
+                    exportCard.id(StudioCard.export)
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 14)
             }
-            .pickerStyle(.segmented)
-            if mode == .mirror { mirrorControls } else { voiceControls }
+            .contentMargins(.vertical, 12, for: .scrollContent)      // (margins, not padding: a card jumped to stops below the strip)
+            .scrollPosition(id: $card, anchor: .top)
         }
-        .padding(.horizontal, Theme.gutter)
-        .padding(.top, 18)
-        .padding(.bottom, 10)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                .fill(Color(.systemBackground))
-                .ignoresSafeArea(edges: .bottom)
-        )
-        .padding(.top, -24)
-        .animation(.easeInOut(duration: 0.2), value: mode)
+        .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
     }
 
-    /// The mirror: nothing to press; the line says whether the face is being followed.
-    private var mirrorControls: some View {
-        VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: face.problem != nil ? "exclamationmark.triangle" : (face.measuringRest ? "dot.viewfinder" : (face.tracking ? "face.smiling" : "face.dashed")))
-                    .font(.title2)
-                    .foregroundStyle(face.problem != nil ? Color.orange : (face.tracking ? Theme.good : Color.secondary))
-                    .frame(width: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(face.problem ?? (face.measuringRest ? "Rahat bir yüzle bakın…" : (face.tracking ? "Yüzünüz izleniyor" : "Yüzünüzü kameraya gösterin"))).font(.headline)
-                    Text(mirrorNote)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Button { face.measureRest() } label: {
-                    Label("Nötrle", systemImage: "dot.viewfinder")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-                }
-                .foregroundStyle(.primary)
-                .disabled(face.problem != nil || !face.tracking || face.measuringRest)
-                .accessibilityLabel("Nötr yüzü yeniden ölç")
-            }
-        }
-        .padding(.bottom, 8)
-    }
-
-    private var mirrorNote: String {
-        if face.problem != nil { return "Canlı ayna bu telefonda kullanılamıyor." }
-        if face.measuringRest { return "Dinlenen yüzünüz ölçülüyor (1–2 sn); avatar bunu sıfır sayacak." }
-        if face.recording { return "Hareketiniz ve küçük kamera görüntüleri kaydediliyor; bitirmek için üstteki kırmızı düğmeye dokunun." }
-        if let last = face.lastRecording {
-            return "Son kayıt: \(Format.seconds(last.seconds)), \(last.frames) ölçüm. Dosyalar › Derinlik Çekimi › Kayitlar altında."
-        }
-        return "Avatar, yüz ifadenizi aynadaki gibi izler. Yüzünüz rahatken avatar rahat durmuyorsa \"Nötrle\"ye basın."
-    }
-
-    private var voiceControls: some View {
-        VStack(spacing: 14) {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                let stream = speech.streamed ? speech.stream : nil
-                let length = speech.streamed ? (stream == nil ? 0 : speech.streamLength) : (speech.playback?.duration ?? 0)
-                let at = speech.streamed ? (stream?.position ?? 0) : (speech.playback.map { $0.isPlaying || $0.isPaused ? $0.position : 0 } ?? 0)
-                VStack(spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                Text(speech.clip.map { Format.clipName($0.name) } ?? "Ses yok").font(.headline).lineLimit(1)
-                                if speech.streamed {
-                                    Label("Akış", systemImage: "dot.radiowaves.left.and.right")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 7).padding(.vertical, 3)
-                                        .background(Color.primary.opacity(0.08), in: Capsule())
-                                        .fixedSize()
-                                }
-                            }
-                            Text(statusLine).font(.footnote).foregroundStyle(speech.problem == nil ? Color.secondary : Color.orange).lineLimit(2)
-                        }
-                        Spacer()
-                        if length > 0 {
-                            Text("\(Format.clock(at)) / \(Format.clock(length))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }
-                    if speech.streamed {
-                        // What has arrived (pale) and what has been heard (dark).
-                        StreamBar(heard: length > 0 ? at / length : 0, arrived: length > 0 ? (stream?.arrivedSeconds ?? 0) / length : 0)
-                    } else {
-                        ProgressView(value: length > 0 ? min(at / length, 1) : 0).tint(.primary)
-                    }
-                }
-            }
+    private var exportCard: some View {
+        Card(title: "Dışa aktar", symbol: "square.and.arrow.up") {
             HStack {
-                Menu {
-                    ForEach(speech.clips, id: \.name) { clip in
-                        Button { speech.choose(clip) } label: {
-                            if clip == speech.clip { Label(Format.clipName(clip.name), systemImage: "checkmark") } else { Text(Format.clipName(clip.name)) }
-                        }
-                    }
-                    Divider()
-                    Button { importing = true } label: { Label("Dosyadan seç…", systemImage: "folder") }
-                    Divider()
-                    Toggle(isOn: $speech.streamed) { Label("Parça parça gelsin (akış)", systemImage: "dot.radiowaves.left.and.right") }
-                } label: {
-                    Label("Ses seç", systemImage: "waveform")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-                }
-                .disabled(speech.busy)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button { speech.toggle() } label: {
-                    ZStack {
-                        Circle().fill(Color.primary).frame(width: 64, height: 64)
-                        if speech.busy {
-                            ProgressView().tint(Color(.systemBackground))
-                        } else {
-                            Image(systemName: speaking ? (speech.streamed ? "stop.fill" : "pause.fill") : "play.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color(.systemBackground))
-                        }
-                    }
-                }
-                .disabled(speech.clip == nil)
-                .accessibilityLabel(speaking ? (speech.streamed ? "Durdur" : "Duraklat") : "Konuştur")
-
                 Button {
                     speech.stop()
                     exportShown = true
-                } label: {
-                    Label("Video", systemImage: "film")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-                }
-                .disabled(speech.clip == nil || speech.busy)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                } label: { Label("Konuşma videosu üret", systemImage: "film") }
+                    .disabled(speech.chosen == nil || export.isWorking)
+                Spacer()
             }
-            .foregroundStyle(.primary)
+            .cardButtons()
+            if let clip = speech.chosen {
+                Text("Ses: \(clip.id) (Konuşma kartında son çalınan)").font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle(isOn: $videoHead) {
+                TipLabel("Videoda baş da oynasın", tip: "Açık: avatar konuşurken başını \"Konuşurken baş\" kartındaki tarzla oynatır. Kapalı: baş sabit, yalnız kamera salınır.")
+            }
+            .disabled(studio.headStyle == nil)
+            HStack {
+                if let done = export.last {
+                    ShareLink(item: done, preview: SharePreview("Avatar videosu")) { Label("Son videoyu paylaş", systemImage: "play.rectangle") }
+                }
+                Button {
+                    // The Files app, at the avatar's folder.
+                    if let url = URL(string: "shareddocuments://" + avatarFolder.deletingLastPathComponent().path) { UIApplication.shared.open(url) }
+                } label: { Label("Klasörü göster", systemImage: "folder") }
+                Spacer(minLength: 0)
+            }
+            .cardButtons()
         }
-    }
-
-    /// Sound is coming out right now (or, for a stream, is about to).
-    private var speaking: Bool {
-        speech.streamed ? speech.stream?.isActive == true : speech.playback?.isPlaying == true
-    }
-
-    private var statusLine: String {
-        if let problem = speech.problem { return problem }
-        if speech.streamed {
-            guard let stream = speech.stream else { return "Oynatınca ses parça parça gelir, avatar beklemeden konuşur" }
-            guard let after = stream.startedAfter else { return "İlk parçalar bekleniyor…" }
-            if stream.isWaiting { return "Ses bekleniyor…" }
-            let waits = stream.waits > 0 ? " · \(stream.waits) kez ses beklendi" : ""
-            return "İlk ses, ilk parçadan \(Format.seconds(after)) sonra" + waits
-        }
-        if speech.busy { return "Ses işleniyor…" }
-        if speech.playback == nil { return "Oynat düğmesine basın" }
-        return speech.detail
     }
 }
 
-/// A thin bar with two fills: how much of a streamed clip has arrived, and how much has been heard.
-private struct StreamBar: View {
-    let heard: Double
-    let arrived: Double
+/// The cards, in the Mac app's order.
+enum StudioCard: String, CaseIterable, Identifiable {
+    case mood, headMotion, scene, performance, light, head, speech, weights, export
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .mood: "Duygu"
+        case .headMotion: "Konuşurken baş"
+        case .scene: "Sahne"
+        case .performance: "Performans"
+        case .light: "Işık"
+        case .head: "Baş ve boyun"
+        case .speech: "Konuşma"
+        case .weights: "Blendshape'ler"
+        case .export: "Dışa aktar"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .mood: "theatermasks"
+        case .headMotion: "figure.wave"
+        case .scene: "lightbulb"
+        case .performance: "gauge.with.dots.needle.33percent"
+        case .light: "sun.max"
+        case .head: "person.crop.circle"
+        case .speech: "waveform"
+        case .weights: "slider.horizontal.3"
+        case .export: "square.and.arrow.up"
+        }
+    }
+}
+
+/// The cards' names in a row, the one on top marked; a touch goes to a card.
+private struct CardStrip: View {
+    @Binding var card: StudioCard?
 
     var body: some View {
-        GeometryReader { space in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.1))
-                Capsule().fill(Color.primary.opacity(0.28)).frame(width: space.size.width * min(max(arrived, 0), 1))
-                Capsule().fill(Color.primary).frame(width: space.size.width * min(max(heard, 0), 1))
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(StudioCard.allCases) { item in
+                        let chosen = card == item
+                        Button { withAnimation(.easeInOut(duration: 0.25)) { card = item } } label: {
+                            Label(item.label, systemImage: item.symbol)
+                                .font(.footnote.weight(chosen ? .semibold : .medium)).lineLimit(1).fixedSize()
+                                .foregroundStyle(chosen ? Color(.systemBackground) : .primary)
+                                .padding(.horizontal, 12).frame(height: 34)
+                                .background(Capsule().fill(Color.primary.opacity(chosen ? 1 : 0.07)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                        .id(item)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
             }
+            .onChange(of: card) { withAnimation(.easeInOut(duration: 0.2)) { reader.scrollTo(card, anchor: .center) } }
+            .onAppear { reader.scrollTo(card, anchor: .center) }
         }
-        .frame(height: 4)
-        .animation(.linear(duration: 0.1), value: heard)
-        .animation(.linear(duration: 0.1), value: arrived)
-        .accessibilityLabel("Akış")
-        .accessibilityValue("yüzde \(Int(min(max(arrived, 0), 1) * 100)) geldi, yüzde \(Int(min(max(heard, 0), 1) * 100)) dinlendi")
+    }
+}
+
+/// A round button's picture over the avatar.
+private struct RoundSymbol: View {
+    let name: String
+    let filled: Bool
+
+    init(_ name: String, filled: Bool = false) {
+        self.name = name
+        self.filled = filled
+    }
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(filled ? Color.black : Color.white)
+            .frame(width: 40, height: 40)
+            .background {
+                if filled { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+            }
+            .contentShape(Circle())
+    }
+}
+
+/// A button over the avatar's picture, readable on any scene (the Mac app's camera corner).
+private struct CornerButton: View {
+    let text: String
+    let symbol: String
+    var fill: Color = .black.opacity(0.5)
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(text, systemImage: symbol)
+                .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                .padding(.horizontal, 13).frame(height: 36)
+                .background(Capsule().fill(fill))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

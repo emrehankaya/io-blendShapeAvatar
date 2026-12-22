@@ -4,20 +4,36 @@ import SwiftUI
 /// One capture session in the app's Documents folder, with or without a finished avatar.
 /// The avatar lives inside its session's folder and stays there until the session is deleted,
 /// so every avatar that was ever made can be shown again.
+/// An avatar the Mac app made from a video can be put here too: its folder, named mac_..., with the avatar/ folder and
+/// info.json (tools/mac_make_avatar.py). It has no photographs of its own, so it cannot be made again on the phone.
 struct CaptureEntry: Identifiable, Equatable {
-    let folder: URL                 // capture_YYYYMMDD_HHMMSS
+    static func == (a: CaptureEntry, b: CaptureEntry) -> Bool {
+        a.folder == b.folder && a.name == b.name && a.photos == b.photos && a.avatarFolder == b.avatarFolder && a.thumbnail == b.thumbnail
+    }
+
+
+    let folder: URL                 // capture_YYYYMMDD_HHMMSS, or mac_...
+    var name: String? = nil         // the name it was given (info.json)
     let date: Date
     let photos: [URL]               // in shot order
     let hasDepth: Bool
     let avatarFolder: URL?          // nil until the avatar has been made
     let thumbnail: URL?             // the avatar's own small picture, once it has been drawn
+    var film: FilmInfo? = nil       // the video it is made from (since 21 December 2026; photographed before)
 
     var id: String { folder.lastPathComponent }
     var frontPhoto: URL? { photos.first }
     /// What stands for this entry in a list: the avatar's picture, or the front photo until there is one.
-    var picture: URL? { thumbnail ?? frontPhoto }
+    var picture: URL? { thumbnail ?? frontPhoto ?? (film == nil ? nil : FilmInfo.folder(folder).appendingPathComponent("poster.jpg")) }
+
+    var fromMac: Bool { folder.lastPathComponent.hasPrefix("mac_") }
+    /// What the entry is called: its name, or the day it was made.
+    var title: String { name ?? Format.day(date) }
 
     var summary: String {
+        if fromMac { return "Mac'te videodan · " + Format.day(date) }
+        if let film { return (name == nil ? "" : Format.day(date) + " · ") + (film.source == "camera" ? "telefonda çekilen videodan · " : "galerideki videodan · ") + Format.clock(film.seconds) }
+        return (name == nil ? "" : Format.day(date) + " · ") +
         "\(photos.count) fotoğraf" + (hasDepth ? " · derinlikli" : "")
     }
 }
@@ -61,6 +77,7 @@ final class AvatarLibrary: ObservableObject {
         stamp.dateFormat = "yyyyMMdd_HHmmss"
         entries = folders.compactMap { folder -> CaptureEntry? in
             let name = folder.lastPathComponent
+            if name.hasPrefix("mac_") { return Self.fromMac(folder) }
             guard name.hasPrefix("capture_") else { return nil }
             guard let found = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return nil }
             if found.isEmpty {                      // a capture that was opened and never shot (older versions left these)
@@ -69,17 +86,50 @@ final class AvatarLibrary: ObservableObject {
             }
             let files = found.sorted { $0.lastPathComponent < $1.lastPathComponent }
             let photos = files.filter { $0.pathExtension.lowercased() == "jpg" }
-            guard !photos.isEmpty else { return nil }
+            let film = FilmInfo.load(folder)
+            guard !photos.isEmpty || film != nil else { return nil }
             let avatar = folder.appendingPathComponent("avatar")
             let hasAvatar = manager.fileExists(atPath: avatar.appendingPathComponent("avatar.job").path)
             let thumb = avatar.appendingPathComponent("thumb.png")
             let date = stamp.date(from: String(name.dropFirst("capture_".count)))
                 ?? ((try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? nil) ?? Date.distantPast
-            return CaptureEntry(folder: folder, date: date, photos: photos, hasDepth: files.contains { $0.pathExtension == "depth" },
+            return CaptureEntry(folder: folder, name: Self.info(folder)["name"] as? String, date: date, photos: photos, hasDepth: files.contains { $0.pathExtension == "depth" },
                                 avatarFolder: hasAvatar ? avatar : nil,
-                                thumbnail: hasAvatar && manager.fileExists(atPath: thumb.path) ? thumb : nil)
+                                thumbnail: hasAvatar && manager.fileExists(atPath: thumb.path) ? thumb : nil, film: film)
         }
         .sorted { $0.date > $1.date }
+    }
+
+    private static func info(_ folder: URL) -> [String: Any] {
+        (try? Data(contentsOf: folder.appendingPathComponent("info.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
+    private static func fromMac(_ folder: URL) -> CaptureEntry? {
+        let manager = FileManager.default
+        let avatar = folder.appendingPathComponent("avatar"), thumb = avatar.appendingPathComponent("thumb.png")
+        guard manager.fileExists(atPath: avatar.appendingPathComponent("avatar.job").path) else { return nil }
+        let info = info(folder)
+        let parser = DateFormatter()                 // the Mac's making tool writes its own time, without a zone
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        let made = (info["created"] as? String).flatMap { parser.date(from: String($0.prefix(19))) }
+        return CaptureEntry(folder: folder, name: info["name"] as? String ?? String(folder.lastPathComponent.dropFirst(4)),
+                            date: made ?? .distantPast, photos: [], hasDepth: false, avatarFolder: avatar,
+                            thumbnail: manager.fileExists(atPath: thumb.path) ? thumb : nil)
+    }
+
+    /// The name the app shows (info.json in the entry's folder; the folder keeps its own). An empty name takes it away.
+    /// Returns why it could not be changed, or nil.
+    func rename(_ entry: CaptureEntry, to wanted: String) -> String? {
+        let name = wanted.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var info = Self.info(entry.folder)                       // all that is in the file besides the name stays
+        info["name"] = name.isEmpty ? nil : name
+        do {
+            try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+                .write(to: entry.folder.appendingPathComponent("info.json"), options: .atomic)
+        } catch { return error.localizedDescription }
+        reload()
+        return nil
     }
 
     /// Draws the small picture of every avatar that has none (avatars made before the list existed).

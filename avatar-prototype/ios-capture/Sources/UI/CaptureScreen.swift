@@ -21,22 +21,38 @@ struct CameraPreview: UIViewRepresentable {
     func updateUIView(_ uiView: PreviewView, context: Context) {}
 }
 
-/// The ring of short lines round the camera picture, in the manner of the phone's own face
-/// enrolment, with a gate for each view and a dot that shows where the head points: at the top for
-/// a face that looks straight at the phone, moving round the ring to the left or the right as the
-/// head turns that way, and standing in the middle of a side gate when the head is turned by the
-/// target (FaceGuide.targetTurn). The gates of the views that can be taken now are lit; a gate
-/// fills with green from its middle outwards while the dot is held in it, and stays green, with a
-/// check mark, once its photo is taken. So the person never has to judge an angle: they bring the
-/// dot to the gate.
-struct ScanRing: View, Animatable {
-    enum Part: CaseIterable { case front, left, right }
+/// The stand-in video in the preview's place, a mirror like it (FilmCamera.standIn).
+private struct StandInPreview: UIViewRepresentable {
+    let layer: AVSampleBufferDisplayLayer
 
-    var done: Set<Part>             // views already taken
-    var wanted: Set<Part>           // views that can be taken now: their gates are lit
-    var holding: Part?              // the gate the pose is being held in right now...
-    var progress: Double            // ...and how far the hold has come, 0...1
-    var marker: Double?             // where the head points: degrees round the ring from the top, clockwise; nil without a face
+    final class Host: UIView {
+        let shown: AVSampleBufferDisplayLayer
+        init(_ layer: AVSampleBufferDisplayLayer) {
+            shown = layer
+            super.init(frame: .zero)
+            shown.videoGravity = .resizeAspectFill
+            self.layer.addSublayer(shown)
+            transform = CGAffineTransform(scaleX: -1, y: 1)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func layoutSubviews() { shown.frame = bounds }
+    }
+
+    func makeUIView(context: Context) -> Host { Host(layer) }
+    func updateUIView(_ uiView: Host, context: Context) {}
+}
+
+/// The ring of short lines round the camera picture, in the manner of the phone's own face enrolment. Each line stands for
+/// something that is to be filmed. The upper half are the head's turns: at the top the head that looks straight at the
+/// phone, at the left and the right the head turned that way; a line turns green once the head has been filmed at
+/// its angle, and a dot shows where the head points now, so the person paints the ring by turning. The lower half fills from
+/// the bottom outwards: first while the phone is lowered, then while the teeth show. When the ring is green all round, all is filmed.
+struct ScanRing: View, Animatable {
+    var part: Int                   // AVC_FILM_FRONT ... AVC_FILM_DONE
+    var filming: Bool
+    var turned: [Bool]              // the core's turns, from the head turned to the picture's left to its right
+    var progress: Double            // of the part
+    var marker: Double?             // degrees round the ring from the top, clockwise; nil without a face
     var innerRadius: CGFloat        // where the lines start (just outside the picture)
 
     var animatableData: AnimatablePair<Double, Double> {
@@ -49,26 +65,37 @@ struct ScanRing: View, Animatable {
 
     static let short: CGFloat = 10
     static let gate: CGFloat = 17
-    static let long: CGFloat = 26
-    /// Room outside the lines for a taken view's check mark.
-    static let badge: CGFloat = 26
-    /// How much of the ring a gate takes to each side of its middle, in degrees: what FaceGuide.gateTurn is on the ring.
-    static let gateHalf = FaceGuide.gateTurn * 90 / FaceGuide.targetTurn
+    static let long: CGFloat = 24
     private static let count = 72
+    private static let bottom = 45.0        // the lowered phone's lines: this far to each side of the bottom
 
-    /// The middle of a view's gate, in degrees round the ring from the top, clockwise.
-    static func middle(_ part: Part) -> Double { part == .front ? 0 : part == .right ? 90 : -90 }
+    /// Where a turn stands on the ring. The preview is a mirror: the person's own left, the picture's right, is on the left.
+    static func place(turn: Double) -> Double { min(max(-turn * 90 / Double(AVC_FILM_REACH), -100), 100) }
 
-    /// Where the dot stands for a head turned by `turn` degrees (positive towards the left of the screen).
-    static func marker(turn: Double) -> Double { min(max(-turn * 90 / FaceGuide.targetTurn, -150), 150) }
+    private enum Look { case done, wanted, waiting }
 
-    /// The gate a line stands in, and how far it is from that gate's middle (0 middle ... 1 edge); nil between the gates.
-    private static func place(_ degrees: Double) -> (part: Part, fromMiddle: Double)? {
-        for part in Part.allCases {
-            let off = abs((degrees - middle(part) + 540).truncatingRemainder(dividingBy: 360) - 180)
-            if off <= gateHalf { return (part, off / gateHalf) }
+    /// degrees: -180 ..< 180 from the top.
+    private func look(_ index: Int, _ degrees: Double) -> Look {
+        let done = part >= Int(AVC_FILM_DONE)
+        if done { return .done }
+        if abs(degrees) <= 90.1 {
+            if part == Int(AVC_FILM_FRONT) {
+                guard abs(degrees) < 13 else { return .waiting }
+                return filming && progress > 0 && abs(degrees) <= 13 * progress ? .done : .wanted
+            }
+            let k = Int((-degrees / 5).rounded()) + turned.count / 2
+            if turned.indices.contains(k), turned[k] { return .done }
+            guard part == Int(AVC_FILM_SIDE) || part == Int(AVC_FILM_OTHER_SIDE) else { return .waiting }
+            return .wanted
         }
-        return nil
+        let up = 180 - abs(degrees)          // from the bottom, 0 ... 90
+        if up <= Self.bottom {
+            if part > Int(AVC_FILM_BELOW) { return .done }
+            guard part == Int(AVC_FILM_BELOW) else { return .waiting }
+            return progress > 0 && up <= Self.bottom * progress ? .done : .wanted
+        }
+        guard part == Int(AVC_FILM_TEETH) else { return .waiting }
+        return progress > 0 && up - Self.bottom <= (90 - Self.bottom) * progress ? .done : .wanted
     }
 
     var body: some View {
@@ -79,56 +106,46 @@ struct ScanRing: View, Animatable {
                 return CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
             }
             for index in 0..<Self.count {
-                let degrees = Double(index) * 360 / Double(Self.count)          // clockwise from the top
-                var length = Self.short
-                var color = Color.white.opacity(0.16)
-                var width: CGFloat = 2.5
-                if let place = Self.place(degrees) {
-                    if done.contains(place.part) || (holding == place.part && place.fromMiddle <= progress) {
-                        length = Self.long                       // taken, or reached by the hold spreading out from the middle
-                        color = Theme.good
-                        width = 3.5
-                    } else if wanted.contains(place.part) {      // a gate to bring the dot to
-                        length = Self.gate
-                        color = Color.white.opacity(0.92)
-                        width = 3
-                    } else {                                     // a gate whose turn has not come
-                        color = Color.white.opacity(0.32)
-                    }
+                var degrees = Double(index) * 360 / Double(Self.count)          // clockwise from the top
+                if degrees >= 180 { degrees -= 360 }
+                let (length, color, width): (CGFloat, Color, CGFloat)
+                switch look(index, degrees) {
+                case .done: (length, color, width) = (Self.long, Theme.good, 3.5)
+                case .wanted: (length, color, width) = (Self.gate, Color.white.opacity(0.92), 3)
+                case .waiting: (length, color, width) = (Self.short, Color.white.opacity(0.22), 2.5)
                 }
                 var line = Path()
                 line.move(to: point(degrees, innerRadius))
                 line.addLine(to: point(degrees, innerRadius + length))
                 context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
             }
-            for part in done {
-                var mark = context.resolve(Image(systemName: "checkmark.circle.fill"))
-                mark.shading = .color(Theme.good)
-                let at = point(Self.middle(part), innerRadius + Self.long + Self.badge / 2 + 2)
-                context.draw(mark, in: CGRect(x: at.x - 10, y: at.y - 10, width: 20, height: 20))
-            }
             if let marker {
-                // The dot rides on the gates' lines, with a dark rim so that it shows on white lines too.
+                // The dot rides on the lines, with a dark rim so that it shows on white lines too.
                 let at = point(marker, innerRadius + Self.gate / 2)
                 context.fill(Path(ellipseIn: CGRect(x: at.x - 12, y: at.y - 12, width: 24, height: 24)), with: .color(.black.opacity(0.55)))
-                context.fill(Path(ellipseIn: CGRect(x: at.x - 9, y: at.y - 9, width: 18, height: 18)), with: .color(holding != nil ? Theme.good : .white))
+                context.fill(Path(ellipseIn: CGRect(x: at.x - 9, y: at.y - 9, width: 18, height: 18)), with: .color(.white))
             }
         }
     }
 }
 
-/// Arrows over the camera picture that point the way the head is to be turned, shown until it has begun to turn.
-struct TurnHint: View {
-    let toLeft: Bool
+/// Arrows over the camera picture that point the way to go: the head to a side, the phone down or up.
+struct WayHint: View {
+    enum Way { case left, right, up, down }
+    let way: Way
     @State private var lit = false
 
     var body: some View {
-        HStack(spacing: -6) {
+        let across = way == .left || way == .right
+        let backwards = way == .left || way == .up
+        let symbol = switch way { case .left: "chevron.left"; case .right: "chevron.right"; case .up: "chevron.up"; case .down: "chevron.down" }
+        let layout = across ? AnyLayout(HStackLayout(spacing: -6)) : AnyLayout(VStackLayout(spacing: -4))
+        layout {
             ForEach(0..<3, id: \.self) { index in
-                Image(systemName: toLeft ? "chevron.left" : "chevron.right")
+                Image(systemName: symbol)
                     .font(.system(size: 28, weight: .bold))
                     .opacity(lit ? 1 : 0.15)
-                    .animation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true).delay(Double(toLeft ? 2 - index : index) * 0.16), value: lit)
+                    .animation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true).delay(Double(backwards ? 2 - index : index) * 0.16), value: lit)
             }
         }
         .foregroundStyle(.white)
@@ -138,227 +155,41 @@ struct TurnHint: View {
     }
 }
 
-/// Guided capture in the manner of the phone's face enrolment: the camera picture in a circle, a
-/// ring of lines round it (ScanRing). Three views are taken (CaptureStep): front first, then the
-/// head turned to one side, then to the other. At each, a few photos are taken one after the other
-/// and the best is kept. The ring has a gate for each view and a dot for where the head points; the
-/// person brings the dot to a lit gate, the gate fills with green while they stay there, and when it
-/// is full the photo is taken by itself. Arrows over the picture show which way to turn. Someone who
-/// comes to rest short of the gate or past it is not sent back and forth: after settleSeconds the
-/// photo is taken where they are, if it can be used from there. "Elle çek" takes it by hand at any
-/// time (the only way where the live measurement is not available). After the last view the person
-/// confirms or starts over.
+/// Films the person for their avatar (FilmCamera, the shared guide): the camera picture in a circle with the ring of what is
+/// to be filmed round it, what to do now under it. The person starts the filming; it ends by itself when all is filmed.
 struct CaptureScreen: View {
     let onFinish: (URL) -> Void
     let onCancel: () -> Void
 
-    @StateObject private var camera = CameraModel()
+    @StateObject private var camera = FilmCamera()
     @State private var confirmDiscard = false
-    @State private var flash = false
-    @State private var held = 0.0               // 0...1: how much of the hold before the automatic shot has passed
-    @State private var holdBegan: Date?
-    @State private var previous: FaceReading?
-    @State private var firstSide: Double?       // sign of the yaw at the first side shot (+ = the person's left)
-    @State private var frontYaw = 0.0           // what the detector read as the turn at the front shot; turns count from there
-    @State private var lastRight: Date?         // when the pose was last right and still
-    @State private var stillSince: Date?        // since when the face has not moved, wherever it is
-    @State private var settled = false          // it has not moved for settleSeconds
-    @State private var shooting: ScanRing.Part? // the gate whose photos are being taken right now
-    @State private var restUntil = Date.distantPast
 
-    /// How long the pose has to be held: a little shorter for the views after the front one, which are harder
-    /// to hold and which the person cannot watch as well with their head turned.
-    private var holdSeconds: Double { taken == 0 ? 0.9 : 0.5 }
-    /// How long the head has to stand still, wherever it is, to count as settled there (FaceGuide.advice).
-    private static let settleSeconds = 1.2
-    /// A reading that is not right does not start the count over unless the pose stays wrong this long: the
-    /// detector's numbers jump now and then by themselves (see FaceGuide.steady).
-    private static let graceSeconds = 0.35
-    private static let viewCount = CaptureStep.allCases.count
-
-    private var taken: Int { camera.shots.count }
-    private var done: Bool { taken >= Self.viewCount }
-    private var step: CaptureStep { CaptureStep(rawValue: min(taken, Self.viewCount - 1)) ?? .otherSide }
-    private var reading: FaceReading? { camera.guide.reading }
-    private var advice: GuideAdvice { advice(settled: settled) }
-    private func advice(settled: Bool) -> GuideAdvice {
-        FaceGuide.advice(step: step, reading: reading, available: camera.guide.available, firstSide: firstSide,
-                         frontYaw: frontYaw, holding: holdBegan != nil, settled: settled)
-    }
-
-    /// The side of the ring a yaw points to. The preview is a mirror, so the person's left (positive
-    /// yaw, as in the saved photos) is the left of the screen.
-    private func side(_ sign: Double) -> ScanRing.Part { sign > 0 ? .left : .right }
-
-    /// Views already taken, as parts of the ring.
-    private var doneParts: Set<ScanRing.Part> {
-        var parts: Set<ScanRing.Part> = []
-        if taken >= 1 { parts.insert(.front) }
-        if taken >= 2 { parts.insert(side(firstSide ?? 1)) }
-        if taken >= 3 { parts = Set(ScanRing.Part.allCases) }
-        return parts
-    }
-
-    /// The part of the ring the present pose would fill, or is filling while its photos are taken.
-    private var holdingPart: ScanRing.Part? {
-        if camera.isCapturing, let shooting { return shooting }
-        guard !done, held > 0 else { return nil }
-        return stepPart
-    }
-
-    /// The gate of the view being taken now.
-    private var stepPart: ScanRing.Part {
-        switch step {
-        case .front: return .front
-        case .side: return side((reading?.yaw ?? 1) - frontYaw)
-        case .otherSide: return side(-(firstSide ?? 1))
-        }
-    }
-
-    /// How full that gate is. Holding the pose fills the first part of it; the rest fills as the photos of the
-    /// pose are taken, one share a photo, so that the gate is full, and green for good, only when the last of
-    /// them is in. (At first the gate was full when the hold ended and emptied again while the photos were
-    /// taken: in the first real capture with it the person took that for "done" and turned back during them.)
-    private var fill: Double {
-        guard camera.isCapturing, shooting != nil else { return Self.holdShare * held }
-        // Towards the share of the photo being taken, and full only when the last one has arrived.
-        return Self.holdShare + (1 - Self.holdShare) * min(Double(camera.burstTaken + 1) / (Double(CameraModel.burstCount) + 0.5), 1)
-    }
-    private static let holdShare = 0.25
-
-    /// The views that can be taken now: their gates are lit.
-    private var wantedParts: Set<ScanRing.Part> {
-        guard !done, camera.problem == nil else { return [] }
-        switch step {
-        case .front: return [.front]
-        case .side: return [.left, .right]
-        case .otherSide: return [side(-(firstSide ?? 1))]
-        }
-    }
-
-    /// How far the head is turned from where it was at the front shot, in degrees; positive towards the left
-    /// of the screen (the preview is a mirror). nil without a face.
-    private var turn: Double? { reading.map { $0.yaw - frontYaw } }
-
-    /// The sides arrows point to: the lit side gates, until the head has begun to turn.
-    private var hintSides: Set<ScanRing.Part> {
-        guard step != .front, !camera.isCapturing, camera.ready, let turn, abs(turn) < 18 else { return [] }
-        return wantedParts
-    }
-
-    private var title: String {
-        if camera.problem != nil { return "Kamera kullanılamıyor" }
-        if done { return "Tarama tamamlandı" }
-        if camera.isCapturing { return "Kıpırdamayın" }     // the photos of a pose take about two seconds
-        switch step {
-        case .front: return "Kameraya düz bakın"
-        case .side: return "Başınızı yavaşça yana çevirin"
-        case .otherSide: return "Şimdi öbür yana çevirin"
-        }
-    }
-
-    private var detail: String {
-        if let problem = camera.problem { return problem }
-        if done { return "Avatarınızı şimdi oluşturabilirsiniz" }
-        if let error = camera.captureError { return error }
-        // A few photos are taken at each pose and the best is kept: the head stays still until the last one.
-        if camera.isCapturing {
-            return camera.burstTaken < CameraModel.burstCount ? "Fotoğraf çekiliyor · \(min(camera.burstTaken + 1, CameraModel.burstCount)) / \(CameraModel.burstCount)" : "En iyi kare seçiliyor"
-        }
-        // The advice that only repeats the title gives way to what the dot is for.
-        let hint = advice.text
-        return hint == title ? "Nokta parlak çizgilere gelince fotoğraf çekilir" : hint
-    }
-
-    /// Called for every new reading (about eight a second): counts how long the right pose has been
-    /// held still and takes the photo when that is long enough.
-    private func follow(_ reading: FaceReading?) {
-        defer { previous = reading }
-        let now = Date()
-        guard !done, camera.ready, !camera.isCapturing, now >= restUntil else {
-            stillSince = nil
-            settled = false
-            stopHold()
-            return
-        }
-        // Standing still, wherever: after settleSeconds of it the photo is taken there, if it can be used from there.
-        if let reading, let previous, FaceGuide.steady(reading, previous) { stillSince = stillSince ?? now } else { stillSince = nil }
-        let isSettled = stillSince.map { now.timeIntervalSince($0) >= Self.settleSeconds } ?? false
-        if isSettled != settled { settled = isSettled }
-        guard advice(settled: isSettled) == .good, let reading, let previous, FaceGuide.steady(reading, previous) else {
-            // One odd reading in the middle of a hold: wait for the next before starting over.
-            if holdBegan == nil || now.timeIntervalSince(lastRight ?? .distantPast) > Self.graceSeconds { stopHold() }
-            return
-        }
-        lastRight = now
-        if holdBegan == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }      // felt with the head turned away: "stay like this"
-        let began = holdBegan ?? now
-        holdBegan = began
-        let fraction = min(now.timeIntervalSince(began) / holdSeconds, 1)
-        withAnimation(.linear(duration: 0.12)) { held = fraction }
-        if fraction >= 1 { shoot() }
-    }
-
-    private func stopHold() {
-        holdBegan = nil
-        lastRight = nil
-        if held != 0 { withAnimation(.easeOut(duration: 0.15)) { held = 0 } }
-    }
-
-    private func shoot() {
-        guard !done, camera.ready, !camera.isCapturing else { return }
-        let view = step
-        // The front shot settles what counts as straight ahead (a few degrees at most are believed).
-        if view == .front { frontYaw = min(max(reading?.yaw ?? 0, -8), 8) }
-        // The first side shot settles which side that was; the last one is then the other side.
-        if view == .side, firstSide == nil, let yaw = reading?.yaw, abs(yaw - frontYaw) > 8 { firstSide = yaw > frontYaw ? 1 : -1 }
-        let first = (firstSide ?? 1) > 0 ? "sol" : "sag", second = (firstSide ?? 1) > 0 ? "sag" : "sol"
-        let label: String
-        switch view {
-        case .front: label = "on"
-        case .side: label = first
-        case .otherSide: label = second
-        }
-        shooting = stepPart
-        holdBegan = nil
-        lastRight = nil
-        restUntil = Date().addingTimeInterval(1.2)      // time to see the part fill and start turning
-        camera.capture(label: label)                    // file names: 01_on, 02_sol, 03_sag
-    }
+    private var filming: Bool { camera.phase == .filming }
+    private var part: Int { Int(camera.state.part) }
+    private var saved: URL? { if case .done(let session) = camera.phase { return session } else { return nil } }
+    private var problem: String? { if case .failed(let why) = camera.phase { return why } else { return nil } }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button("Vazgeç") {
-                    if taken > 0 { confirmDiscard = true } else { onCancel() }
-                }
-                .font(.body)
-                .foregroundStyle(.white.opacity(0.85))
-                Spacer()
-            }
-            .padding(.horizontal, Theme.gutter)
-            .padding(.top, 12)
-
+            topBar
             Spacer(minLength: 12)
             scanner
             Spacer(minLength: 12)
-
             VStack(spacing: 8) {
-                stepMarks
-                    .padding(.bottom, 6)
+                partMarks.padding(.bottom, 6)
                 Text(title)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.85)
                 Text(detail)
                     .font(.body)
                     .foregroundStyle(detailColor)
                     .multilineTextAlignment(.center)
                     .frame(minHeight: 44, alignment: .top)
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, 28)
             .animation(.easeInOut(duration: 0.2), value: title)
-
             Spacer(minLength: 12)
             controls
         }
@@ -367,113 +198,181 @@ struct CaptureScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(true)
         .onAppear {
-            camera.newSession()
-            camera.start()
+            camera.open()
             UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
-            camera.stop()
+            camera.close()
             UIApplication.shared.isIdleTimerDisabled = false
-            if camera.shots.isEmpty { camera.discardSession() }      // nothing was shot: leave nothing behind
         }
-        .onChange(of: camera.guide.readings) { _, _ in follow(reading) }
-        .onChange(of: camera.isCapturing) { _, capturing in
-            if !capturing { shooting = nil }
+        // Felt with the head turned away: this part is filmed.
+        .onChange(of: camera.state.part) { old, new in if filming, new > old { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+        .onChange(of: camera.phase) { _, phase in
+            if CommandLine.arguments.contains("-filmgo") {         // with -filmtest: start and go on without a touch
+                if case .done(let session) = phase { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { onFinish(session) } }
+            }
         }
-        .onChange(of: taken) { _, count in
-            withAnimation(.easeOut(duration: 0.15)) { held = 0 }
-            guard count > 0 else { return }
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            flash = true
-            withAnimation(.easeOut(duration: 0.35)) { flash = false }
+        .onChange(of: camera.state.may_skip) { _, may in
+            if may == 1, CommandLine.arguments.contains("-filmgo") { camera.skipPart() }
+        }
+        .onChange(of: camera.state.ready) { _, ready in
+            if ready == 1, CommandLine.arguments.contains("-filmgo"), camera.phase == .framing { camera.start() }
         }
         .confirmationDialog("Çekimden çıkılsın mı?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Çık ve fotoğrafları sil", role: .destructive) {
-                camera.discardSession()
+            Button("Çık ve videoyu sil", role: .destructive) {
+                if let saved { try? FileManager.default.removeItem(at: saved) }
                 onCancel()
             }
-            Button("Çekime devam et", role: .cancel) {}
-        } message: {
-            Text("Bu çekimde çekilen \(taken) fotoğraf silinir.")
+            Button("Vazgeç", role: .cancel) {}
+        } message: { Text("Bu çekimin videosu silinir.") }
+    }
+
+    // MARK: - Words
+
+    private var title: String {
+        switch camera.phase {
+        case .failed: return "Çekim yapılamıyor"
+        case .preparing: return "Kamera hazırlanıyor"
+        case .framing: return camera.state.ready == 1 ? "Hazırsınız" : "Yüzünüzü yerleştirin"
+        case .filming: return String(cString: avc_film_title(camera.state.part))
+        case .saving: return "Video kaydediliyor"
+        case .done: return "Çekim tamamlandı"
+        }
+    }
+
+    private var detail: String {
+        switch camera.phase {
+        case .failed(let why): return why
+        case .preparing, .saving: return " "
+        case .framing:
+            if camera.dim { return "Işık az: yüzünüzü pencereye ya da lambaya dönün" }
+            return camera.state.ready == 1 ? "Başlayınca adım adım yönlendirileceksiniz" : String(cString: avc_film_words(camera.state.advice))
+        case .filming: return String(cString: avc_film_words(camera.state.advice))
+        case .done: return camera.turned.filter { $0 }.count * 10 < camera.turned.count * 8 ? "Bazı açılar eksik kaldı; isterseniz baştan çekin" : "Avatarınızı şimdi oluşturabilirsiniz"
+        }
+    }
+
+    private var detailColor: Color {
+        switch camera.phase {
+        case .framing: return camera.dim ? Theme.caution : camera.state.ready == 1 ? Theme.good : .white.opacity(0.65)
+        case .filming: return Int(camera.state.advice) == Int(AVC_ADVICE_KEEP) ? Theme.good : Int(camera.state.advice) == Int(AVC_ADVICE_SLOWER) ? Theme.caution : .white.opacity(0.75)
+        default: return .white.opacity(0.65)
         }
     }
 
     // MARK: - Pieces
 
-    private var detailColor: Color {
-        if camera.problem != nil || done { return .white.opacity(0.65) }
-        if camera.captureError != nil { return Theme.caution }
-        if camera.isCapturing { return Theme.good }
-        return advice == .good ? Theme.good : .white.opacity(0.65)
-    }
-
-    /// One short bar per view: green once taken, white for the one being taken now.
-    private var stepMarks: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<Self.viewCount, id: \.self) { index in
-                Capsule()
-                    .fill(index < taken ? Theme.good : Color.white.opacity(index == taken ? 0.9 : 0.22))
-                    .frame(width: index == taken ? 26 : 16, height: 4)
+    private var topBar: some View {
+        ZStack {
+            HStack {
+                Button("Vazgeç") { if filming || saved != nil { confirmDiscard = true } else { onCancel() } }
+                    .font(.body).foregroundStyle(.white.opacity(0.85))
+                    .frame(minHeight: 44)
+                Spacer()
+            }
+            if filming {
+                HStack(spacing: 7) {
+                    Circle().fill(.red).frame(width: 9, height: 9)
+                    Text(Format.clock(camera.state.seconds)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Color.white.opacity(0.12), in: Capsule())
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: taken)
+        .padding(.horizontal, Theme.gutter)
+        .padding(.top, 8)
+    }
+
+    /// One short bar a part: green once filmed, white for the one being filmed now.
+    private var partMarks: some View {
+        let now = saved != nil ? Int(AVC_FILM_DONE) : filming ? part : -1
+        return HStack(spacing: 6) {
+            ForEach(0..<Int(AVC_FILM_PARTS), id: \.self) { index in
+                Capsule()
+                    .fill(index < now ? Theme.good : Color.white.opacity(index == now ? 0.9 : 0.22))
+                    .frame(width: index == now ? 26 : 16, height: 4)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: now)
         .accessibilityElement()
-        .accessibilityLabel(done ? "Üç fotoğrafın hepsi çekildi" : "Fotoğraf \(taken + 1) / \(Self.viewCount)")
+        .accessibilityLabel(now < 0 ? "Çekim başlamadı" : now >= Int(AVC_FILM_PARTS) ? "Bütün bölümler çekildi" : "Bölüm \(now + 1) / \(Int(AVC_FILM_PARTS))")
+    }
+
+    private var ways: [WayHint.Way] {
+        guard filming else { return [] }
+        let turn = Double(camera.state.turn), advice = Int(camera.state.advice)
+        switch part {
+        case Int(AVC_FILM_SIDE): return abs(turn) < 15 ? [.left, .right] : []
+        case Int(AVC_FILM_OTHER_SIDE):
+            let toLeft = camera.state.side < 0          // the picture's right, the first side's other, is the screen's left
+            return turn * Double(-camera.state.side) < 15 ? [toLeft ? .left : .right] : []
+        default: return advice == Int(AVC_ADVICE_LOWER) ? [.down] : advice == Int(AVC_ADVICE_RAISE) ? [.up] : []
+        }
     }
 
     /// The camera picture in a circle with the ring of lines round it.
     private var scanner: some View {
         GeometryReader { geometry in
-            let margin: CGFloat = 12 + ScanRing.long + ScanRing.badge
-            let diameter = max(min(geometry.size.width - 2 * (margin + 16), geometry.size.height - 2 * margin), 120)
+            let margin: CGFloat = 14 + ScanRing.long
+            let diameter = max(min(geometry.size.width - 2 * (margin + 12), geometry.size.height - 2 * margin), 120)
             ZStack {
-                ScanRing(done: doneParts, wanted: wantedParts, holding: holdingPart, progress: fill,
-                         marker: done ? nil : turn.map(ScanRing.marker(turn:)), innerRadius: diameter / 2 + 12)
+                ScanRing(part: saved != nil ? Int(AVC_FILM_DONE) : filming || camera.phase == .saving ? part : Int(AVC_FILM_FRONT), filming: filming, turned: camera.turned,
+                         progress: filming ? Double(camera.state.progress) : 0, marker: marker, innerRadius: diameter / 2 + 12)
                     .frame(width: diameter + 2 * margin, height: diameter + 2 * margin)
-                    .animation(.easeInOut(duration: 0.25), value: doneParts)
-                    .animation(.linear(duration: 0.7), value: camera.burstTaken)        // a photo takes about that long
-                    .animation(.linear(duration: 0.7), value: camera.isCapturing)
-                    .animation(.easeInOut(duration: 0.25), value: wantedParts)
-                    .animation(.linear(duration: 0.14), value: turn)
+                    .animation(.linear(duration: 0.12), value: camera.state.turn)
+                    .animation(.linear(duration: 0.12), value: camera.state.progress)
                 Group {
-                    if camera.problem != nil {
+                    if let saved {
+                        PhotoThumbnail(url: FilmInfo.folder(saved).appendingPathComponent("poster.jpg"))
+                        Color.black.opacity(0.4)
+                        Image(systemName: "checkmark").font(.system(size: 64, weight: .semibold)).foregroundStyle(Theme.good)
+                    } else if problem != nil {
                         unavailable
                     } else {
-                        CameraPreview(session: camera.session)
-                        HStack {
-                            if hintSides.contains(.left) { TurnHint(toLeft: true).transition(.opacity) }
-                            Spacer()
-                            if hintSides.contains(.right) { TurnHint(toLeft: false).transition(.opacity) }
-                        }
-                        .padding(.horizontal, 18)
-                        .animation(.easeInOut(duration: 0.3), value: hintSides)
-                        Color.white.opacity(flash ? 0.7 : 0)
-                        if done {
-                            Color.black.opacity(0.45)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 64, weight: .semibold))
-                                .foregroundStyle(Theme.good)
-                                .transition(.scale.combined(with: .opacity))
-                        }
+                        if FilmCamera.standIn != nil { StandInPreview(layer: camera.standInLayer) } else { CameraPreview(session: camera.session) }
+                        hints
+                        if camera.phase == .saving { Color.black.opacity(0.45); ProgressView().tint(.white) }
                     }
                 }
                 .frame(width: diameter, height: diameter)
                 .clipShape(Circle())
-                .animation(.easeInOut(duration: 0.25), value: done)
+                .animation(.easeInOut(duration: 0.25), value: saved)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .frame(maxHeight: 440)
     }
 
+    private var hints: some View {
+        let ways = ways
+        return ZStack {
+            HStack {
+                if ways.contains(.left) { WayHint(way: .left).transition(.opacity) }
+                Spacer()
+                if ways.contains(.right) { WayHint(way: .right).transition(.opacity) }
+            }
+            VStack {
+                if ways.contains(.up) { WayHint(way: .up).transition(.opacity) }
+                Spacer()
+                if ways.contains(.down) { WayHint(way: .down).transition(.opacity) }
+            }
+        }
+        .padding(20)
+        .animation(.easeInOut(duration: 0.3), value: ways)
+    }
+
+    private var marker: Double? {
+        guard saved == nil, problem == nil, Int(camera.state.advice) != Int(AVC_ADVICE_NO_FACE) else { return nil }
+        guard filming, part <= Int(AVC_FILM_OTHER_SIDE) else { return nil }
+        return ScanRing.place(turn: Double(camera.state.turn))
+    }
+
     private var unavailable: some View {
         VStack(spacing: 12) {
             Image(systemName: "video.slash").font(.system(size: 40, weight: .light)).foregroundStyle(.white.opacity(0.6))
-            if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
-                Button("Ayarlar'ı aç") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-                .buttonStyle(.bordered)
+            if camera.denied {
+                Button("Ayarlar'ı aç") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+                    .buttonStyle(.bordered)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -482,45 +381,55 @@ struct CaptureScreen: View {
 
     private var controls: some View {
         Group {
-            if done {
+            switch camera.phase {
+            case .done(let session):
                 VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        ForEach(camera.shots.prefix(Self.viewCount), id: \.self) { shot in
-                            PhotoThumbnail(url: camera.sessionFolder?.appendingPathComponent(shot + ".jpg"))
-                                .frame(width: 54, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        }
-                    }
-                    Button { if let folder = camera.sessionFolder { onFinish(folder) } } label: { Label("Avatarı oluştur", systemImage: "sparkles") }
-                        .buttonStyle(PrimaryButtonStyle())
-                    Button("Baştan çek") {
-                        camera.discardSession()
-                        camera.newSession()
-                        firstSide = nil
-                        frontYaw = 0
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
+                    Button { onFinish(session) } label: { Label("Avatarı oluştur", systemImage: "sparkles") }.buttonStyle(PrimaryButtonStyle())
+                    Button("Baştan çek") { camera.again() }.buttonStyle(SecondaryButtonStyle())
                 }
                 .padding(.horizontal, Theme.gutter)
-            } else if camera.problem == nil {
-                VStack(spacing: 8) {
-                    Button { shoot() } label: {
-                        Label("Elle çek", systemImage: "camera")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 18).frame(height: 44)
-                            .background(Color.white.opacity(camera.guide.available ? 0.12 : 0.24), in: Capsule())
+            case .preparing, .framing:
+                let ready = camera.phase == .framing && camera.state.ready == 1
+                VStack(spacing: 10) {
+                    Button { camera.start() } label: {
+                        ZStack {
+                            Circle().strokeBorder(.white.opacity(ready ? 1 : 0.35), lineWidth: 4).frame(width: 72, height: 72)
+                            Circle().fill(Color.red.opacity(ready ? 1 : 0.35)).frame(width: 56, height: 56)
+                        }
                     }
-                    .disabled(!camera.ready || camera.isCapturing)
-                    .opacity(camera.ready ? 1 : 0.35)
-                    Text(camera.guide.available ? "Beyaz noktayı parlak çizgilere getirip durun; fotoğraf kendiliğinden çekilir" : "Bu cihazda canlı ölçüm yok")
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.5))
+                    .buttonStyle(.plain)
+                    .disabled(!ready)
+                    .accessibilityLabel("Çekimi başlat")
+                    Text("Yaklaşık yarım dakika sürer; ses kaydedilmez").font(.caption).foregroundStyle(.white.opacity(0.5))
                 }
+            case .filming:
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        if camera.state.may_skip == 1 { pill("Bu bölümü geç", "forward.end") { camera.skipPart() } }
+                        if part >= Int(AVC_FILM_BELOW) { pill("Burada bitir", "stop.fill") { camera.finish() } }
+                    }
+                    .frame(minHeight: 44)
+                    Text(part <= Int(AVC_FILM_OTHER_SIDE) ? "Başınız döndükçe geçtiğiniz çizgiler yeşile döner" : "Alttaki çizgiler dolunca sonraki bölüme geçilir")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+                .animation(.easeInOut(duration: 0.2), value: camera.state.may_skip)
+            case .saving:
+                Color.clear.frame(height: 72)
+            case .failed:
+                if !camera.denied { Button("Baştan başla") { camera.retry() }.buttonStyle(SecondaryButtonStyle()).padding(.horizontal, Theme.gutter) }
             }
         }
+        .frame(minHeight: 112, alignment: .bottom)
         .padding(.bottom, 16)
+    }
+
+    private func pill(_ words: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(words, systemImage: symbol)
+                .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.white.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

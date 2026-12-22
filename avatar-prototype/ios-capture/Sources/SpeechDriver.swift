@@ -48,19 +48,24 @@ enum SpeechDriver {
         let closures: [Closure]
     }
 
-    static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = .shared) async throws -> Take {
+    /// `model`: the name of the network's pack and settings in the bundle (<model>.pack, <model>.txt). The apps use
+    /// "speech_model"; the Mac and iPhone apps also carry the one it replaced, "speech_model_v1", for comparing them (shared code only).
+    static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = .shared,
+                        model: String = "speech_model") async throws -> Take {
         switch engine {
-        case .shared: return try prepareShared(wav: wav, closures: closureURL)
-        case .coreML: return try await prepareWithCoreML(wav: wav, closures: closureURL)
+        case .shared: return try prepareShared(wav: wav, closures: closureURL, model: model)
+        case .coreML:
+            guard model == "speech_model" else { throw Failure("\(model) yalnızca ortak C++ koduyla çalışır.") }
+            return try await prepareWithCoreML(wav: wav, closures: closureURL)
         }
     }
 
     /// The shared C++ code. Model-specific settings come from speech_model.txt, the rig's two numbers from rig.txt.
-    private static func prepareShared(wav: URL, closures closureURL: URL?) throws -> Take {
-        guard let pack = Bundle.main.path(forResource: "speech_model", ofType: "pack"),
-              let config = Bundle.main.path(forResource: "speech_model", ofType: "txt"),
+    private static func prepareShared(wav: URL, closures closureURL: URL?, model: String) throws -> Take {
+        guard let pack = Bundle.main.path(forResource: model, ofType: "pack"),
+              let config = Bundle.main.path(forResource: model, ofType: "txt"),
               let names = Bundle.main.path(forResource: "blendshapes", ofType: "txt") else {
-            throw Failure("Ses modeli (speech_model.pack, speech_model.txt) uygulama paketinde yok.")
+            throw Failure("Ses modeli (\(model).pack, \(model).txt) uygulama paketinde yok.")
         }
         var error = [CChar](repeating: 0, count: 256)
         guard let model = avc_speech_model_load(pack, &error, error.count) else { throw Failure("Ses modeli yüklenemedi: \(String(cString: error))") }

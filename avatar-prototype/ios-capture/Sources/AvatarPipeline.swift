@@ -6,7 +6,7 @@ import MediaPipeTasksVision
 import SwiftUI
 import UIKit
 
-/// Turns a capture session (the files CameraModel writes) into a fitted head, on the device.
+/// Turns a capture session (the photos of VideoFrames, or of a session photographed before) into a fitted head, on the device.
 ///
 /// Mirrors the Mac prototype step by step: avatarproto/capture.py (upright image, intrinsics,
 /// depth), avatarproto/landmarks.py (MediaPipe face landmarks and skin mask),
@@ -111,13 +111,22 @@ final class AvatarPipeline {
     private static let maxDepthMetres: Float = 5.0
 
     /// The steps as the user sees them (the processing screen lists these); `run` reports each as it starts.
+    /// A video goes HeadMaker's way (`video`, `cameras`, `surface`), a session that was photographed the older one. `hair` only
+    /// there: the avatars made from a video have none for now.
     enum Step: Int, CaseIterable {
-        case photos, face, shape, texture, hair, avatar
+        case video, photos, face, cameras, surface, shape, texture, hair, avatar
+
+        static func of(_ session: URL) -> [Step] {
+            FilmInfo.load(session) == nil ? [.photos, .face, .shape, .texture, .hair, .avatar] : [.video, .photos, .cameras, .surface, .shape, .texture]
+        }
 
         var title: String {
             switch self {
-            case .photos: return "Fotoğraflar hazırlanıyor"
+            case .video: return "Video inceleniyor"
+            case .photos: return "Kareler hazırlanıyor"
             case .face: return "Yüz bulunuyor"
+            case .cameras: return "Kameranın yolu bulunuyor"
+            case .surface: return "Başın yüzeyi ölçülüyor"
             case .shape: return "Yüz şekli oturtuluyor"
             case .texture: return "Cilt dokusu hazırlanıyor"
             case .hair: return "Saç hazırlanıyor"
@@ -128,8 +137,11 @@ final class AvatarPipeline {
         /// The same step once it is over.
         var doneTitle: String {
             switch self {
-            case .photos: return "Fotoğraflar hazırlandı"
+            case .video: return "Video incelendi"
+            case .photos: return "Kareler hazırlandı"
             case .face: return "Yüz bulundu"
+            case .cameras: return "Kameranın yolu bulundu"
+            case .surface: return "Başın yüzeyi ölçüldü"
             case .shape: return "Yüz şekli oturtuldu"
             case .texture: return "Cilt dokusu hazırlandı"
             case .hair: return "Saç hazırlandı"
@@ -139,9 +151,20 @@ final class AvatarPipeline {
 
         /// Roughly how long the step takes on an iPhone 13 (seconds), for the progress bar: as measured with
         /// three photos, and scaled for more (reading, finding the face and baking go by the photo).
-        func expectedSeconds(shots: Int = 3) -> Double {
+        func expectedSeconds(shots: Int = 3, video: Double = 0) -> Double {
             let more = Double(max(shots, 2)) / 3
+            if video > 0 {
+                switch self {
+                case .video: return 2 + 0.12 * video
+                case .photos: return 10
+                case .cameras: return 8
+                case .surface: return 20
+                case .shape: return 2
+                default: return 10
+                }
+            }
             switch self {
+            case .cameras, .surface, .video: return 0
             case .photos: return 0.9 * more
             case .face: return 0.6 * more
             case .shape: return 0.4 * (0.5 + 0.5 * more)
@@ -157,8 +180,23 @@ final class AvatarPipeline {
     /// be measured (README, "Derinlik varken DAViD gerekli mi?"), and the model is 216 MB and 1.7 s. It only
     /// has an effect in a build that bundles david_normal.mlpackage again.
     static func run(folder: URL, useNormals: Bool = false, useDepth: Bool = true, bakeTexture: Bool = true,
-                    renderCheck: Bool = false, progress: ((Step) -> Void)? = nil) throws -> Outcome {
+                    renderCheck: Bool = false, videoProgress: ((Double) -> Void)? = nil, progress: ((Step) -> Void)? = nil) throws -> Outcome {
         var outcome = Outcome()
+        let filmed = FilmInfo.load(folder) != nil
+        if filmed {
+            progress?(.video)
+            let looked = try VideoFrames.look(session: folder, progress: videoProgress)
+            if let film = FilmInfo.load(folder), !UserDefaults.standard.bool(forKey: "threeframes") {
+                do {
+                    var made = try HeadMaker.make(session: folder, film: film, looked: looked, progress: progress)
+                    made.stages = looked.report.stages.map { StageTime(name: $0.name, seconds: $0.seconds) } + made.stages
+                    return made
+                } catch { print("HEAD not from the whole video (\(error.localizedDescription)); from three frames instead") }
+            }
+            let report = try VideoFrames.choose(session: folder, from: looked)
+            outcome.stages = report.stages.map { StageTime(name: $0.name, seconds: $0.seconds) }
+            print(String(format: "FILM %d pictures looked at, %d with a face; focal %.0f (%@); %@", report.looked, report.withFace, report.focal, report.lens, report.photos.joined(separator: ", ")))
+        }
         progress?(.photos)
         var clock = CFAbsoluteTimeGetCurrent()
         func lap(_ name: String) {
@@ -400,7 +438,7 @@ final class AvatarPipeline {
 
             // 8. The avatar as the renderer draws it: positions, normals, texture and its job lines. (The hair's step
             // begins here on the screen: the hair is added to these files, and writing them takes a tenth of a second.)
-            let wantsHair = (UserDefaults.standard.object(forKey: "hair") == nil || UserDefaults.standard.bool(forKey: "hair"))
+            let wantsHair = !filmed && (UserDefaults.standard.object(forKey: "hair") == nil || UserDefaults.standard.bool(forKey: "hair"))
                 && shots.allSatisfy { !$0.hair.isEmpty && !$0.skin.isEmpty }
             progress?(wantsHair ? .hair : .avatar)
             let avatarFolder = folder.appendingPathComponent(useDepth ? "avatar" : "avatar_photo")

@@ -68,6 +68,14 @@ enum VideoExport {
 
     struct Cancelled: Error {}
 
+    /// How the avatar is shown in the video: the camera's distance, the head's motion with the speech and the light, as the
+    /// cards set them. The defaults are the scene's own view and light, and a still head.
+    struct Look {
+        var framing = 1.0
+        var head: (style: HeadStyle, amount: Float)?
+        var lighting: [Float]?
+    }
+
     /// Where finished videos are kept (visible in the Files app under the app's name).
     static var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Videolar")
@@ -91,7 +99,7 @@ enum VideoExport {
     ///   - wav: the clip's sound; any file AVFoundation reads.
     ///   - progress: called on this thread after every frame with (frames written, frames in all); return false to give up.
     ///   - dumpFrames: frame numbers whose drawn picture is also saved as PNG in `checkFolder` (frame_<n>.png), for checking the file against what was drawn.
-    static func run(avatarFolder: URL, scene: String, take: SpeechDriver.Take, wav: URL, shape: Shape, to url: URL,
+    static func run(avatarFolder: URL, scene: String, take: SpeechDriver.Take, wav: URL, shape: Shape, look: Look = Look(), to url: URL,
                     dumpFrames: Set<Int> = [], progress: (Int, Int) -> Bool = { _, _ in true }) throws -> Outcome {
         let started = CFAbsoluteTimeGetCurrent()
         let (width, height) = shape.size
@@ -149,12 +157,13 @@ enum VideoExport {
         // The avatar, off screen, and the face controller the screen uses too.
         let renderer = AvatarFilament(offscreenWithWidth: Int32(width), height: Int32(height))
         do {
-            if let problem = renderer.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: width, height: height)) {
+            if let problem = renderer.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: width, height: height, framing: look.framing)) {
                 throw Failure("Çizim hazırlanamadı: \(problem)")
             }
         }
         let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
         controller.setSpeech(take)
+        if let light = look.lighting, light.count == 9 { renderer.setLighting(light) }
 
         guard writer.startWriting() else { throw Failure("Video yazılamadı: \(writer.error?.localizedDescription ?? "bilinmeyen hata")") }
         guard reader.startReading() else {
@@ -195,6 +204,10 @@ enum VideoExport {
                 let weights = controller.weights(now: t, heard: (Double(i) + 0.5) / fps)
                 renderer.setWeights(weights, count: Int32(weights.count))
                 renderer.setYaw(sway(at: t))
+                if let head = look.head {
+                    let pose = controller.headPose(style: Int32(head.style.rawValue), amount: head.amount)
+                    renderer.setHeadYaw(pose[0], pitch: pose[1], roll: pose[2])
+                }
                 let data = renderer.drawAndReadRGBA()
                 secondsDrawing += CFAbsoluteTimeGetCurrent() - clock
                 return data

@@ -47,6 +47,18 @@ struct MeshPanel: View {
     @Binding var view: MeshView
     let parts: [MeshPart]
     let shapes: Int
+    #if os(iOS)
+    @State private var open = false
+    private let labels = Font.footnote.weight(.medium)
+    #else
+    private let labels = Font.callout.weight(.medium)
+    #endif
+
+    init(view: Binding<MeshView>, parts: [MeshPart], shapes: Int) {
+        _view = view
+        self.parts = parts
+        self.shapes = shapes
+    }
 
     private static let order = ["face", "body", "eyes", "lashes", "lidshade", "teeth", "gums", "hair", "crown"]
     private var sorted: [MeshPart] { parts.sorted { (Self.order.firstIndex(of: $0.id) ?? 99) < (Self.order.firstIndex(of: $1.id) ?? 99) } }
@@ -57,7 +69,7 @@ struct MeshPanel: View {
             HStack(spacing: 2) {
                 ForEach(MeshView.allCases) { item in
                     Button { view = item } label: {
-                        Text(item.label).font(.callout.weight(.medium)).lineLimit(1).fixedSize()
+                        Text(item.label).font(labels).lineLimit(1).fixedSize()
                             .foregroundStyle(view == item ? Color.black : .white)
                             .padding(.horizontal, 11).padding(.vertical, 5)
                             .background { if view == item { Capsule().fill(.white) } }
@@ -69,7 +81,25 @@ struct MeshPanel: View {
             }
             .padding(3)
             .background(Capsule().fill(.black.opacity(0.5)))
+            #if os(iOS)
+            if view != .off && !parts.isEmpty {
+                Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("\(sum(\.vertices).formatted()) vertex · \(sum(\.triangles).formatted()) üçgen").lineLimit(1).fixedSize()
+                        Image(systemName: open ? "chevron.down" : "chevron.up")
+                    }
+                    .font(.caption.weight(.medium).monospacedDigit()).foregroundStyle(.white)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Ağın sayılarını kapat" : "Ağın sayılarını göster")
+                if open { numbers }
+            }
+            #else
             if view != .off && !parts.isEmpty { numbers }
+            #endif
         }
     }
 

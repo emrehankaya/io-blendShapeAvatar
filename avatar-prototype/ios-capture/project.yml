@@ -20,6 +20,11 @@ targets:
       - path: ../core/include
       - path: Resources            # models, template pack, drawing data, scenes, materials (see README)
         excludes: ["david_normal.mlpackage"]   # the normal model is not used on the iPhone: depth does its job (216 MB)
+      # The network the apps used until 17 Dec 2026, for comparing it with today's in the speech card (as in the Mac app).
+      - path: ../assets/models/speech_v1/speech_model_v1.pack
+        buildPhase: resources
+      - path: ../config/speech_model_v1.txt
+        buildPhase: resources
       - path: ../filament_renderer # the shared Filament renderer; main.cpp is the Mac test program
         includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
     dependencies:                  # Filament's iOS libraries (assets/filament-ios, v1.81.0; static)
@@ -75,7 +80,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_CFBundleDisplayName: Derinlik Çekimi
-        INFOPLIST_KEY_NSCameraUsageDescription: Avatar oluşturmak için yüzünüzün fotoğrafı ve derinlik haritası çekilir.
+        INFOPLIST_KEY_NSCameraUsageDescription: Avatarınızı oluşturmak için yüzünüzün videosu çekilir; video telefondan çıkmaz.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Oluşturduğunuz avatar videosunu Fotoğraflar'a kaydetmek için kullanılır.
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

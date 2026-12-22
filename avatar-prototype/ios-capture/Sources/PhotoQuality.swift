@@ -3,6 +3,26 @@ import ImageIO
 import MediaPipeTasksVision
 import UIKit
 
+/// One photo of a session, beside its .jpg: what the fit needs to know of it. (Sessions made before 21 December 2026 were
+/// photographed, with a depth map each; since then the photos are frames of a video, VideoFrames.)
+struct ShotInfo: Codable {
+    let label: String
+    let image: String              // JPEG file name
+    let depth: String?             // raw Float32 little-endian, row-major, metres; NaN where nothing was measured
+    let depthWidth: Int
+    let depthHeight: Int
+    let intrinsics: [Float]        // fx, fy, cx, cy for the reference dimensions below
+    let referenceWidth: Float
+    let referenceHeight: Float
+    let photoWidth: Int
+    let photoHeight: Int
+    let depthAccuracy: String      // "absolute" or "relative"
+    let depthFiltered: Bool
+    let exifOrientation: Int       // as tagged by the camera; pixel data and depth share the sensor's orientation
+    let device: String
+    let timestamp: String
+}
+
 /// What a photo scored (core/include/avatar_core_quality.h says what each number means).
 struct PhotoMeasure: Codable {
     let sharpness: Float
@@ -12,21 +32,9 @@ struct PhotoMeasure: Codable {
     let faceWidth: Int
 }
 
-/// What was taken at one pose and which photo was kept: one entry of a session's quality.json.
-struct BurstRecord: Codable {
-    let shot: String                    // the kept photo's name, e.g. "01_on"
-    let kept: Int                       // which of the candidates it was, from 0
-    let candidates: [PhotoMeasure?]     // in the order taken; null where no face was found
-    let seconds: Double                 // from the first exposure being asked for to the last photo arriving
-}
-
-struct QualityFile: Codable {
-    var shots: [BurstRecord]
-}
-
 /// Measures a photo as it will be used: upright and at the size the pipeline works on, with the face
-/// landmarks found in it, by the shared code's avc_measure_photo. The capture takes a few photos at
-/// each pose and keeps the one that scores highest.
+/// landmarks found in it, by the shared code's avc_measure_photo, which also chooses the
+/// frames of a video (VideoFrames).
 final class PhotoMeter {
     private let landmarker: FaceLandmarker
 
@@ -55,27 +63,6 @@ final class PhotoMeter {
         guard avc_measure_photo(photo.rgba, Int32(photo.width), Int32(photo.height), 4, landmarks, &quality, &error, error.count) == 0 else { return nil }
         return PhotoMeasure(sharpness: quality.sharpness, eyesOpen: quality.eyes_open, mouthOpen: quality.mouth_open,
                             score: quality.score, faceWidth: Int(quality.face_width))
-    }
-
-    /// Which candidate to keep: the highest score, the earliest among equals; the first when no face was found in any.
-    static func best(_ measures: [PhotoMeasure?]) -> Int {
-        var best = 0
-        for (i, m) in measures.enumerated() {
-            guard let m else { continue }
-            if measures[best] == nil || m.score > measures[best]!.score { best = i }
-        }
-        return best
-    }
-
-    /// Adds one pose's record to the session's quality.json.
-    static func record(_ burst: BurstRecord, in folder: URL) {
-        let url = folder.appendingPathComponent("quality.json")
-        var file = (try? JSONDecoder().decode(QualityFile.self, from: Data(contentsOf: url))) ?? QualityFile(shots: [])
-        file.shots.removeAll { $0.shot == burst.shot }
-        file.shots.append(burst)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(file).write(to: url)
     }
 
     /// `-quality <session>` at launch: measures every photo of a session already on the phone and prints the

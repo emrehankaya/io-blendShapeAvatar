@@ -36,6 +36,14 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
     private(set) var names: [String] = []               // ARKit's own names, e.g. "jawOpen", "eyeBlink_L"
     private(set) var values: [Float] = []
     private(set) var yaw: Float = 0                     // degrees; positive when the person turns to their own left
+    /// The head as the avatar turns it (yaw, pitch, roll in degrees, the renderer's terms: AvatarFilament setHeadYaw), as a
+    /// reflection of the person's, seen from the phone; and the same at rest, from which the avatar's head counts.
+    private(set) var head: [Float] = [0, 0, 0]
+    private(set) var restHead: [Float] = [0, 0, 0]
+    private var headSamples: [[Float]] = []             // while the resting face is measured
+    private(set) var rate = 0.0                         // measurements a second
+    private var rateCount = 0, rateSince = 0.0
+    @Published private(set) var running = false         // the camera is on
     private(set) var stamp = 0                          // goes up with every measurement
     /// Each brow's height in the camera's picture. ARKit's own brow values do not tell the two brows apart.
     let brows = LiveBrows()
@@ -181,6 +189,7 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         problem = nil
+        running = true
         measureRest()
         session.delegate = self
         let configuration = ARFaceTrackingConfiguration()
@@ -192,8 +201,24 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         stopRecording()
         session.pause()
         brows.reset()
+        running = false
         tracking = false
         measuringRest = false
+    }
+
+    /// The head's turn in the portrait picture, mirrored. In the picture x goes right, y up and z towards the phone, and so do
+    /// the face's own axes when it looks straight at it (ARKit: x to the face's left, y up, z out of the face); the turn is
+    /// taken apart as the renderer puts it together, Ry(yaw) Rx(pitch) Rz(roll). A reflection turns and tilts the other way.
+    private static func reflectedHead(face: simd_float4x4, view: simd_float4x4) -> [Float] {
+        let turned = view * face
+        let across = simd_normalize(simd_make_float3(turned.columns.0)), forward = simd_normalize(simd_make_float3(turned.columns.2))
+        guard across.x.isFinite, forward.x.isFinite else { return [0, 0, 0] }
+        let yaw = atan2(forward.x, forward.z), pitch = asin(max(-1, min(1, -forward.y)))
+        // Undo yaw and pitch; what is left of `across` is the roll.
+        let x = cos(yaw) * across.x - sin(yaw) * across.z, z = sin(yaw) * across.x + cos(yaw) * across.z
+        let roll = atan2(cos(pitch) * across.y + sin(pitch) * z, x)
+        let degrees = 180 / Float.pi
+        return [-yaw * degrees, pitch * degrees, -roll * degrees]
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
@@ -224,7 +249,15 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         if f.x.isFinite && d.x.isFinite {
             yaw = atan2(simd_dot(simd_cross(d, f), up), simd_dot(d, f)) * 180 / .pi
         }
+        head = Self.reflectedHead(face: face.transform, view: frame.camera.viewMatrix(for: .portrait))
         stamp &+= 1
+        rateCount += 1
+        let second = CACurrentMediaTime()
+        if second - rateSince >= 1 {
+            rate = second - rateSince < 3 ? Double(rateCount) / (second - rateSince) : 0
+            rateCount = 0
+            rateSince = second
+        }
         if !tracking { tracking = true }
         if stamp % 2 == 0 { brows.offer(frame.capturedImage, frontal: abs(yaw) <= 12) }      // thirty times a second is plenty for the brows
         if restWanted {
@@ -232,11 +265,12 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
             // 0.9 s, counting only the moments the face is turned to the phone (a turned head changes the tracker's values;
             // after four seconds whatever there is has to do).
             if restSamples.isEmpty && !measuringRest { measuringRest = true }
-            if restSamples.isEmpty { restBegan = CACurrentMediaTime(); restSamples.append(values) }
+            if restSamples.isEmpty { restBegan = CACurrentMediaTime(); restSamples.append(values); headSamples = [] }
             let waited = CACurrentMediaTime() - restBegan
-            if waited > 0.6, abs(yaw) <= 12 || waited > 3 { restSamples.append(values) }
+            if waited > 0.6, abs(yaw) <= 12 || waited > 3 { restSamples.append(values); headSamples.append(head) }
             if (waited > 1.5 && restSamples.count > 30) || (waited > 4 && restSamples.count > 5) {
                 tookRest(middle(of: Array(restSamples.dropFirst())), why: "measured")
+                if !headSamples.isEmpty { restHead = middle(of: headSamples) }
                 restWanted = false
                 restSamples = []
                 recent = []
@@ -293,14 +327,15 @@ final class LiveFace: NSObject, ObservableObject, ARSessionDelegate {
         if now - lastLog >= 1 {         // once a second, for checking from a Mac (devicectl --console)
             lastLog = now
             let rise = brows.rise
-            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f, brows in the picture (L outer, inner, R outer, inner) %@",
-                         byName["jawOpen"] ?? 0, byName["eyeBlink_L"] ?? 0, byName["eyeBlink_R"] ?? 0, byName["mouthSmile_L"] ?? 0, yaw,
+            print(String(format: "LIVE jawOpen %.2f eyeBlink_L %.2f eyeBlink_R %.2f mouthSmile_L %.2f yaw %.0f, avatar's head %.0f %.0f %.0f, brows in the picture (L outer, inner, R outer, inner) %@",
+                         byName["jawOpen"] ?? 0, byName["eyeBlink_L"] ?? 0, byName["eyeBlink_R"] ?? 0, byName["mouthSmile_L"] ?? 0, yaw, head[0], head[1], head[2],
                          rise.map { $0.map { String(format: "%+.3f", $0) }.joined(separator: " ") } ?? "-"))
         }
     }
 
     func session(_ session: ARSession, didFailWithError error: Error) {
         tracking = false
+        running = false
         problem = (error as? ARError)?.code == .cameraUnauthorized ? "Kamera izni verilmedi" : "Yüz izleme başlatılamadı"
         print("LIVE error: \(error.localizedDescription)")
     }

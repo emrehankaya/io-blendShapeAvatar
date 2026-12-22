@@ -1,12 +1,11 @@
-import AppKit
 import SwiftUI
 
 /// How long making an avatar took: the five steps and every tool in them, in the order they ran. Kept with the avatar by
 /// tools/mac_make_avatar.py (timings.json); while an avatar is being made MakeAvatarJob fills the same from what the tool says.
-struct MakingTimings: Decodable, Equatable {
-    struct Step: Decodable, Equatable { let step: Int; let what: String; var seconds: Double? }
+struct MakingTimings: Codable, Equatable {
+    struct Step: Codable, Equatable { let step: Int; let what: String; var seconds: Double? }
     /// began: seconds after the making's start (not kept at first, when the tools still ran one after the other).
-    struct Tool: Decodable, Equatable { let step: Int; let tool: String; let what: String; var began: Double?; var seconds: Double?; var ok: Bool }
+    struct Tool: Codable, Equatable { let step: Int; let tool: String; let what: String; var began: Double?; var seconds: Double?; var ok: Bool }
     var started: String?
     var video: String?
     var done: Bool
@@ -17,6 +16,12 @@ struct MakingTimings: Decodable, Equatable {
     /// nil for an avatar made before the times were kept.
     static func load(_ item: URL) -> MakingTimings? {
         (try? Data(contentsOf: item.appendingPathComponent("timings.json"))).flatMap { try? JSONDecoder().decode(MakingTimings.self, from: $0) }
+    }
+
+    func save(_ item: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        try? encoder.encode(self).write(to: item.appendingPathComponent("timings.json"), options: .atomic)
     }
 
     /// The table as text, for pasting into a report.
@@ -94,8 +99,7 @@ struct CopyTimes: View {
 
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(timings.text(name: name), forType: .string)
+            Clipboard.copy(timings.text(name: name))
             copied = true
         } label: { Label(copied ? "Kopyalandı" : "Süreleri kopyala", systemImage: copied ? "checkmark" : "doc.on.doc") }
         .controlSize(.small)

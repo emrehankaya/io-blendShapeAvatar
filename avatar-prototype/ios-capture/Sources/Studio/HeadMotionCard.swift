@@ -33,8 +33,9 @@ struct HeadMotionCard: View {
                       tip: "Seçilen tarzın ne kadarı oynasın: %100 tarzın kendisi.")
                 .onChange(of: amount) { apply() }
                 .disabled(style == nil)
-            Toggle("Konuşurken başını oynatsın", isOn: Binding(get: { style != nil }, set: { style = $0 ? chosen : nil }))
-                .help("Kapalı: baş konuşurken bu tarzda oynamaz (bekleme hareketi açıksa o sürer).")
+            Toggle(isOn: Binding(get: { style != nil }, set: { style = $0 ? chosen : nil })) {
+                TipLabel("Konuşurken başını oynatsın", tip: "Kapalı: baş konuşurken bu tarzda oynamaz (bekleme hareketi açıksa o sürer).")
+            }
         }
         .onChange(of: style) { apply() }
         .onAppear {

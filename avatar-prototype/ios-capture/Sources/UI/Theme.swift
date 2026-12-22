@@ -10,6 +10,9 @@ enum Theme {
     /// The one colour that means "this is right" during capture.
     static let good = Color(red: 0.36, green: 0.79, blue: 0.65)
     static let caution = Color(red: 0.98, green: 0.78, blue: 0.46)
+    // The cards' colours, as in the Mac app.
+    static let accent = Color(red: 0.25, green: 0.62, blue: 0.95)
+    static let warn = Color(red: 0.96, green: 0.66, blue: 0.22)
 }
 
 /// The main action of a screen: filled, full width.
