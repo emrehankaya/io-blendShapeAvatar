@@ -108,6 +108,14 @@ int avc_film_choose_round(const avc_film_frame* frames, int count, int most, int
 // 0.15 s from the frames already `taken`. At most `most`, in the order of the video. Returns how many; 0 when it is never bent.
 int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen);
 
+// Frames that see the face from straight on with the eyes open (avc_maker_add_look reads the lids from them). At most `most`, evenly through
+// the video. Returns how many.
+int avc_film_choose_ahead(const avc_film_frame* frames, int count, int most, int* chosen);
+
+// The frames in which the person bares their teeth towards the camera (avc_maker_add_teeth measures them): the lips well apart. Whether the
+// teeth are together is seen in the frames themselves. At most `most`, evenly through the video. Returns how many.
+int avc_film_choose_teeth(const avc_film_frame* frames, int count, int most, int* chosen);
+
 // How sharp a picture is whatever it shows, for choosing between neighbours of a video. `channels` bytes a pixel, `row_bytes` a row.
 float avc_film_sharpness(const unsigned char* pixels, int width, int height, int channels, int row_bytes);
 

@@ -4,7 +4,7 @@
 
 The video is looked through ten times a second at 480 pixels, core/build/film_cli chooses (avc_film_choose_round, and avc_film_choose_top
 for the bent head), and those moments are read in full, the sharpest picture about each, with MediaPipe's landmarks and the
-segmenter's hair, body and face. usable: 0 for the frames of the bent head, which have no landmarks.
+segmenter's hair, body and face; further ones from straight on (avc_film_choose_ahead), landmarks alone, and those in which the teeth are bared (avc_film_choose_teeth). usable: 0 for the frames of the bent head, which have no landmarks.
 """
 import re
 import subprocess
@@ -25,8 +25,9 @@ from avatarproto.pack import read_pack, write_pack  # noqa: E402
 
 
 def landmarker(video: bool):
+    # The shapes tell where the eyes look and how far the jaw is open.
     return vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(ROOT / "ios-capture/Resources/face_landmarker.task")), num_faces=1, output_facial_transformation_matrixes=True,
+        base_options=BaseOptions(model_asset_path=str(ROOT / "ios-capture/Resources/face_landmarker.task")), num_faces=1, output_facial_transformation_matrixes=True, output_face_blendshapes=not video,
         running_mode=vision.RunningMode.VIDEO if video else vision.RunningMode.IMAGE, min_face_detection_confidence=.3, min_face_presence_confidence=.3, min_tracking_confidence=.3))
 
 
@@ -39,6 +40,10 @@ def quality(pictures: list[np.ndarray], points: list[np.ndarray], folder: Path) 
     subprocess.run([ROOT / "core/build/quality_cli", folder / "q.pack", folder / "q_out.pack"], check=True, capture_output=True)
     out = read_pack(folder / "q_out.pack")
     return np.column_stack([out[k] for k in ("sharpness", "eyes_open", "mouth_open", "score")])
+
+
+def eyes_of(shape: dict) -> list[float]:
+    return [(shape.get(n + "Left", 0) + shape.get(n + "Right", 0)) / 2 for n in ("eyeLookDown", "eyeLookUp", "eyeBlink")]
 
 
 def main(video: str, out: str, most: int = 48) -> None:
@@ -71,12 +76,13 @@ def main(video: str, out: str, most: int = 48) -> None:
                                       "size": np.array([480, shown.shape[0]], np.int32), "quality": np.stack(rows)[:, :3].astype(np.float32)})
     said = subprocess.run([ROOT / "core/build/film_cli", folder / "film.pack", str(most)], check=True, capture_output=True, text=True).stdout
     chosen = [(float(x), False) for x in re.search(r"^round \d+:(.*)$", said, re.M)[1].split()[::2]] + [(float(x), True) for x in re.search(r"^top \d+:(.*)$", said, re.M)[1].split()]
-    print(re.search(r"^round.*$", said, re.M)[0], re.search(r"^top.*$", said, re.M)[0], sep="\n", flush=True)
+    ahead, bare = ([float(x) for x in re.search(rf"^{n} \d+:(.*)$", said, re.M)[1].split()] for n in ("ahead", "teeth"))
+    print(re.search(r"^round.*$", said, re.M)[0], re.search(r"^ahead.*$", said, re.M)[0], re.search(r"^teeth.*$", said, re.M)[0], re.search(r"^top.*$", said, re.M)[0], sep="\n", flush=True)
 
-    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness", "seconds", "usable")}
+    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness", "seconds", "usable", "eyes")}
     for at, top in sorted(chosen):
         film.set(cv2.CAP_PROP_POS_FRAMES, max(0, round((at - 0.05) * rate)))
-        pictures, marks = [], []
+        pictures, marks, shapes = [], [], []
         for j in range(int(0.1 * rate) + 1):
             ok, picture = film.read()
             if not ok: break
@@ -86,21 +92,39 @@ def main(video: str, out: str, most: int = 48) -> None:
             picture = np.ascontiguousarray(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture)
             if top:
                 pictures.append(picture)
-                marks.append(np.zeros((478, 2), np.float32))
+                marks.append(np.zeros((478, 2), np.float32)); shapes.append({})
                 continue
             seen = full.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=picture))
             if seen.face_landmarks:
                 pictures.append(picture)
                 marks.append(np.array([[q.x * picture.shape[1], q.y * picture.shape[0]] for q in seen.face_landmarks[0]], np.float32))
+                shapes.append({c.category_name: c.score for c in seen.face_blendshapes[0]})
         if not pictures: continue
         score = np.array([cv2.Laplacian(p[::2, ::2, 1], cv2.CV_64F).std() for p in pictures]) if top else quality(pictures, marks, folder)[:, 3]
         best = int(score.argmax())
         h, w = pictures[best].shape[:2]
         got["rgb"].append(pictures[best]); got["landmarks"].append(marks[best]); got["sharpness"].append(score[best])
         got["seconds"].append(at); got["usable"].append(not top)
+        got["eyes"].append(eyes_of(shapes[best]))
         for name, mask in zip(("hair", "body", "face"), class_masks(pictures[best], (1, 2, 3))):
             got[name].append((cv2.resize(mask.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA) * 255).round().astype(np.uint8))
-    write_pack(out, {k: np.array(v, np.float32) if k in ("sharpness", "seconds") else np.array(v, np.uint8) if k == "usable" else np.stack(v) for k, v in got.items()})
+    # One picture of each: from straight on for the lids, and those that may show the teeth.
+    more = {n: [] for n in ("look_landmarks", "look_eyes", "teeth_rgb", "teeth_landmarks", "teeth_jaw")}
+    for at, shows in [(t, "look") for t in ahead] + [(t, "teeth") for t in bare]:
+        film.set(cv2.CAP_PROP_POS_FRAMES, round(at * rate))
+        ok, picture = film.read()
+        if not ok: continue
+        picture = picture[..., ::-1]
+        scale = min(1, 1080 / min(picture.shape[:2]))
+        picture = np.ascontiguousarray(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture)
+        seen = full.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=picture))
+        if not seen.face_landmarks: continue
+        shape = {c.category_name: c.score for c in seen.face_blendshapes[0]}
+        more[shows + "_landmarks"].append(np.array([[q.x * picture.shape[1], q.y * picture.shape[0]] for q in seen.face_landmarks[0]], np.float32))
+        if shows == "look": more["look_eyes"].append(eyes_of(shape))
+        else: more["teeth_rgb"].append(picture); more["teeth_jaw"].append(shape["jawOpen"])
+    got.update({k: v for k, v in more.items() if v})
+    write_pack(out, {k: np.array(v, np.float32) if k in ("sharpness", "seconds", "eyes", "look_eyes", "teeth_jaw") else np.array(v, np.uint8) if k == "usable" else np.stack(v) for k, v in got.items()})
     for f in folder.iterdir(): f.unlink()
     folder.rmdir()
 

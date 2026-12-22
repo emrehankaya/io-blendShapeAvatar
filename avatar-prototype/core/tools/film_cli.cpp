@@ -88,6 +88,16 @@ int main(int argc, char** argv) {
         std::printf("top %d:", above);                  // seconds
         for (int j = 0; j < above; ++j) std::printf(" %.3f", seconds[top[size_t(j)]]);
         std::printf("\n");
+        int ahead[16];
+        const int straight = avc_film_choose_ahead(frames.data(), n, 16, ahead);
+        std::printf("ahead %d:", straight);             // seconds
+        for (int j = 0; j < straight; ++j) std::printf(" %.3f", seconds[ahead[j]]);
+        std::printf("\n");
+        int bare[24];
+        const int shown = avc_film_choose_teeth(frames.data(), n, 24, bare);
+        std::printf("teeth %d:", shown);                // seconds
+        for (int j = 0; j < shown; ++j) std::printf(" %.3f", seconds[bare[j]]);
+        std::printf("\n");
     } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 1; }
     return 0;
 }

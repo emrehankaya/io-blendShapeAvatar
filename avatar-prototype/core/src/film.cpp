@@ -491,6 +491,25 @@ int avc_film_choose_top(const avc_film_frame* frames, int count, const int* take
     return n;
 }
 
+static int evenly(const std::vector<int>& of, int most, int* chosen) {
+    const int n = std::min(std::max(most, 0), int(of.size()));
+    for (int k = 0; k < n; ++k) chosen[k] = of[size_t(k) * of.size() / size_t(n)];
+    return n;
+}
+
+int avc_film_choose_ahead(const avc_film_frame* frames, int count, int most, int* chosen) {
+    std::vector<int> ahead;
+    for (int i = 0; i < count; ++i)
+        if (frames[i].found && std::fabs(frames[i].face.yaw) < 13 && std::fabs(frames[i].face.pitch + 4) < 11 && frames[i].face.lips < TEETH_GAP && frames[i].eyes_open > 0.15f && avc_film_steady(frames, count, i)) ahead.push_back(i);
+    return evenly(ahead, most, chosen);
+}
+
+int avc_film_choose_teeth(const avc_film_frame* frames, int count, int most, int* chosen) {
+    std::vector<int> bare;
+    for (int i = 0; i < count; ++i) if (frames[i].found && frames[i].face.lips >= TEETH_GAP && std::fabs(frames[i].face.yaw) < 16 && std::fabs(frames[i].face.pitch) < 25) bare.push_back(i);
+    return evenly(bare, most, chosen);
+}
+
 float avc_film_sharpness(const unsigned char* pixels, int width, int height, int channels, int row_bytes) {
     // The mean step between neighbours two pixels apart, over the picture's middle: motion takes it away.
     if (!pixels || width < 16 || height < 16 || channels < 1) return 0;

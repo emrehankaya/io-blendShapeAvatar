@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         const avc::Array &rgb = in.at("rgb"), &mask = in.at("mask"), &marks = in.at("landmarks");
         const int count = int(rgb.shape[0]), h = int(rgb.shape[1]), w = int(rgb.shape[2]);
         std::vector<avc_scan_frame> frames(count);
-        for (int k = 0; k < count; ++k) frames[k] = {rgb.u8() + size_t(k) * h * w * 3, mask.u8() + size_t(k) * h * w, marks.f32() + size_t(k) * 2 * AVC_LANDMARKS, w, h};
+        for (int k = 0; k < count; ++k) frames[k] = {rgb.u8() + size_t(k) * h * w * 3, mask.u8() + size_t(k) * h * w, marks.f32() + size_t(k) * 2 * AVC_LANDMARKS, w, h, 0, 0, 0, 0, 0};
         avc_scan_cameras c = {};
         if (avc_scan_find_cameras(tpl, frames.data(), count, argc > 4 ? std::atof(argv[4]) : 0, argc > 5 ? std::atoi(argv[5]) : 0, &c, error, sizeof(error)) != 0)
             return std::fprintf(stderr, "error: %s\n", error), 1;

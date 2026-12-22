@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -466,14 +467,59 @@ struct Jaw {
 
 // ---------------------------------------------------------------- frames
 
+inline double sample(const vector<unsigned char>& picture, int w, int h, int channels, int c, double u, double v) {
+    const double x = std::min(std::max(u, 0.0), w - 1.001), y = std::min(std::max(v, 0.0), h - 1.001);
+    const int x0 = int(x), y0 = int(y);
+    const double fx = x - x0, fy = y - y0;
+    const unsigned char* p = &picture[(size_t(y0) * size_t(w) + size_t(x0)) * size_t(channels) + size_t(c)];
+    const size_t down = size_t(w) * size_t(channels), right = size_t(channels);
+    return (p[0] * (1 - fx) + p[right] * fx) * (1 - fy) + (p[down] * (1 - fx) + p[down + right] * fx) * fy;
+}
+
+// How far open the eyes are in MediaPipe's landmarks: the gap between the lids over the eye's width, both eyes' mean.
+inline double eyes_open(const float* marks) {
+    static const int EYES[2][6] = {{33, 133, 160, 144, 158, 153}, {362, 263, 385, 380, 387, 373}};       // the corners, two pairs of upper and lower lid
+    const auto gap = [&](int a, int b) { return std::hypot(double(marks[2 * a] - marks[2 * b]), double(marks[2 * a + 1] - marks[2 * b + 1])); };
+    double open = 0;
+    for (auto& e : EYES) open += (gap(e[2], e[3]) + gap(e[4], e[5])) / (4 * std::max(gap(e[0], e[1]), 1e-9));
+    return open;
+}
+// Whether they look into the lens (eyeLookDown, eyeLookUp, eyeBlink).
+inline bool into_lens(const float* eyes) { return eyes[0] < 0.15f && eyes[1] < 0.15f && eyes[2] < 0.2f; }
+
 struct Frame {
-    vector<unsigned char> rgb;                          // full size
-    vector<unsigned char> small, mask;                  // half size: the picture, and where the head is
-    vector<unsigned char> part[3];                      // half size, 0..255: hair, skin of the body, skin of the face
+    // Of the picture only the part round the head is kept, from (x0, y0) on, w x h: an avatar takes some eighty frames, and
+    // with whole ones an iPhone ran out of the 2 GB an app may have (README, "3B model telefonda").
+    int x0 = 0, y0 = 0, w = 0, h = 0;                   // x0 and y0 are even
+    vector<unsigned char> rgb;                          // that part, full size
+    vector<unsigned char> small, mask;                  // half size, the whole picture (measuring the surface looks beyond the head, too), and where the head is
+    vector<unsigned char> part[3];                      // the same part, half size, 0..255: hair, skin of the body, skin of the face
     vector<float> marks;                                // 478 x 2
     float sharpness = 0;
     double seconds = 0;                                 // in the video
+    bool gaze = false;                                  // eyes is known
+    float eyes[3] = {0, 0, 0};                          // eyeLookDown, eyeLookUp, eyeBlink, both eyes' mean
     bool face = true;                                   // its landmarks are known; otherwise it is there for the hair
+
+    // How surely a place of the half-size picture is hair, skin of the body or of the face (c), 0..255; next to nothing beyond the part.
+    int part_at(int c, int x, int y) const {
+        x -= x0 / 2; y -= y0 / 2;
+        return x < 0 || y < 0 || x >= w / 2 || y >= h / 2 ? 0 : part[c][size_t(y) * size_t(w / 2) + size_t(x)];
+    }
+    // The colour at a place of the whole picture. Beyond the part that is kept its edge goes on.
+    V3 colour(double u, double v) const { return {sample(rgb, w, h, 3, 0, u - x0, v - y0), sample(rgb, w, h, 3, 1, u - x0, v - y0), sample(rgb, w, h, 3, 2, u - x0, v - y0)}; }
+    // The whole picture again, W x H, for what asks for one.
+    vector<unsigned char> whole(int W, int H) const {
+        vector<unsigned char> out(size_t(W) * size_t(H) * 3);
+        for (int y = 0; y < H; ++y) {
+            const unsigned char* from = &rgb[size_t(std::min(std::max(y - y0, 0), h - 1)) * size_t(w) * 3];
+            unsigned char* to = &out[size_t(y) * size_t(W) * 3];
+            for (int x = 0; x < x0; ++x) std::copy(from, from + 3, to + 3 * x);
+            std::copy(from, from + 3 * w, to + 3 * x0);
+            for (int x = x0 + w; x < W; ++x) std::copy(from + 3 * (w - 1), from + 3 * w, to + 3 * x);
+        }
+        return out;
+    }
 };
 
 struct Camera {
@@ -508,15 +554,6 @@ inline void draw_depth(const vector<V3>& p, const vector<int>& t, const Camera& 
     }
 }
 
-inline double sample(const vector<unsigned char>& picture, int w, int h, int channels, int c, double u, double v) {
-    const double x = std::min(std::max(u, 0.0), w - 1.001), y = std::min(std::max(v, 0.0), h - 1.001);
-    const int x0 = int(x), y0 = int(y);
-    const double fx = x - x0, fy = y - y0;
-    const unsigned char* p = &picture[(size_t(y0) * size_t(w) + size_t(x0)) * size_t(channels) + size_t(c)];
-    const size_t down = size_t(w) * size_t(channels), right = size_t(channels);
-    return (p[0] * (1 - fx) + p[right] * fx) * (1 - fy) + (p[down] * (1 - fx) + p[down + right] * fx) * fy;
-}
-
 // The cameras of frames whose face is not seen (the head bent down to show its top), from the detail of hair and skin they share
 // with frames whose cameras are known (head_track.cpp). cams: head -> camera; placed: those that are known, and then those
 // that were found. Returns how many were found; error: the sightings' median distance from where the cameras put them, pixels.
@@ -528,4 +565,8 @@ struct avc_maker {
     double focal;
     int width = 0, height = 0, hw = 0, hh = 0;          // full and half size
     std::vector<avc::head::Frame> frames;
+    struct Look { double open; bool lens; };
+    std::vector<Look> looks;                            // how far open the eyes are in further frames from straight on
+    std::vector<double> bare[2];                        // the upper and the lower teeth that show, in pupils' distances, per frame that bares them
+    std::mutex adding;                                  // frames may come from several threads
 };

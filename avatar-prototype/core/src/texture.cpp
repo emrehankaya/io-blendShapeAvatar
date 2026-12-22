@@ -44,6 +44,9 @@ void parallel_for(int n, F fn) {
     for (auto& t : pool) t.join();
 }
 
+// Gives a table's memory back at once: at 2048 x 2048 texels each takes tens of megabytes, and a phone ends an app that takes too many.
+template <class T> void done_with(vector<T>& v) { vector<T>().swap(v); }
+
 // cv2.GaussianBlur(img, (0, 0), sigma) for float images: kernel of 8 sigma + 1 taps, mirrored borders.
 void gaussian_blur(vector<float>& img, int w, int h, int channels, double sigma) {
     int n = int(std::lround(sigma * 8 + 1)) | 1, r = n / 2;
@@ -472,6 +475,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         vector<int> texel_of(px, -1);      // texture pixel -> index into the lists below
         vector<int> texel_px;
         vector<float> pos, nrm;
+        texel_px.reserve(px); pos.reserve(px * 3); nrm.reserve(px * 3);         // so that they need not be copied as they grow; what is not used takes no memory
         for (int t : tpl->skin_tris) {
             double x[3], y[3];
             for (int k = 0; k < 3; ++k) {
@@ -510,6 +514,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                     }
                 }
         }
+        done_with(texel_of);
         const size_t M = texel_px.size();
         if (M == 0) throw std::runtime_error("the skin has no texels");
 
@@ -565,9 +570,12 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         vector<float> anrm(A * 3);
         for (size_t a = 0; a < A; ++a)
             for (int d = 0; d < 3; ++d) anrm[3 * a + d] = nrm[3 * size_t(active[a]) + d];
+        done_with(nrm);
 
         // 3. What every photo shows at those texels, and how much to trust it.
-        vector<vector<float>> colors(view_count), weights(view_count);
+        // Kept of each photo only where it counts: it sees some third of the texels.
+        struct Shown { vector<int> at; vector<float> color, weight; };      // at: which of the active texels, ascending
+        vector<Shown> shown(static_cast<size_t>(view_count));
         vector<float> hidden(A, 0.0f);      // per texel: the weight the photos would have had there but for the hair
         vector<double> frontal(size_t(view_count), 0.0);
         for (int k = 0; k < view_count; ++k) {
@@ -641,10 +649,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                 frontal[size_t(k)] += region[size_t(active[a])] * (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             }
 
-            vector<float>& col = colors[k];
-            vector<float>& wgt = weights[k];
-            col.assign(A * 3, 0.0f);
-            wgt.assign(A, 0.0f);
+            vector<float> col(A * 3, 0.0f), wgt(A, 0.0f);
             parallel_for(int(A), [&](int a0, int a1) {
                 for (int a = a0; a < a1; ++a) {
                     const float *p = &pos[3 * size_t(active[a])], *n = &anrm[3 * size_t(a)];
@@ -672,7 +677,18 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                 }
             });
             if (opt.delight) remove_shading(col, anrm, wgt);
+            size_t count = 0;
+            for (float w1 : wgt) count += w1 > 0;
+            Shown& s1 = shown[size_t(k)];
+            s1.at.reserve(count); s1.color.reserve(count * 3); s1.weight.reserve(count);
+            for (size_t a = 0; a < A; ++a)
+                if (wgt[a] > 0) {
+                    s1.at.push_back(int(a));
+                    s1.weight.push_back(wgt[a]);
+                    for (int c = 0; c < 3; ++c) s1.color.push_back(col[3 * a + c]);
+                }
         }
+        done_with(pos); done_with(anrm); done_with(region);
 
         // 4. Match every photo's brightness to the front photo's where they overlap: one gain for the three
         // channels. The colour is left as each photo has it. Matched channel by channel, a side photo took
@@ -688,62 +704,62 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
             if (k == ref) continue;
             double mine = 0, theirs = 0;
             size_t both = 0;
-            for (size_t a = 0; a < A; ++a)
-                if (weights[k][a] > 0.15f && weights[ref][a] > 0.15f) {
+            Shown &one = shown[size_t(k)], &other = shown[size_t(ref)];
+            for (size_t i = 0, j = 0; i < one.at.size(); ++i) {
+                while (j < other.at.size() && other.at[j] < one.at[i]) ++j;
+                if (j == other.at.size()) break;
+                if (other.at[j] == one.at[i] && one.weight[i] > 0.15f && other.weight[j] > 0.15f) {
                     ++both;
-                    for (int c = 0; c < 3; ++c) { mine += colors[k][3 * a + c]; theirs += colors[ref][3 * a + c]; }
+                    for (int c = 0; c < 3; ++c) { mine += one.color[3 * i + c]; theirs += other.color[3 * j + c]; }
                 }
+            }
             if (both <= 500) continue;
             float gain = float(std::min(std::max((theirs / (3.0 * both)) / std::max(mine / (3.0 * both), 1.0), 0.6), 1.6));
-            for (float& value : colors[k]) value *= gain;
+            for (float& value : one.color) value *= gain;
         }
 
         // 5. Blend the photos, then the result with the person's skin tone where no photo reaches.
         vector<float> photo(px * 3, 0.0f), cover(px, 0.0f);
         vector<uint8_t> is_texel(px, 0);
         for (size_t i = 0; i < M; ++i) is_texel[size_t(texel_px[i])] = 1;
-        for (size_t a = 0; a < A; ++a) {
-            double wsum = 0, c3[3] = {0, 0, 0};
-            for (int k = 0; k < view_count; ++k) {
-                wsum += weights[k][a];
-                for (int c = 0; c < 3; ++c) c3[c] += double(colors[k][3 * a + c]) * weights[k][a];
-            }
-            size_t at = size_t(texel_px[size_t(active[a])]);
-            for (int c = 0; c < 3; ++c) photo[3 * at + c] = float(c3[c] / std::max(wsum, 1e-6));
-            cover[at] = float(std::min(std::max(wsum / 0.25, 0.0), 1.0));
-        }
-        if (opt.detail_sigma > 0 && view_count > 1) {
-            // In two bands. Each photo is split, in the texture, into what a blur leaves of it and the detail above
-            // that. The blurred parts are blended with the weights as above: colour and light pass smoothly from one
-            // photo to the next. The detail comes with the weights to a high power, so nearly all from the photo that
-            // sees the texel best: hairs and pores are one photo's, not several laid over each other a little apart.
-            vector<double> wsum(A, 0.0), ssum(A, 0.0);
-            for (size_t a = 0; a < A; ++a)
-                for (int k = 0; k < view_count; ++k) {
-                    wsum[a] += weights[k][a];
-                    ssum[a] += std::pow(double(weights[k][a]), opt.detail_power);
-                }
-            vector<float> low(px * 3), seen(px);
-            vector<double> blend(A * 3, 0.0);
-            for (int k = 0; k < view_count; ++k) {
-                std::fill(low.begin(), low.end(), 0.0f);
-                std::fill(seen.begin(), seen.end(), 0.0f);
-                for (size_t a = 0; a < A; ++a) {
-                    if (!(weights[k][a] > 0)) continue;
-                    size_t at = size_t(texel_px[size_t(active[a])]);
-                    seen[at] = 1.0f;
-                    for (int c = 0; c < 3; ++c) low[3 * at + c] = colors[k][3 * a + c];
-                }
-                gaussian_blur(low, S, S, 3, opt.detail_sigma);
-                gaussian_blur(seen, S, S, 1, opt.detail_sigma);
-                for (size_t a = 0; a < A; ++a) {
-                    size_t at = size_t(texel_px[size_t(active[a])]);
-                    double share = std::max(double(seen[at]), 1e-4);
-                    double coarse = weights[k][a] / std::max(wsum[a], 1e-6);
-                    double fine = std::pow(double(weights[k][a]), opt.detail_power) / std::max(ssum[a], 1e-30);
+        {
+            const bool two_bands = opt.detail_sigma > 0 && view_count > 1;
+            vector<double> wsum(A, 0.0), blend(A * 3, 0.0);
+            for (const Shown& one : shown)
+                for (size_t i = 0; i < one.at.size(); ++i) wsum[size_t(one.at[i])] += one.weight[i];
+            for (size_t a = 0; a < A; ++a) cover[size_t(texel_px[size_t(active[a])])] = float(std::min(std::max(wsum[a] / 0.25, 0.0), 1.0));
+            if (!two_bands) {
+                for (const Shown& one : shown)
+                    for (size_t i = 0; i < one.at.size(); ++i)
+                        for (int c = 0; c < 3; ++c) blend[3 * size_t(one.at[i]) + c] += double(one.color[3 * i + c]) * one.weight[i];
+                for (size_t a = 0; a < A; ++a)
+                    for (int c = 0; c < 3; ++c) blend[3 * a + c] /= std::max(wsum[a], 1e-6);
+            } else {
+                // In two bands. Each photo is split, in the texture, into what a blur leaves of it and the detail above
+                // that. The blurred parts are blended with the weights as above: colour and light pass smoothly from one
+                // photo to the next. The detail comes with the weights to a high power, so nearly all from the photo that
+                // sees the texel best: hairs and pores are one photo's, not several laid over each other a little apart.
+                vector<double> ssum(A, 0.0);
+                for (const Shown& one : shown)
+                    for (size_t i = 0; i < one.at.size(); ++i) ssum[size_t(one.at[i])] += std::pow(double(one.weight[i]), opt.detail_power);
+                vector<float> low(px), seen(px);                            // one channel at a time
+                for (const Shown& one : shown) {
+                    auto place = [&](size_t i) { return size_t(texel_px[size_t(active[size_t(one.at[i])])]); };
+                    std::fill(seen.begin(), seen.end(), 0.0f);
+                    for (size_t i = 0; i < one.at.size(); ++i) seen[place(i)] = 1.0f;
+                    gaussian_blur(seen, S, S, 1, opt.detail_sigma);
                     for (int c = 0; c < 3; ++c) {
-                        double smooth = low[3 * at + c] / share;
-                        blend[3 * a + c] += smooth * coarse + (colors[k][3 * a + c] - smooth) * fine;
+                        std::fill(low.begin(), low.end(), 0.0f);
+                        for (size_t i = 0; i < one.at.size(); ++i) low[place(i)] = one.color[3 * i + c];
+                        gaussian_blur(low, S, S, 1, opt.detail_sigma);
+                        for (size_t i = 0; i < one.at.size(); ++i) {
+                            const size_t at = place(i), a = size_t(one.at[i]);
+                            double share = std::max(double(seen[at]), 1e-4);
+                            double coarse = one.weight[i] / std::max(wsum[a], 1e-6);
+                            double fine = std::pow(double(one.weight[i]), opt.detail_power) / std::max(ssum[a], 1e-30);
+                            double smooth = low[at] / share;
+                            blend[3 * a + c] += smooth * coarse + (one.color[3 * i + c] - smooth) * fine;
+                        }
                     }
                 }
             }
@@ -752,6 +768,7 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
                 for (int c = 0; c < 3; ++c) photo[3 * at + c] = float(blend[3 * a + c]);
             }
         }
+        done_with(shown);
         // Median, not mean: a beard or brows must not darken the tone used outside the face.
         double tone[3] = {tpl->skin_tone[0], tpl->skin_tone[1], tpl->skin_tone[2]};
         vector<double> channel;
@@ -770,11 +787,12 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
         // the tone: the covered skin's mean colour around a place less the tone, full where hair hid the face
         // and gone about 1.5 cm from there (so the jaw, the neck and the ears are as they were: the tone).
         // Worked out on a texture an eighth of the size.
-        vector<float> beyond(px * 3, 0.0f), by_hair(px, 0.0f);     // by_hair: 1 where hair hid the face, 0 away from there
+        vector<float> beyond, by_hair;              // by_hair: 1 where hair hid the face, 0 away from there; both empty: nowhere
         const int F = 8, s = S / F;
         bool hair_given = false;
         for (int k = 0; k < view_count; ++k) hair_given = hair_given || views[k].hair_mask;
         if (S % F == 0 && good > 1000 && hair_given && !opt.plain_tone) {
+            beyond.assign(px * 3, 0.0f); by_hair.assign(px, 0.0f);
             vector<float> under(size_t(s) * s, 0.0f);       // how much of each small texel hair hid
             for (size_t a = 0; a < A; ++a) {
                 int at = texel_px[size_t(active[a])];
@@ -832,10 +850,11 @@ int avc_bake_texture(const avc_template* tpl, const float* points, const avc_tex
             // half at the border and the photo fades in from there, so the skin right beside the hair, the least
             // sure of all, counts least. (Elsewhere the edge is as it was: half photo, half tone at the border.)
             float in = std::min(std::max((alpha[i] - 0.5f) / 0.45f, 0.0f), 1.0f);
-            a += (std::min(in * in * (3 - 2 * in), covered) - a) * by_hair[i];
+            if (!by_hair.empty()) a += (std::min(in * in * (3 - 2 * in), covered) - a) * by_hair[i];
             share[i] = (uint8_t)std::nearbyint(255.0f * std::min(std::max(a, 0.0f), 1.0f));
-            for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * (float(tone[c]) + beyond[3 * i + c]);
+            for (int c = 0; c < 3; ++c) photo[3 * i + c] = a * photo[3 * i + c] + (1 - a) * (float(tone[c]) + (beyond.empty() ? 0.0f : beyond[3 * i + c]));
         }
+        done_with(beyond); done_with(by_hair); done_with(alpha);
         fill_invalid(photo, is_texel, S, 3.0);                   // bleed over UV seams
 
         std::memset(out, 0, sizeof(*out));

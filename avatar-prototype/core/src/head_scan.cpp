@@ -194,7 +194,11 @@ private:
     }
 
     // How badly the plane through this pixel fits the views beside: 1 minus the likeness of the patches, the mean of the best few.
-    float price(int x, int y, float depth, V3 normal) const {
+    // most: more than this need not be known exactly (the answer is then BAD): as soon as the best of the views looked at so far add up to more
+    // whatever the rest say, it is left at that. Most of a phone's time goes into this function; its loops are written so that the compiler
+    // does four samples at once.
+    float price(int x, int y, float depth, V3 normal, float most = 1e9f) const {
+#pragma clang fp reassociate(on) contract(fast)
         const Level& l = me.level[at];
         const V3 d = ray(l, float(x), float(y));
         const float nd = dot(normal, d);
@@ -202,6 +206,7 @@ private:
         const float D = depth * nd;                                         // the plane: normal . X = D
         float costs[16];
         int count = 0;
+        const int views = std::min(int(relative.size()), 16), best = std::min(views, std::max(2, (views + 1) / 2));
         for (size_t k = 0; k < relative.size() && count < 16; ++k) {
             const Level& s = all[me.beside[k]].level[at];
             const Relative& r = relative[k];
@@ -221,27 +226,44 @@ private:
             const float ax = s.fx * base[0] + s.cx * base[2], ay = s.fy * base[1] + s.cy * base[2], az = base[2];
             const float axx = s.fx * sx[0] + s.cx * sx[2], axy = s.fx * sy[0] + s.cx * sy[2];
             const float ayx = s.fy * sx[1] + s.cy * sx[2], ayy = s.fy * sy[1] + s.cy * sy[2];
+            float us[MOST], vs[MOST], gs[MOST], ws[MOST];
+            const int n4 = samples;
+            for (int i = 0; i < n4; ++i) ws[i] = az + sx[2] * dx[i] + sy[2] * dy[i];
+            for (int i = 0; i < n4; ++i) us[i] = (ax + axx * dx[i] + axy * dy[i]) / ws[i];
+            for (int i = 0; i < n4; ++i) vs[i] = (ay + ayx * dx[i] + ayy * dy[i]) / ws[i];
+            const float right = s.w - 1.001f, low = s.h - 1.001f;
+            int off = az <= 1e-6f;
+            for (int i = 0; i < n4; ++i) off |= int(!(us[i] >= 0)) | int(!(vs[i] >= 0)) | int(!(us[i] < right)) | int(!(vs[i] < low));
+            if (off) costs[count++] = BAD;
+            else {
+            const float* grey = s.grey.data();
+            const int across = s.w;
+            for (int i = 0; i < n4; ++i) {
+                const int iu = int(us[i]), iv = int(vs[i]);
+                const float fu = us[i] - iu, fv = vs[i] - iv;
+                const float* q = grey + size_t(iv) * across + iu;
+                const float top = q[0] + fu * (q[1] - q[0]), under = q[across] + fu * (q[across + 1] - q[across]);
+                gs[i] = top + fv * (under - top);
+            }
             float W = 0, mean = 0, square = 0, both = 0;
-            bool out = az <= 1e-6f;
-            for (int i = 0; i < samples && !out; ++i) {
-                const float w = az + sx[2] * dx[i] + sy[2] * dy[i];
-                const float u = (ax + axx * dx[i] + axy * dy[i]) / w, v = (ay + ayx * dx[i] + ayy * dy[i]) / w;
-                if (!(u >= 0 && v >= 0 && u < s.w - 1.001f && v < s.h - 1.001f)) { out = true; break; }
-                const int iu = int(u), iv = int(v);
-                const float fu = u - iu, fv = v - iv;
-                const float* p = &s.grey[size_t(iv) * s.w + iu];
-                const float g = (1 - fv) * ((1 - fu) * p[0] + fu * p[1]) + fv * ((1 - fu) * p[s.w] + fu * p[s.w + 1]);
-                const float q = weight[i];
+            for (int i = 0; i < n4; ++i) {
+                const float g = gs[i], q = weight[i];
                 W += q; mean += q * g; square += q * g * g; both += q * g * ref[i];
             }
-            if (out) { costs[count++] = BAD; continue; }
             mean /= W;
             const float var = square / W - mean * mean, co = both / W - mean * meanR;
             // (+1.5: a patch without anything to see is not alike to everything, nor unlike)
             const float likeness = co / std::sqrt((varR + 1.5f) * (var + 1.5f));
-            costs[count++] = std::min(1 - likeness, BAD);
+            costs[count++] = std::max(std::min(1 - likeness, BAD), 0.0f);
+            }
+            const int sure = best - (views - count);            // of the best so many are among those looked at
+            if (sure > 0 && count < views) {
+                std::partial_sort(costs, costs + sure, costs + count);
+                float least = 0;
+                for (int i = 0; i < sure; ++i) least += costs[i];
+                if (least > most * best) return BAD;
+            }
         }
-        const int best = std::min(count, std::max(2, (count + 1) / 2));
         std::partial_sort(costs, costs + best, costs + count);
         float sum = 0;
         for (int i = 0; i < best; ++i) sum += costs[i];
@@ -260,7 +282,7 @@ private:
                 float bestZ = z[i], bestC = c[i];
                 V3 bestN = n[i];
                 auto attempt = [&](float depth, V3 normal) {
-                    const float p = price(x, y, depth, normal);
+                    const float p = price(x, y, depth, normal, bestC);
                     if (p < bestC) { bestC = p; bestZ = depth; bestN = normal; }
                 };
                 for (auto& o : near) {

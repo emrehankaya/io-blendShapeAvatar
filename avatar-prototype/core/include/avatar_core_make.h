@@ -21,22 +21,34 @@ typedef struct avc_maker avc_maker;
 avc_maker* avc_maker_create(double focal);
 void avc_maker_free(avc_maker* maker);
 
-// Adds a frame (copied). pixels: upright, red green blue first, `channels` (3 or 4; -4: blue green red first, as
+// Adds a frame (what is needed of it is copied). May be called from several threads at once, and with the frames in any order:
+// they are put in the order of their seconds before the avatar is made. pixels: upright, red green blue first, `channels` (3 or 4; -4: blue green red first, as
 // Apple's video pictures are) bytes a pixel, `row_bytes` a row.
 // landmarks: AVC_LANDMARKS x 2, pixels. hair, body, face: how surely each cell is hair, skin of the body and skin of the
 // face (the phones' segmenter), mask_width x mask_height each. All frames are of one size. sharpness: avc_measure_photo's.
 // seconds: when in the video. landmarks NULL: a frame that shows no usable face, taken while the head is bent down to show
 // its top (avc_film_choose_top): only the hair is made with it.
+// eyes: MediaPipe's eyeLookDown, eyeLookUp and eyeBlink in this frame, each the mean of both eyes' (they say whether the person looks
+// into the lens with open eyes: how far the avatar's lids rest is read from such frames), or NULL when they are not known.
 // Some fifty frames that see the head from as many sides as the video has (avc_film_choose_spread). Returns 0, or 1.
 int avc_maker_add(avc_maker* maker, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* landmarks,
-                  const float* hair, const float* body, const float* face, int mask_width, int mask_height, float sharpness, double seconds);
+                  const float* hair, const float* body, const float* face, int mask_width, int mask_height, float sharpness, double seconds, const float* eyes);
+
+// A further frame that sees the face from straight on (avc_film_choose_ahead), for the lids alone: among the frames of all sides there may
+// be too few of them. landmarks and eyes as above. May be called from several threads at once.
+void avc_maker_add_look(avc_maker* maker, const float* landmarks, const float* eyes);
+
+// A frame in which the person bares their teeth (avc_film_choose_teeth), for the avatar's gums (tools/teeth_from_video.py does the same
+// for the Mac): how much of the teeth shows is measured in it and nothing else is kept. jaw_open: MediaPipe's jawOpen. May be called
+// from several threads at once. Returns 1 when the frame showed it: the face towards the camera, the teeth together, the lips well apart.
+int avc_maker_add_teeth(avc_maker* maker, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* landmarks, float jaw_open);
 
 enum { AVC_MAKE_CAMERAS, AVC_MAKE_SURFACE, AVC_MAKE_SHAPE, AVC_MAKE_SKIN, AVC_MAKE_HAIR, AVC_MAKE_STEPS };
 
 typedef struct {
-    int surface_views;              // frames the surface is measured from (24)
-    int surface_grid;               // cells along the head's longest side (170)
-    int thorough;                   // 0: the surface with fewer passes, about three times as fast (0)
+    int surface_views;              // frames the surface is measured from (48: all that are given)
+    int surface_grid;               // cells along the head's longest side (256)
+    int thorough;                   // 0: the surface with fewer passes, about three times as fast (1)
     int hair;                       // 1: with the hair (1)
     int threads;                    // 0: as many as the processor has
     void (*progress)(void* user, int step);     // called as each step begins; may be NULL
@@ -57,6 +69,11 @@ typedef struct {
     double ears_mm[2];              // each ear from it, median; negative when it was left as it was
     int surface_vertices;
     double coverage;                // of the skin's texels taken from the frames
+    int eye_frames, looking;        // frames that see the face from straight on; of those, the ones that look into the lens
+    double eyes_person, eyes_avatar;    // how far open the eyes are (the lids' gap over the eye's width): in those frames; the avatar's own
+    double lids;                    // how much of the blink shapes the avatar holds at rest for its eyes to be the person's
+    int teeth_frames;               // that showed the teeth
+    double teeth_mm[2];             // how much of the upper and of the lower front teeth the gums leave bare; 0: too few frames, the usual
     double seconds[AVC_MAKE_STEPS];
 } avc_make_report;
 

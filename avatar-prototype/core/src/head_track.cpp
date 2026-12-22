@@ -92,7 +92,7 @@ vector<Spot> find_spots(const Frame& fr, int W, int H) {
     base.w = x1 - x0 + 1; base.h = y1 - y0 + 1;
     base.v.resize(size_t(base.w) * size_t(base.h));
     for (int y = 0; y < base.h; ++y) for (int x = 0; x < base.w; ++x) {
-        const unsigned char* p = &fr.rgb[(size_t(y + y0) * size_t(W) + size_t(x + x0)) * 3];
+        const unsigned char* p = &fr.rgb[(size_t(y + y0 - fr.y0) * size_t(fr.w) + size_t(x + x0 - fr.x0)) * 3];
         base.v[size_t(y) * size_t(base.w) + size_t(x)] = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) / 255.0f;
     }
     blur(base, first, std::sqrt(1.6 * 1.6 - 0.25));

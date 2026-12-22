@@ -112,27 +112,47 @@ bool slope(const Lens& l, const Cam& c, D3 p, double u, double v, Slope& s) {
 
 // ---- pictures
 
+// The grey of a part of a picture; places are the whole picture's.
 struct Grey {
-    int w = 0, h = 0;
-    double scale = 1;                           // of the frame's pixels
+    int x0 = 0, y0 = 0, w = 0, h = 0;           // the part
     std::vector<float> g;
+    bool holds(double left, double top, double right, double bottom) const { return left >= x0 && top >= y0 && right < x0 + w - 1 && bottom < y0 + h - 1; }
     float at(double x, double y) const {        // no check: the caller keeps inside
         const int i = int(x), j = int(y);
         const float a = float(x - i), b = float(y - j);
-        const float* p = &g[size_t(j) * w + i];
+        const float* p = &g[size_t(j - y0) * w + (i - x0)];
         return (1 - b) * ((1 - a) * p[0] + a * p[1]) + b * ((1 - a) * p[w] + a * p[w + 1]);
     }
 };
-Grey halved(const Grey& a) {
-    Grey b;
-    b.w = a.w / 2; b.h = a.h / 2; b.scale = a.scale / 2;
-    b.g.resize(size_t(b.w) * b.h);
-    for (int y = 0; y < b.h; ++y) for (int x = 0; x < b.w; ++x) {
-        const float* p = &a.g[size_t(2 * y) * a.w + 2 * x];
-        b.g[size_t(y) * b.w + x] = 0.25f * (p[0] + p[1] + p[a.w] + p[a.w + 1]);
+// The part of a frame that is there, in full: its bytes are the caller's. The grey is made of it where it is wanted: of all
+// the frames at once, in floating point, it took half a gigabyte.
+struct Held {
+    const unsigned char* rgb;
+    int x0, y0, w, h;
+    explicit Held(const avc_scan_frame& f) : rgb(f.rgb), x0(f.held_width ? f.x : 0), y0(f.held_width ? f.y : 0), w(f.held_width ? f.held_width : f.width), h(f.held_width ? f.held_height : f.height) {}
+    float grey(int x, int y) const {
+        const unsigned char* p = rgb + (size_t(y - y0) * w + (x - x0)) * 3;
+        return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
     }
-    return b;
-}
+    bool holds(double left, double top, double right, double bottom) const { return left >= x0 && top >= y0 && right < x0 + w - 1 && bottom < y0 + h - 1; }
+    // Full size, just round some places (they have to be held).
+    void window(double left, double top, double right, double bottom, Grey& out) const {
+        out.x0 = int(left); out.y0 = int(top); out.w = int(right) + 2 - out.x0; out.h = int(bottom) + 2 - out.y0;
+        out.g.resize(size_t(out.w) * out.h);
+        for (int y = 0; y < out.h; ++y) for (int x = 0; x < out.w; ++x) out.g[size_t(y) * out.w + x] = grey(x + out.x0, y + out.y0);
+    }
+    Grey half() const {                         // x0 and y0 are even
+        Grey b;
+        b.x0 = x0 / 2; b.y0 = y0 / 2; b.w = w / 2; b.h = h / 2;
+        b.g.resize(size_t(b.w) * b.h);
+        for (int y = 0; y < b.h; ++y) for (int x = 0; x < b.w; ++x) {
+            const int u = x0 + 2 * x, v = y0 + 2 * y;
+            const float p[4] = {grey(u, v), grey(u + 1, v), grey(u, v + 1), grey(u + 1, v + 1)};
+            b.g[size_t(y) * b.w + x] = 0.25f * (p[0] + p[1] + p[2] + p[3]);
+        }
+        return b;
+    }
+};
 // A place in the frame's pixels in a smaller picture's.
 inline double small(double v, double s) { return (v + 0.5) * s - 0.5; }
 
@@ -236,15 +256,9 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
             cams[k] = best;
         });
 
-        std::vector<std::vector<Grey>> grey(count);
-        spread(count, threads, [&](int k) {
-            Grey g;
-            g.w = W; g.h = H;
-            g.g.resize(size_t(W) * H);
-            for (size_t i = 0; i < g.g.size(); ++i) g.g[i] = 0.299f * frames[k].rgb[3 * i] + 0.587f * frames[k].rgb[3 * i + 1] + 0.114f * frames[k].rgb[3 * i + 2];
-            grey[k].push_back(std::move(g));
-            for (int q = 0; q < 2; ++q) grey[k].push_back(halved(grey[k].back()));
-        });
+        const std::vector<Held> held(frames, frames + count);
+        std::vector<Grey> halves(count);
+        spread(count, threads, [&](int k) { halves[k] = held[k].half(); });
 
         // Which of the skin's triangles each pixel of a frame shows, on a coarse picture (every 4th pixel).
         const int S = 4, sw = W / S, sh = H / S;
@@ -285,19 +299,20 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
             if (!cams[k].ok) return;
             std::vector<int> which;
             drawn(cams[k], depths[k], which);
-            const Grey& g = grey[k][1];
+            const Grey& g = halves[k];
+            const int gw = W / 2, gh = H / 2;
             struct Corner { float s; int x, y; };
             std::vector<Corner> cells;
             const int cell = 14;                                           // one of these at most in every 28 x 28 pixels of the frame
-            for (int cy = 0; cy + cell <= g.h; cy += cell) for (int cx = 0; cx + cell <= g.w; cx += cell) {
+            for (int cy = 0; cy + cell <= gh; cy += cell) for (int cx = 0; cx + cell <= gw; cx += cell) {
                 Corner best = {0, 0, 0};
-                for (int y = std::max(cy, 6); y < std::min(cy + cell, g.h - 6); y += 1) for (int x = std::max(cx, 6); x < std::min(cx + cell, g.w - 6); x += 1) {
+                for (int y = std::max(cy, 6); y < std::min(cy + cell, gh - 6); y += 1) for (int x = std::max(cx, 6); x < std::min(cx + cell, gw - 6); x += 1) {
                     const int sx = std::min(x * 2 / S, sw - 1), sy = std::min(y * 2 / S, sh - 1);
                     const int t = which[size_t(sy) * sw + sx];
-                    if (t < 0 || !isSkin[t] || !(frames[k].mask[size_t(2 * y) * W + 2 * x] > 127)) continue;
+                    if (t < 0 || !isSkin[t] || !(frames[k].mask[frames[k].mask_half ? size_t(y) * gw + x : size_t(2 * y) * W + 2 * x] > 127) || !g.holds(x - 4, y - 4, x + 4, y + 4)) continue;
                     double a = 0, b = 0, c = 0;
                     for (int j = -3; j <= 3; ++j) for (int i = -3; i <= 3; ++i) {
-                        const size_t o = size_t(y + j) * g.w + x + i;
+                        const size_t o = size_t(y + j - g.y0) * g.w + (x + i - g.x0);
                         const double gx = g.g[o + 1] - g.g[o - 1], gy = g.g[o + g.w] - g.g[o - g.w];
                         a += gx * gx; b += gx * gy; c += gy * gy;
                     }
@@ -368,12 +383,13 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
                 cams[k].ok = true;
             }
             std::vector<std::vector<Seen>> lists(patches.size());
-            const double s = grey[0][round.level].scale;
+            const bool full = round.level == 0;
+            const double s = full ? 1 : 0.5;
+            const int gw = full ? W : W / 2, gh = full ? H : H / 2;
             spread(int(patches.size()), threads, [&](int i) {
                 const Patch& a = patches[i];
                 const Cam& ca = cams[a.from];
                 if (!ca.ok) return;
-                const Grey& ga = grey[a.from][round.level];
                 const D3 qa = ca.to(a.p), na = ca.turn(a.n);
                 const double plane = dot(na, qa);
                 if (std::fabs(plane) < 1e-9) return;
@@ -381,7 +397,12 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
                 float ref[side * side];
                 D3 place[side * side];
                 double au = small(a.u, s), av = small(a.v, s);
-                if (au < half + 2 || av < half + 2 || au > ga.w - half - 3 || av > ga.h - half - 3) return;
+                if (au < half + 2 || av < half + 2 || au > gw - half - 3 || av > gh - half - 3) return;
+                Grey near_a, near_b;
+                const double reach_a = half + 1;
+                if (full ? !held[a.from].holds(au - reach_a, av - reach_a, au + reach_a, av + reach_a) : !halves[a.from].holds(au - reach_a, av - reach_a, au + reach_a, av + reach_a)) return;
+                if (full) held[a.from].window(au - reach_a, av - reach_a, au + reach_a, av + reach_a, near_a);
+                const Grey& ga = full ? near_a : halves[a.from];
                 float mean = 0;
                 for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
                     const double u = au - half + 2 * x, v = av - half + 2 * y;
@@ -408,7 +429,6 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
                     if (!project(lens, qb, u0, v0)) continue;
                     const int zx = int(u0 / S), zy = int(v0 / S);
                     if (zx < 0 || zy < 0 || zx >= sw || zy >= sh || depths[k][size_t(zy) * sw + zx] < qb.z - 0.012) continue;      // behind the nose, say
-                    const Grey& gb = grey[k][round.level];
                     double x[side * side], y[side * side], x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
                     bool fine = true;
                     for (int j = 0; j < side * side && fine; ++j) {
@@ -417,7 +437,10 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
                         x0 = std::min(x0, x[j]); x1 = std::max(x1, x[j]); y0 = std::min(y0, y[j]); y1 = std::max(y1, y[j]);
                     }
                     const int r = round.reach;
-                    if (!fine || x0 < r + 2 || y0 < r + 2 || x1 > gb.w - r - 3 || y1 > gb.h - r - 3) continue;
+                    if (!fine || x0 < r + 2 || y0 < r + 2 || x1 > gw - r - 3 || y1 > gh - r - 3) continue;
+                    if (full ? !held[k].holds(x0 - r, y0 - r, x1 + r, y1 + r) : !halves[k].holds(x0 - r, y0 - r, x1 + r, y1 + r)) continue;     // off the head by far
+                    if (full) held[k].window(x0 - r, y0 - r, x1 + r, y1 + r, near_b);
+                    const Grey& gb = full ? near_b : halves[k];
                     std::vector<float> score(size_t(2 * r + 1) * (2 * r + 1));
                     float best = -1;
                     int bx = 0, by = 0;
@@ -606,7 +629,7 @@ extern "C" int avc_scan_find_focal(const avc_template* tpl, const unsigned char*
     for (int leave = -1; leave < 3; ++leave) {
         std::vector<avc_scan_frame> frames;
         for (int k = 0; k < count; ++k)
-            if (leave < 0 || k % 3 != leave) frames.push_back({rgb + size_t(k) * area * 3, masks + size_t(k) * area, landmarks + size_t(k) * 2 * AVC_LANDMARKS, width, height});
+            if (leave < 0 || k % 3 != leave) frames.push_back({rgb + size_t(k) * area * 3, masks + size_t(k) * area, landmarks + size_t(k) * 2 * AVC_LANDMARKS, width, height, 0, 0, 0, 0, 0});
         avc_scan_cameras cameras = {};
         if (avc_scan_find_cameras(tpl, frames.data(), int(frames.size()), 0, threads, &cameras, why, sizeof(why)) != 0) continue;
         good = 0;

@@ -35,6 +35,8 @@ typedef struct {
     const unsigned char* mask;      // width x height, over 127 where the head is
     const float* landmarks;         // AVC_LANDMARKS x 2, pixels
     int width, height;
+    int x, y, held_width, held_height;      // when rgb holds only the part round the head: where in the frame it is (held_width 0: all of it)
+    int mask_half;                  // 1: the mask is half the frame's size
 } avc_scan_frame;
 
 typedef struct {

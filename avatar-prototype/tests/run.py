@@ -620,6 +620,13 @@ def whole_video(report: Report):
     report.at_most("the worse ear from it", max(float(said[5]), float(said[6])), 1.0, " mm")
     report.equal("the hair has a cap, though the head was never seen bent", "with a cap" in done.stdout, True)
     report.at_least("the ears were both fitted", min(float(said[5]), float(said[6])), 0.0)
+    # The Mac draws the avatar and has MediaPipe measure it: this person's eyes 0.245 open, 0.29 of the blink held at rest.
+    eyes = re.search(r"eyes ([\d.]+) open in (\d+) frames .*: ([\d.]+) of the blink", done.stdout)
+    report.at_least("frames the eyes were measured in", int(eyes[2]), 5)
+    report.at_most("how far open they are, from the Mac's measure", abs(float(eyes[1]) - 0.245), 0.02)
+    report.at_most("the lids at rest, from the Mac's", abs(float(eyes[3]) - 0.287), 0.1)
+    held = re.findall(r"^rest eyeBlink(?:Left|Right) ([\d.]+)$", (out / "avatar.job").read_text(), re.M)
+    report.equal("both lids are held in the avatar's job", [round(float(h), 2) for h in held], [round(float(eyes[3]), 2)] * 2)
 
     index, uv = np.fromfile(drawing / "indices.u32", "<u4"), np.fromfile(drawing / "uvs.f32", "<f4").reshape(-1, 2)
     parts = {line.split()[0]: slice(int(line.split()[2]), int(line.split()[2]) + int(line.split()[3])) for line in (drawing / "parts.txt").read_text().splitlines() if line.strip()}
@@ -740,9 +747,28 @@ def jaw_and_neck(report: Report):
             raise Skip(f"{needed.name} is missing ({how})")
     out = WORK / "jaw"
     out.mkdir(parents=True, exist_ok=True)
-    done = run([program, template, frames, drawing, out])
+
+    # With drawn pictures of bared teeth beside the video's frames: 200 pixels between the pupils, 30 of upper teeth and 26 of lower
+    # ones round a dark line; two that must not count, one with the jaw open and one from the side.
+    pack, marks, mouth = dict(read_pack(frames)), np.zeros((478, 2), np.float32), np.full((400, 400, 3), 120, np.uint8)
+    for k, at in {468: (100, 100), 473: (300, 100), 33: (80, 100), 263: (320, 100), 1: (200, 180), 13: (200, 250), 14: (200, 308)}.items():
+        marks[k] = at
+    mouth[250:308], mouth[279:282], mouth[305:308] = 220, 20, 60
+    aside = marks.copy()
+    aside[1] = (240, 180)
+    pack.update(teeth_rgb=np.stack([mouth] * 8), teeth_landmarks=np.stack([marks] * 7 + [aside]), teeth_jaw=np.array([0.1] * 6 + [0.5, 0.1], np.float32))
+    write_pack(out / "frames.pack", pack)
+    done = run([program, template, out / "frames.pack", drawing, out])
+    (out / "frames.pack").unlink()
     if done.returncode != 0:
         raise Failure(f"make_cli failed: {done.stderr.strip()}")
+    bare = re.search(r"teeth in (\d+) frames, bare ([\d.]+) and ([\d.]+) mm", done.stdout)
+    report.equal("frames with bared teeth that count", int(bare[1]), 6)
+    line = re.search(r"^teeth ([\d.]+) ([\d.]+)$", (out / "avatar.job").read_text(), re.M)
+    ball = np.fromfile(out / "positions.f32", "<f4").reshape(-1, 3).astype(float)
+    corners = np.fromfile(drawing / "indices.u32", "<u4")
+    apart = np.linalg.norm(ball[np.unique(corners[1569:4608])].mean(0) - ball[np.unique(corners[6177:9216])].mean(0)) * 1000
+    report.at_most("the gums' line, upper and lower, from what was drawn", max(abs(float(line[1]) - 29 / 200 * apart - 0.5), abs(float(line[2]) - 26 / 200 * apart - 0.5)), 0.4, " mm")
     index, uv = np.fromfile(drawing / "indices.u32", "<u4"), np.fromfile(drawing / "uvs.f32", "<f4").reshape(-1, 2)
     parts = {line.split()[0]: slice(int(line.split()[2]), int(line.split()[2]) + int(line.split()[3])) for line in (drawing / "parts.txt").read_text().splitlines() if line.strip()}
     points = np.fromfile(out / "positions.f32", "<f4").reshape(-1, 3).astype(float)

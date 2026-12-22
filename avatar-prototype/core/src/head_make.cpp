@@ -2,6 +2,8 @@
 // fit_under_chin, tone_by_place), where their reasons are told; what is different here is said beside each.
 #include "avatar_core_make.h"
 
+#include <fstream>
+#include <sstream>
 
 #include "avatar_core_avatar.h"
 #include "avatar_core_scan.h"
@@ -17,52 +19,111 @@ avc_maker* avc_maker_create(double focal) { auto* m = new avc_maker(); m->focal 
 void avc_maker_free(avc_maker* maker) { delete maker; }
 
 int avc_maker_add(avc_maker* m, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* landmarks,
-                  const float* hair, const float* body, const float* face, int mw, int mh, float sharpness, double seconds) {
+                  const float* hair, const float* body, const float* face, int mw, int mh, float sharpness, double seconds, const float* eyes) {
     if (!m || !pixels || !hair || !body || !face || width < 64 || height < 64 || (channels != 3 && channels != 4 && channels != -4) || mw < 2 || mh < 2) return 1;
-    if (m->frames.empty()) { m->width = width; m->height = height; m->hw = width / 2; m->hh = height / 2; }
-    if (width != m->width || height != m->height) return 1;
     try {
+        {
+            const std::lock_guard<std::mutex> one(m->adding);
+            if (!m->width) { m->width = width; m->height = height; m->hw = width / 2; m->hh = height / 2; }
+            if (width != m->width || height != m->height) return 1;
+        }
         Frame f;
-        const size_t w = size_t(width), h = size_t(height), hw = size_t(m->hw), hh = size_t(m->hh);
-        f.rgb.resize(w * h * 3);
-        for (size_t y = 0; y < h; ++y) {
-            const unsigned char* from = pixels + y * size_t(row_bytes);
-            unsigned char* to = &f.rgb[y * w * 3];
-            if (channels == 3) std::memcpy(to, from, w * 3);
-            else for (size_t x = 0; x < w; ++x, from += 4, to += 3) { to[0] = from[channels < 0 ? 2 : 0]; to[1] = from[1]; to[2] = from[channels < 0 ? 0 : 2]; }
-        }
-        f.small.resize(hw * hh * 3);
-        for (size_t y = 0; y < hh; ++y) for (size_t x = 0; x < hw; ++x) for (size_t c = 0; c < 3; ++c) {
-            const unsigned char* p = &f.rgb[(2 * y * w + 2 * x) * 3 + c];
-            f.small[(y * hw + x) * 3 + c] = (unsigned char)((p[0] + p[3] + p[3 * w] + p[3 * w + 3] + 2) / 4);
-        }
-        f.mask.resize(hw * hh);
-        avc_scan_head_mask(hair, body, face, mw, mh, m->hw, m->hh, f.mask.data());
+        const int hw = width / 2, hh = height / 2;
+        const size_t half = size_t(hw) * size_t(hh);
+        f.mask.resize(half);
+        avc_scan_head_mask(hair, body, face, mw, mh, hw, hh, f.mask.data());
         const float* given[3] = {hair, body, face};
         for (int k = 0; k < 3; ++k) {
-            f.part[k].resize(hw * hh);
-            for (size_t y = 0; y < hh; ++y) for (size_t x = 0; x < hw; ++x) {
+            f.part[k].resize(half);
+            for (size_t y = 0; y < size_t(hh); ++y) for (size_t x = 0; x < size_t(hw); ++x) {
                 const double u = std::min(std::max((double(x) + 0.5) * mw / double(hw) - 0.5, 0.0), mw - 1.001), v = std::min(std::max((double(y) + 0.5) * mh / double(hh) - 0.5, 0.0), mh - 1.001);
                 const size_t a = size_t(v) * size_t(mw) + size_t(u);
                 const double fu = u - std::floor(u), fv = v - std::floor(v);
                 const float* q = given[k] + a;
-                f.part[k][y * hw + x] = (unsigned char)std::lround(255 * clamp01((q[0] * (1 - fu) + q[1] * fu) * (1 - fv) + (q[mw] * (1 - fu) + q[mw + 1] * fu) * fv));
+                f.part[k][y * size_t(hw) + x] = (unsigned char)std::lround(255 * clamp01((q[0] * (1 - fu) + q[1] * fu) * (1 - fv) + (q[mw] * (1 - fu) + q[mw + 1] * fu) * fv));
             }
+        }
+        // The part of the picture round everything that may be hair or skin, with room for the windows that look for its detail.
+        const int ROOM = 48;
+        const unsigned char LEAST = 26;
+        int left = hw, right = -1, top = hh, bottom = -1;
+        for (int y = 0; y < hh; ++y) for (int x = 0; x < hw; ++x) {
+            const size_t at = size_t(y) * size_t(hw) + size_t(x);
+            if (std::max({f.mask[at], f.part[0][at], f.part[1][at], f.part[2][at]}) < LEAST) continue;
+            left = std::min(left, x); right = std::max(right, x); top = std::min(top, y); bottom = std::max(bottom, y);
+        }
+        if (right < 0) { left = top = 0; right = hw - 1; bottom = hh - 1; }
+        left = std::max(left - ROOM, 0); top = std::max(top - ROOM, 0); right = std::min(right + ROOM, hw - 1); bottom = std::min(bottom + ROOM, hh - 1);
+        f.x0 = 2 * left; f.y0 = 2 * top;
+        f.w = (right == hw - 1 ? width : 2 * (right + 1)) - f.x0; f.h = (bottom == hh - 1 ? height : 2 * (bottom + 1)) - f.y0;
+        const size_t w = size_t(f.w), step = size_t(std::abs(channels));
+        f.rgb.resize(w * size_t(f.h) * 3);
+        for (int y = 0; y < f.h; ++y) {
+            const unsigned char* from = pixels + size_t(y + f.y0) * size_t(row_bytes) + size_t(f.x0) * step;
+            unsigned char* to = &f.rgb[size_t(y) * w * 3];
+            if (channels == 3) std::memcpy(to, from, w * 3);
+            else for (size_t x = 0; x < w; ++x, from += 4, to += 3) { to[0] = from[channels < 0 ? 2 : 0]; to[1] = from[1]; to[2] = from[channels < 0 ? 0 : 2]; }
+        }
+        for (auto& p : f.part) {
+            const size_t pw = size_t(f.w / 2), ph = size_t(f.h / 2);
+            vector<unsigned char> held(pw * ph);
+            for (size_t y = 0; y < ph; ++y) std::memcpy(&held[y * pw], &p[(y + size_t(top)) * size_t(hw) + size_t(left)], pw);
+            p.swap(held);
+        }
+        f.small.resize(half * 3);
+        for (int y = 0; y < hh; ++y) for (int x = 0; x < hw; ++x) for (size_t c = 0; c < 3; ++c) {
+            const unsigned char* p = pixels + size_t(2 * y) * size_t(row_bytes) + size_t(2 * x) * step + (channels < 0 ? 2 - c : c);
+            f.small[(size_t(y) * size_t(hw) + size_t(x)) * 3 + c] = (unsigned char)((p[0] + p[step] + p[row_bytes] + p[size_t(row_bytes) + step] + 2) / 4);
         }
         f.face = landmarks != nullptr;
         if (landmarks) f.marks.assign(landmarks, landmarks + 2 * AVC_LANDMARKS);
         f.seconds = seconds;
+        f.gaze = eyes != nullptr;
+        if (eyes) std::copy(eyes, eyes + 3, f.eyes);
         f.sharpness = sharpness;
+        const std::lock_guard<std::mutex> one(m->adding);
         m->frames.push_back(std::move(f));
         return 0;
     } catch (...) { return 1; }
 }
 
+void avc_maker_add_look(avc_maker* m, const float* landmarks, const float* eyes) {
+    if (!m || !landmarks) return;
+    const double open = eyes_open(landmarks);
+    const std::lock_guard<std::mutex> one(m->adding);
+    m->looks.push_back({open, eyes && into_lens(eyes)});
+}
+
+int avc_maker_add_teeth(avc_maker* m, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* marks, float jaw_open) {
+    if (!m || !pixels || !marks || width < 64 || height < 64 || (channels != 3 && channels != 4 && channels != -4) || jaw_open > 0.3f) return 0;
+    try {
+        const auto apart = [&](int a, int b) { return std::hypot(double(marks[2 * a] - marks[2 * b]), double(marks[2 * a + 1] - marks[2 * b + 1])); };
+        const double pupils = apart(468, 473), a = apart(1, 33), b = apart(1, 263);
+        if (!(pupils >= 40) || std::fabs(a - b) / (a + b) > 0.08) return 0;            // small or from the side
+        const double top = marks[2 * 13 + 1], bottom = marks[2 * 14 + 1], x = (marks[2 * 13] + marks[2 * 14]) / 2;
+        if ((bottom - top) / pupils < 0.15) return 0;
+        // Down a narrow band at the middle of the mouth, from lip to lip: the dark line where the rows meet, then the lower lip's shadow.
+        const int half = std::max(1, int(0.05 * pupils)), x0 = std::max(int(x) - half, 0), x1 = std::min(int(x) + half, width), y0 = std::max(int(top), 0), y1 = std::min(int(bottom) + 2, height);
+        const int n = y1 - y0, step = std::abs(channels);
+        if (n < 10 || x1 <= x0) return 0;
+        vector<double> band(static_cast<size_t>(n));
+        for (int y = 0; y < n; ++y) {
+            const unsigned char* p = pixels + size_t(y + y0) * size_t(row_bytes) + size_t(x0) * size_t(step);
+            for (int k = x0; k < x1; ++k, p += step) band[size_t(y)] += p[0] + p[1] + p[2];
+        }
+        const auto least = [&](double from, double to) { return double(std::min_element(band.begin() + int(from * n), band.begin() + int(to * n)) - band.begin()); };
+        const double meet = least(0.25, 0.65), low = least(0.8, 1);
+        const std::lock_guard<std::mutex> one(m->adding);
+        m->bare[0].push_back(meet / pupils); m->bare[1].push_back((low - meet) / pupils);
+        return 1;
+    } catch (...) { return 0; }
+}
+
 avc_make_options avc_make_default_options(void) {
     avc_make_options o = {};
-    o.surface_views = 24;
-    o.surface_grid = 170;
-    o.thorough = 0;
+    o.surface_views = 48;
+    o.surface_grid = 256;
+    o.thorough = 1;
     o.hair = 1;
     return o;
 }
@@ -97,16 +158,10 @@ struct Making {
         vector<int> faces;                              // the frames whose landmarks are known
         for (int k = 0; k < all; ++k) if (m.frames[size_t(k)].face) faces.push_back(k);
         const int n = int(faces.size());
-        // Of the masks the search only asks whether a corner of the skin's detail lies on the head: full size, from the half.
-        vector<vector<unsigned char>> masks(static_cast<size_t>(n));
         vector<avc_scan_frame> list(static_cast<size_t>(n));
         for (int k = 0; k < n; ++k) {
             const Frame& fr = m.frames[size_t(faces[size_t(k)])];
-            auto& big = masks[size_t(k)];
-            big.resize(size_t(m.width) * size_t(m.height));
-            for (int y = 0; y < m.height; ++y) for (int x = 0; x < m.width; ++x)
-                big[size_t(y) * size_t(m.width) + size_t(x)] = fr.mask[size_t(std::min(y / 2, m.hh - 1)) * size_t(m.hw) + size_t(std::min(x / 2, m.hw - 1))];
-            list[size_t(k)] = {fr.rgb.data(), big.data(), fr.marks.data(), m.width, m.height};
+            list[size_t(k)] = {fr.rgb.data(), fr.mask.data(), fr.marks.data(), m.width, m.height, fr.x0, fr.y0, fr.w, fr.h, 1};
         }
         avc_scan_cameras c = {};
         char why[256] = "";
@@ -238,8 +293,7 @@ struct Making {
                     int x, y;
                     const double facing = sees(k, S[size_t(i)], SN[size_t(i)], x, y);
                     if (facing < 0.2) continue;
-                    const size_t at = size_t(y) * size_t(m.hw) + size_t(x);
-                    for (int c = 0; c < 3; ++c) sum[c] += facing * m.frames[size_t(k)].part[c][at] / 255.0;
+                    for (int c = 0; c < 3; ++c) sum[c] += facing * m.frames[size_t(k)].part_at(c, x, y) / 255.0;
                     weight += facing;
                 }
                 if (weight <= 0) continue;
@@ -620,7 +674,7 @@ struct Making {
         const V3 middle = cams[k].to((head.mark(10) + head.mark(152)) * 0.5);
         const int r = std::max(1, int(std::lround(f / 2 * by / std::max(middle.z, 0.05))));
         vector<float> a(size_t(w) * size_t(h)), b(a.size());
-        for (size_t i = 0; i < a.size(); ++i) a[i] = float(clamp01((m.frames[k].part[0][i] / 255.0 - 0.12) / 0.3));
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) a[size_t(y) * size_t(w) + size_t(x)] = float(clamp01((m.frames[k].part_at(0, x, y) / 255.0 - 0.12) / 0.3));
         auto lines = [&](bool across, const std::function<void(const float*, float*, int, int)>& work, const vector<float>& from, vector<float>& to) {
             side_by_side(across ? h : w, threads, [&](int p, int q) { for (int i = p; i < q; ++i) { const size_t at = across ? size_t(i) * size_t(w) : size_t(i); work(&from[at], &to[at], across ? w : h, across ? 1 : w); } });
         };
@@ -673,6 +727,7 @@ struct Making {
         const size_t count = painting.size(), half = size_t(m.hw) * size_t(m.hh);
         vector<avc_texture_view> views(count);
         vector<vector<float>> marks(count), bare(count), strands(count);
+        vector<vector<unsigned char>> pictures(count);
         vector<V3> land(AVC_LANDMARKS);
         for (int l = 0; l < AVC_LANDMARKS; ++l) land[size_t(l)] = head.mark(l);
         double brows = -1e9;
@@ -700,7 +755,10 @@ struct Making {
                 }
             }
             bare[i].resize(half); strands[i].resize(half);
-            for (size_t q = 0; q < half; ++q) { bare[i][q] = std::min((fr.part[1][q] + fr.part[2][q]) / 255.0f, 1.0f); strands[i][q] = fr.part[0][q] / 255.0f; }
+            for (int y = 0; y < m.hh; ++y) for (int x = 0; x < m.hw; ++x) {
+                const size_t q = size_t(y) * size_t(m.hw) + size_t(x);
+                bare[i][q] = std::min((fr.part_at(1, x, y) + fr.part_at(2, x, y)) / 255.0f, 1.0f); strands[i][q] = fr.part_at(0, x, y) / 255.0f;
+            }
             // Above the brows what lies near hair counts as hair (its roots and shadow stayed on the bald forehead as marks and as a
             // line); below them the mask is left alone, for the beard.
             const vector<float> wide = wide_hair(k, 0.006);
@@ -719,7 +777,8 @@ struct Making {
             v.width = m.width; v.height = m.height;
             v.fx = v.fy = f; v.cx = cx + 0.5; v.cy = cy + 0.5;
             v.R = cams[k].R; v.t = cams[k].t;
-            v.pixels = fr.rgb.data(); v.channels = 3;
+            pictures[i] = fr.whole(m.width, m.height);
+            v.pixels = pictures[i].data(); v.channels = 3;
             v.landmarks = marks[i].data();
             v.skin_mask = bare[i].data(); v.hair_mask = strands[i].data();
             v.mw = v.hw = m.hw; v.mh = v.hh = m.hh;
@@ -748,7 +807,8 @@ struct Making {
         // The eyes are read from the frame that shows them best, which need not be the one the skin's front comes from.
         avc_texture_view look = views[0];
         const size_t open = eyes_seen(size_t(front));
-        look.pixels = m.frames[open].rgb.data(); look.landmarks = m.frames[open].marks.data();
+        const vector<unsigned char> open_picture = m.frames[open].whole(m.width, m.height);
+        look.pixels = open_picture.data(); look.landmarks = m.frames[open].marks.data();
         look.R = cams[open].R; look.t = cams[open].t;
         look.skin_mask = look.hair_mask = nullptr;
         float iris[3];
@@ -769,6 +829,136 @@ struct Making {
     vector<unsigned char> reached;
     int texture_size = 0;
 
+    // The lids at rest and the gums (tools/avatar_from_video.py rest_lids, tools/teeth_from_video.py): two lines in the avatar's job.
+    // The template leaves every avatar's eyes as far open as its own; how far open the person's are, the lids' gap over the eye's width, is
+    // read from the frames that see the face from straight on, of those that look into the lens the more open end (a lid follows the eye down,
+    // and a frame shows the lids lower than they rest, never higher). The Mac draws the avatar with more and more of the blink and has
+    // MediaPipe measure the pictures; here the eyeball that shows between the lids is measured on the avatar's own mesh, and what MediaPipe
+    // says of so much is known (0.050 + 0.52 of it: seven avatars, 35 pictures, within 0.02).
+    void rest(const std::string& static_dir, const std::string& out_dir) {
+        vector<double> ahead, looking;
+        for (size_t k = 0; k < cams.size(); ++k) {
+            const Frame& fr = m.frames[k];
+            if (!fr.face || !good[k] || std::fabs(yaw[k]) >= 15 || std::fabs(up[k]) >= 12) continue;
+            ahead.push_back(eyes_open(fr.marks.data()));
+            if (fr.gaze && into_lens(fr.eyes)) looking.push_back(ahead.back());
+        }
+        for (auto& l : m.looks) { ahead.push_back(l.open); if (l.lens) looking.push_back(l.open); }
+        rep.eye_frames = int(ahead.size()); rep.looking = int(looking.size());
+        const double person = looking.size() >= 3 ? percentile(looking, 0.9) : ahead.size() >= 3 ? percentile(ahead, 0.75) : 0;
+        rep.eyes_person = person;
+
+        const vector<float> at = read_floats(out_dir + "/positions.f32"), moves = read_floats(static_dir + "/deltas.f32");
+        vector<uint32_t> index;
+        { std::ifstream in(static_dir + "/indices.u32", std::ios::binary | std::ios::ate); index.resize(size_t(std::max<std::streamoff>(in.tellg(), 0)) / 4); in.seekg(0); in.read(reinterpret_cast<char*>(index.data()), std::streamsize(index.size() * 4)); }
+        struct Part { std::string name; size_t from, count; };
+        vector<Part> parts;
+        { std::ifstream in(static_dir + "/parts.txt"); std::string line, name, kind; size_t from, count; while (std::getline(in, line)) { std::istringstream words(line); if (words >> name >> kind >> from >> count && from + count <= index.size()) parts.push_back({name, from, count}); } }
+        vector<size_t> blinks;
+        { std::ifstream in(static_dir + "/blendshapes.txt"); std::string name; for (size_t k = 0; in >> name; ++k) if (name == "eyeBlinkLeft" || name == "eyeBlinkRight") blinks.push_back(k); }
+        const size_t n = at.size() / 3;
+        for (size_t b : blinks) if ((b + 1) * n * 3 > moves.size()) return;
+        for (uint32_t v : index) if (v >= n) return;
+        const auto place = [&](uint32_t v, double dose) {
+            V3 p = {at[3 * v], at[3 * v + 1], at[3 * v + 2]};
+            for (size_t b : blinks) { const float* d = &moves[(b * n + v) * 3]; p = p + V3{d[0], d[1], d[2]} * dose; }
+            return p * 1000;
+        };
+        std::ostringstream lines;
+        lines.setf(std::ios::fixed); lines.precision(3);
+
+        // The mesh lies as the renderer's: x to the side, y up, z to the camera. Each eye is looked at from straight ahead, 0.3 mm a cell.
+        V3 centre[2];
+        const Part* skin_part = nullptr;
+        for (auto& p : parts) if (p.name == "M_Face") skin_part = &p;
+        const double CELL = 0.3, WIDE = 20, TALL = 12;
+        const int W = int(2 * WIDE / CELL), H = int(2 * TALL / CELL);
+        const auto seen = [&](const vector<const Part*>& of, V3 c, double dose) {
+            vector<double> nearest(size_t(W) * size_t(H), -1e9);
+            for (const Part* p : of) for (size_t t = p->from; t + 2 < p->from + p->count; t += 3) {
+                V3 q[3];
+                bool near = false;
+                for (size_t j = 0; j < 3; ++j) { q[j] = place(index[t + j], dose); near = near || (std::fabs(q[j].x - c.x) < WIDE && std::fabs(q[j].y - c.y) < TALL && q[j].z > c.z - 6); }
+                if (!near) continue;
+                double u[3], v[3];
+                for (int j = 0; j < 3; ++j) { u[j] = (q[j].x - c.x + WIDE) / CELL; v[j] = (q[j].y - c.y + TALL) / CELL; }
+                const double area = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+                if (std::fabs(area) < 1e-9) continue;
+                for (int y = std::max(int(std::ceil(std::min({v[0], v[1], v[2]}))), 0); y <= std::min(int(std::max({v[0], v[1], v[2]})), H - 1); ++y)
+                    for (int x = std::max(int(std::ceil(std::min({u[0], u[1], u[2]}))), 0); x <= std::min(int(std::max({u[0], u[1], u[2]})), W - 1); ++x) {
+                        const double b = ((x - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (y - v[0])) / area, d = ((u[1] - u[0]) * (y - v[0]) - (x - u[0]) * (v[1] - v[0])) / area;
+                        if (b < -1e-6 || d < -1e-6 || b + d > 1 + 1e-6) continue;
+                        double& z = nearest[size_t(y) * size_t(W) + size_t(x)];
+                        z = std::max(z, q[0].z * (1 - b - d) + q[1].z * b + q[2].z * d);
+                    }
+            }
+            return nearest;
+        };
+        const double DOSES[5] = {0, 0.15, 0.3, 0.45, 0.6};
+        double open[5] = {0, 0, 0, 0, 0};
+        int eyes = 0;
+        for (int side = 0; side < 2; ++side) {
+            const std::string name = side ? "M_ScleraRight:" : "M_ScleraLeft:";
+            vector<const Part*> ball;
+            V3 white; size_t count = 0;
+            for (auto& p : parts) if (p.name.compare(0, name.size(), name) == 0) {
+                ball.push_back(&p);
+                if (p.name != name + "sclera") continue;
+                std::vector<char> met(n, 0);
+                for (size_t t = p.from; t < p.from + p.count; ++t) if (!met[index[t]]) { met[index[t]] = 1; white = white + place(index[t], 0); ++count; }
+            }
+            if (!count || !skin_part || blinks.size() != 2) return;
+            centre[side] = white * (1.0 / double(count));
+            const vector<double> eye = seen(ball, centre[side], 0);
+            int from = -1, to = -1;
+            for (int d = 0; d < 5; ++d) {
+                const vector<double> lids = seen({skin_part}, centre[side], DOSES[d]);
+                vector<int> column(size_t(W), 0);
+                for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) { const size_t q = size_t(y) * size_t(W) + size_t(x); column[size_t(x)] += eye[q] > -1e8 && eye[q] > lids[q]; }
+                if (!d) for (int x = 0; x < W; ++x) if (column[size_t(x)] > 2) { if (from < 0) from = x; to = x; }
+                if (from < 0) break;
+                for (double share : {0.3, 0.4, 0.6, 0.7}) open[d] += column[size_t(from + share * (to - from + 1))] / double(to - from + 1) / 8;
+            }
+            eyes += from >= 0;
+        }
+        if (eyes == 2) {
+            for (double& o : open) o = 0.050 + 0.52 * o;
+            rep.eyes_avatar = open[0];
+            if (person > 0 && person < open[0]) {
+                double dose = 0.6;
+                for (int d = 0; d < 4; ++d) if (person > open[d + 1]) { dose = DOSES[d] + 0.15 * (open[d] - person) / std::max(open[d] - open[d + 1], 1e-9); break; }
+                rep.lids = dose;
+                if (dose > 0.01) lines << "rest eyeBlinkLeft " << dose << "\nrest eyeBlinkRight " << dose << "\n";
+            }
+        }
+
+        // The gums: the 80th percentile of the frames (the lips bared furthest, without the odd frame), and the gum under the lip's edge.
+        rep.teeth_frames = int(m.bare[0].size());
+        if (rep.teeth_frames >= 5) {
+            const double pupils = length(centre[0] - centre[1]);
+            for (int j = 0; j < 2; ++j) rep.teeth_mm[j] = percentile(m.bare[j], 0.8) * pupils + 0.5;
+            lines << "teeth " << rep.teeth_mm[0] << " " << rep.teeth_mm[1] << "\n";
+        }
+        if (lines.str().empty()) return;
+        std::ofstream job(out_dir + "/avatar.job", std::ios::app);
+        job << lines.str();
+        if (!job) throw std::runtime_error("the avatar's job could not be written");
+    }
+    static double percentile(vector<double> v, double share) {          // between the two nearest: there may be few
+        std::sort(v.begin(), v.end());
+        const double at = share * double(v.size() - 1);
+        const size_t k = size_t(at), next = std::min(k + 1, v.size() - 1);
+        return v[k] + (at - double(k)) * (v[next] - v[k]);
+    }
+    static vector<float> read_floats(const std::string& path) {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in) throw std::runtime_error("cannot read " + path);
+        vector<float> v(size_t(in.tellg()) / 4);
+        in.seekg(0);
+        in.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * 4));
+        return v;
+    }
+
     // What the frames' masks say of every place of a surface, from those that see it.
     void mark(HairSurface& s, const vector<int>& views) const {
         s.hair.assign(s.P.size(), 0); s.skin.assign(s.P.size(), 0); s.seen.assign(s.P.size(), 0);
@@ -786,7 +976,7 @@ struct Making {
                     if (!(d > 0) || std::fabs(d - q.z) > 0.004) continue;
                     const double facing = dot(unit(c.eye() - s.P[size_t(i)]), s.N[size_t(i)]);
                     if (facing < 0.2) continue;
-                    for (int j = 0; j < 3; ++j) sum[j] += facing * m.frames[size_t(k)].part[j][at] / 255.0;
+                    for (int j = 0; j < 3; ++j) sum[j] += facing * m.frames[size_t(k)].part_at(j, x, y) / 255.0;
                     weight += facing;
                 }
                 if (weight <= 0) continue;
@@ -846,7 +1036,7 @@ struct Making {
     void dress(const std::string& out_dir) {
         HairSurface front, above;
         front.P = S; front.N = SN; front.T = ST;
-        front.depth = depth;
+        front.depth = std::move(depth);                         // (nothing after this looks at them)
         vector<int> all;
         for (size_t k = 0; k < cams.size(); ++k) if (good[k]) all.push_back(int(k)); else front.depth[k].clear();
         mark(front, all);
@@ -1120,7 +1310,7 @@ struct Making {
                 const size_t at = size_t(std::min(int(v / 2 + 0.25), m.hh - 1)) * size_t(m.hw) + size_t(std::min(int(u / 2 + 0.25), m.hw - 1));
                 if (m.frames[k].mask[at] < 128 || strands[at] > 0.5f || !(own[k][at] > 0) || q.z > own[k][at] + 0.0025) return false;
                 if (dot(unit(eye - p), n) < least) return false;
-                colour = {sample(m.frames[k].rgb, m.width, m.height, 3, 0, u, v), sample(m.frames[k].rgb, m.width, m.height, 3, 1, u, v), sample(m.frames[k].rgb, m.width, m.height, 3, 2, u, v)};
+                colour = m.frames[k].colour(u, v);
                 return 0.2126 * colour.x + 0.7152 * colour.y + 0.0722 * colour.z > dark;      // darker: hair behind the ear
             };
             // Beside the ear, on skin the frames reached: how the texture's colours stand to this frame's.
@@ -1208,6 +1398,7 @@ int avc_maker_make(avc_maker* maker, const avc_template* tpl, const char* static
     try {
         if (!maker || !tpl || !static_dir || !out_dir) throw std::runtime_error("nothing to make an avatar from");
         if (maker->frames.size() < 8) throw std::runtime_error("too few frames");
+        std::stable_sort(maker->frames.begin(), maker->frames.end(), [](const Frame& a, const Frame& b) { return a.seconds < b.seconds; });
         const avc_make_options opt = options ? *options : avc_make_default_options();
         Making make(*maker, tpl, opt, rep);
         double began = now();
@@ -1221,7 +1412,7 @@ int avc_maker_make(avc_maker* maker, const avc_template* tpl, const char* static
         step(AVC_MAKE_CAMERAS, [&] { make.find_cameras(); });
         step(AVC_MAKE_SURFACE, [&] { make.measure_surface(); });
         step(AVC_MAKE_SHAPE, [&] { make.fit(); make.fit_ears(); make.reshape(); make.smooth_neck(); make.fit_under_chin(); make.measure_face(); });
-        step(AVC_MAKE_SKIN, [&] { make.paint(static_dir, out_dir); });
+        step(AVC_MAKE_SKIN, [&] { make.paint(static_dir, out_dir); make.rest(static_dir, out_dir); });
         if (opt.hair) step(AVC_MAKE_HAIR, [&] { make.dress(out_dir); });
         if (points) for (int i = 0; i < make.head.N; ++i) { points[3 * i] = float(make.head.P[size_t(i)].x); points[3 * i + 1] = float(make.head.P[size_t(i)].y); points[3 * i + 2] = float(make.head.P[size_t(i)].z); }
         if (report) *report = rep;
