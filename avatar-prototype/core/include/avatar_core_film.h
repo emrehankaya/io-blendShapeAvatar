@@ -2,9 +2,8 @@
 // (README, "Videoyla çekim"). Both phone apps film and choose with this code, so they behave alike, and the Mac can
 // hold it to videos that were filmed before (core/tools/film_cli.cpp) without anyone standing before a camera.
 //
-// The person is led through five parts: straight ahead, the head turned slowly to one side, then to the other, the phone
-// lowered so that it sees under the chin, and the teeth bared. (The Mac's tips also ask for the top of the head, bent
-// forward: only the hair needs it, and the phones' avatars have none yet.)
+// The person is led through six parts: straight ahead, the head turned slowly to one side, then to the other, the phone
+// lowered so that it sees under the chin, the head bent down so that it sees the top of the hair, and the teeth bared.
 #pragma once
 
 #include <stddef.h>
@@ -30,8 +29,8 @@ int avc_read_face(const float* points, const float* pose, int width, int height,
 
 // ---- filming
 
-enum { AVC_FILM_FRONT, AVC_FILM_SIDE, AVC_FILM_OTHER_SIDE, AVC_FILM_BELOW, AVC_FILM_TEETH, AVC_FILM_DONE };
-#define AVC_FILM_PARTS 5
+enum { AVC_FILM_FRONT, AVC_FILM_SIDE, AVC_FILM_OTHER_SIDE, AVC_FILM_BELOW, AVC_FILM_TOP, AVC_FILM_TEETH, AVC_FILM_DONE };
+#define AVC_FILM_PARTS 6
 
 // The head's turns that are to be filmed, from AVC_FILM_REACH degrees on one side to as many on the other, in equal
 // steps; the middle one is straight ahead. The apps draw one line of their ring for each.
@@ -41,7 +40,7 @@ enum { AVC_FILM_FRONT, AVC_FILM_SIDE, AVC_FILM_OTHER_SIDE, AVC_FILM_BELOW, AVC_F
 enum {
     AVC_ADVICE_KEEP, AVC_ADVICE_NO_FACE, AVC_ADVICE_CLOSER, AVC_ADVICE_FARTHER, AVC_ADVICE_CENTRE, AVC_ADVICE_UPRIGHT,
     AVC_ADVICE_STRAIGHT, AVC_ADVICE_STILL, AVC_ADVICE_MOUTH_SHUT, AVC_ADVICE_TURN, AVC_ADVICE_TURN_ON, AVC_ADVICE_OTHER_WAY,
-    AVC_ADVICE_SLOWER, AVC_ADVICE_FACE_CAMERA, AVC_ADVICE_LOWER, AVC_ADVICE_LOWER_LESS, AVC_ADVICE_RAISE, AVC_ADVICE_TEETH
+    AVC_ADVICE_SLOWER, AVC_ADVICE_FACE_CAMERA, AVC_ADVICE_LOWER, AVC_ADVICE_LOWER_LESS, AVC_ADVICE_RAISE, AVC_ADVICE_TEETH, AVC_ADVICE_BEND, AVC_ADVICE_BENT
 };
 
 typedef struct {
@@ -103,6 +102,14 @@ int avc_film_choose_spread(const avc_film_frame* frames, int count, int most, in
 // them the sharpest frames of ever other directions, far round to the ears and under the chin too. The mouth is shut in
 // them and the face steady. At most `most`, in the order of the video. Returns how many.
 int avc_film_choose_round(const avc_film_frame* frames, int count, int most, int* chosen);
+
+// The frames that show the top of the head (tools/head_bends.py does the same for the Mac): the stretches of the video in which the
+// head is bent down to the camera, most of them without a face to be found, evenly gone through, at least 0.35 s apart and
+// 0.15 s from the frames already `taken`. At most `most`, in the order of the video. Returns how many; 0 when it is never bent.
+int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen);
+
+// How sharp a picture is whatever it shows, for choosing between neighbours of a video. `channels` bytes a pixel, `row_bytes` a row.
+float avc_film_sharpness(const unsigned char* pixels, int width, int height, int channels, int row_bytes);
 
 #ifdef __cplusplus
 }

@@ -2,487 +2,23 @@
 // fit_under_chin, tone_by_place), where their reasons are told; what is different here is said beside each.
 #include "avatar_core_make.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <functional>
-#include <stdexcept>
-#include <string>
-#include <thread>
-#include <unordered_map>
-#include <vector>
 
 #include "avatar_core_avatar.h"
 #include "avatar_core_scan.h"
 #include "avatar_core_texture.h"
 #include "caught.h"
+#include "head_common.h"
+#include "head_hair.h"
 #include "internal.h"
 
-namespace {
-
-using std::vector;
-
-double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
-struct V3 {
-    double x = 0, y = 0, z = 0;
-};
-inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline V3 operator*(V3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
-inline double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-inline double length(V3 a) { return std::sqrt(dot(a, a)); }
-inline V3 unit(V3 a) { const double l = length(a); return l > 1e-15 ? a * (1 / l) : V3{0, 0, 0}; }
-inline double clamp01(double v) { return std::min(std::max(v, 0.0), 1.0); }
-inline double ramp(double v) { v = clamp01(v); return v * v * (3 - 2 * v); }
-
-double middle_of(vector<double> v, double share = 0.5) {
-    if (v.empty()) return 0;
-    const size_t k = std::min(v.size() - 1, size_t(share * double(v.size())));
-    std::nth_element(v.begin(), v.begin() + long(k), v.end());
-    return v[k];
-}
-
-void side_by_side(int count, int threads, const std::function<void(int, int)>& work) {
-    const int lanes = std::max(1, std::min(threads, count));
-    const int piece = std::max(1, count / (lanes * 4));
-    std::atomic<int> next{0};
-    auto run = [&] { for (int a; (a = next.fetch_add(piece)) < count;) work(a, std::min(count, a + piece)); };
-    vector<std::thread> pool;
-    for (int k = 1; k < lanes; ++k) pool.emplace_back(run);
-    run();
-    for (auto& t : pool) t.join();
-}
-
-// ---------------------------------------------------------------- a turn, a size and a shift
-
-struct Lay {
-    double R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, s = 1;
-    V3 t;
-    V3 turn(V3 p) const { return {R[0] * p.x + R[1] * p.y + R[2] * p.z, R[3] * p.x + R[4] * p.y + R[5] * p.z, R[6] * p.x + R[7] * p.y + R[8] * p.z}; }
-    V3 operator()(V3 p) const { return turn(p) * s + t; }
-    Lay then(const Lay& b) const {              // b after this
-        Lay o;
-        for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) { o.R[3 * i + j] = 0; for (int k = 0; k < 3; ++k) o.R[3 * i + j] += b.R[3 * i + k] * R[3 * k + j]; }
-        o.s = s * b.s;
-        o.t = b(t);
-        return o;
-    }
-};
-
-// What carries a onto b with the least squared distance (Horn: the turn is the largest eigenvector of a 4 x 4 matrix).
-Lay similarity(const vector<V3>& a, const vector<V3>& b, bool sized = true) {
-    Lay out;
-    const size_t n = a.size();
-    if (n < 3) return out;
-    V3 ma, mb;
-    for (size_t i = 0; i < n; ++i) { ma = ma + a[i]; mb = mb + b[i]; }
-    ma = ma * (1.0 / double(n)); mb = mb * (1.0 / double(n));
-    double S[3][3] = {}, aa = 0;
-    for (size_t i = 0; i < n; ++i) {
-        const V3 p = a[i] - ma, q = b[i] - mb;
-        const double P[3] = {p.x, p.y, p.z}, Q[3] = {q.x, q.y, q.z};
-        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) S[r][c] += P[r] * Q[c];
-        aa += dot(p, p);
-    }
-    double M[4][4] = {{S[0][0] + S[1][1] + S[2][2], S[1][2] - S[2][1], S[2][0] - S[0][2], S[0][1] - S[1][0]},
-                      {0, S[0][0] - S[1][1] - S[2][2], S[0][1] + S[1][0], S[2][0] + S[0][2]},
-                      {0, 0, -S[0][0] + S[1][1] - S[2][2], S[1][2] + S[2][1]},
-                      {0, 0, 0, -S[0][0] - S[1][1] + S[2][2]}};
-    for (int r = 0; r < 4; ++r) for (int c = 0; c < r; ++c) M[r][c] = M[c][r];
-    double E[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
-    for (int sweep = 0; sweep < 60; ++sweep) {          // Jacobi
-        double off = 0, on = 0;
-        for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) (r == c ? on : off) += M[r][c] * M[r][c];
-        if (off <= 1e-28 * on) break;
-        for (int p = 0; p < 3; ++p) for (int q = p + 1; q < 4; ++q) {
-            if (std::fabs(M[p][q]) < 1e-300) continue;
-            const double th = (M[q][q] - M[p][p]) / (2 * M[p][q]), t = (th >= 0 ? 1 : -1) / (std::fabs(th) + std::sqrt(th * th + 1)), c = 1 / std::sqrt(t * t + 1), s = t * c;
-            for (int k = 0; k < 4; ++k) { const double x = M[k][p], y = M[k][q]; M[k][p] = c * x - s * y; M[k][q] = s * x + c * y; }
-            for (int k = 0; k < 4; ++k) { const double x = M[p][k], y = M[q][k]; M[p][k] = c * x - s * y; M[q][k] = s * x + c * y; }
-            for (int k = 0; k < 4; ++k) { const double x = E[k][p], y = E[k][q]; E[k][p] = c * x - s * y; E[k][q] = s * x + c * y; }
-        }
-    }
-    int best = 0;
-    for (int k = 1; k < 4; ++k) if (M[k][k] > M[best][best]) best = k;
-    const double w = E[0][best], x = E[1][best], y = E[2][best], z = E[3][best];
-    const double R[9] = {w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x),
-                         2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z};
-    std::copy(R, R + 9, out.R);
-    if (sized) {
-        double both = 0;
-        for (size_t i = 0; i < n; ++i) both += dot(out.turn(a[i] - ma), b[i] - mb);
-        out.s = both / std::max(aa, 1e-15);
-    }
-    out.t = mb - out.turn(ma) * out.s;
-    return out;
-}
-
-// ---------------------------------------------------------------- the measured surface
-
-// The nearest place of a surface to a point: its triangles in a grid of cells by their middles.
-class Surface {
-public:
-    const vector<V3>* p = nullptr;
-    vector<int> t;                      // triangles, three vertices each
-    vector<V3> facing;                  // of each triangle, length one
-
-    struct Hit { int tri = -1; double far = 1e9; V3 at; double w[3] = {0, 0, 0}; };
-
-    void build(const vector<V3>& points, vector<int> triangles) {
-        p = &points;
-        t = std::move(triangles);
-        const int n = int(t.size() / 3);
-        facing.resize(size_t(n));
-        lo = {1e9, 1e9, 1e9};
-        V3 hi = {-1e9, -1e9, -1e9};
-        vector<V3> mid(static_cast<size_t>(n));
-        reach = 0;
-        for (int k = 0; k < n; ++k) {
-            const V3 a = points[size_t(t[3 * size_t(k)])], b = points[size_t(t[3 * size_t(k) + 1])], c = points[size_t(t[3 * size_t(k) + 2])];
-            facing[size_t(k)] = unit(cross(b - a, c - a));
-            const V3 m = mid[size_t(k)] = (a + b + c) * (1.0 / 3);
-            reach = std::max({reach, length(a - m), length(b - m), length(c - m)});
-            lo = {std::min(lo.x, m.x), std::min(lo.y, m.y), std::min(lo.z, m.z)};
-            hi = {std::max(hi.x, m.x), std::max(hi.y, m.y), std::max(hi.z, m.z)};
-        }
-        if (n == 0) { nx = ny = nz = 1; start.assign(2, 0); return; }
-        nx = int((hi.x - lo.x) / CELL) + 1; ny = int((hi.y - lo.y) / CELL) + 1; nz = int((hi.z - lo.z) / CELL) + 1;
-        start.assign(size_t(nx) * ny * nz + 1, 0);
-        auto cell = [&](V3 m) { return size_t(int((m.z - lo.z) / CELL)) * ny * nx + size_t(int((m.y - lo.y) / CELL)) * nx + size_t(int((m.x - lo.x) / CELL)); };
-        for (auto& m : mid) ++start[cell(m) + 1];
-        for (size_t k = 1; k < start.size(); ++k) start[k] += start[k - 1];
-        in.resize(size_t(n));
-        vector<int> fill(start.begin(), start.end() - 1);
-        for (int k = 0; k < n; ++k) in[size_t(fill[cell(mid[size_t(k)])]++)] = k;
-    }
-
-    bool empty() const { return t.empty(); }
-
-    Hit nearest(V3 q, double most) const {
-        Hit best;
-        best.far = most;
-        if (t.empty()) return best;
-        const int cx = int(std::floor((q.x - lo.x) / CELL)), cy = int(std::floor((q.y - lo.y) / CELL)), cz = int(std::floor((q.z - lo.z) / CELL));
-        const int rings = int(std::ceil((most + reach) / CELL)) + 1;
-        for (int r = 0; r <= rings; ++r) {
-            if ((r - 1) * CELL - reach > best.far) break;       // nothing further out can be nearer
-            for (int z = std::max(cz - r, 0); z <= std::min(cz + r, nz - 1); ++z) for (int y = std::max(cy - r, 0); y <= std::min(cy + r, ny - 1); ++y) {
-                const bool shell = std::abs(z - cz) == r || std::abs(y - cy) == r;
-                for (int x = cx - r; x <= cx + r; x += shell ? 1 : std::max(2 * r, 1)) {
-                    if (x < 0 || x >= nx) continue;
-                    const size_t c = size_t(z) * ny * nx + size_t(y) * nx + size_t(x);
-                    for (int k = start[c]; k < start[c + 1]; ++k) closest(in[size_t(k)], q, best);
-                }
-            }
-        }
-        return best;
-    }
-
-    // A value kept at the vertices, at the place that was hit.
-    template <class T> double value(const vector<T>& v, const Hit& h) const {
-        double s = 0;
-        for (int j = 0; j < 3; ++j) s += h.w[j] * double(v[size_t(t[3 * size_t(h.tri) + size_t(j)])]);
-        return s;
-    }
-
-private:
-    static constexpr double CELL = 0.005;
-    V3 lo;
-    int nx = 1, ny = 1, nz = 1;
-    double reach = 0;
-    vector<int> start, in;
-
-    void closest(int k, V3 q, Hit& best) const {            // Ericson, Real-Time Collision Detection, 5.1.5
-        const V3 a = (*p)[size_t(t[3 * size_t(k)])], b = (*p)[size_t(t[3 * size_t(k) + 1])], c = (*p)[size_t(t[3 * size_t(k) + 2])];
-        const V3 ab = b - a, ac = c - a, ap = q - a;
-        double v = 0, w = 0;
-        const double d1 = dot(ab, ap), d2 = dot(ac, ap);
-        const V3 bp = q - b, cp = q - c;
-        const double d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
-        const double va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
-        if (d1 <= 0 && d2 <= 0) {
-        } else if (d3 >= 0 && d4 <= d3) { v = 1; }
-        else if (vc <= 0 && d1 >= 0 && d3 <= 0) { v = d1 / (d1 - d3); }
-        else if (d6 >= 0 && d5 <= d6) { w = 1; }
-        else if (vb <= 0 && d2 >= 0 && d6 <= 0) { w = d2 / (d2 - d6); }
-        else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); v = 1 - w; }
-        else { const double d = va + vb + vc; if (std::fabs(d) < 1e-30) return; v = vb / d; w = vc / d; }
-        const V3 at = a + ab * v + ac * w;
-        const double far = length(q - at);
-        if (far < best.far || best.tri < 0) {
-            if (far > best.far) return;
-            best.tri = k; best.far = far; best.at = at;
-            best.w[0] = 1 - v - w; best.w[1] = v; best.w[2] = w;
-        }
-    }
-};
-
-// Points in a grid, for how far the nearest of them is.
-class Dots {
-public:
-    explicit Dots(vector<V3> points, double cell = 0.01) : p(std::move(points)), size(cell) {
-        for (size_t i = 0; i < p.size(); ++i) cells[key(p[i], 0, 0, 0)].push_back(int(i));
-    }
-    double nearest(V3 q, double most) const {
-        double best = most;
-        const int r = int(std::ceil(most / size));
-        for (int z = -r; z <= r; ++z) for (int y = -r; y <= r; ++y) for (int x = -r; x <= r; ++x) {
-            auto it = cells.find(key(q, x, y, z));
-            if (it == cells.end()) continue;
-            for (int i : it->second) best = std::min(best, length(p[size_t(i)] - q));
-        }
-        return best;
-    }
-    template <class F> void within(V3 q, double most, F&& each) const {
-        const int r = int(std::ceil(most / size));
-        for (int z = -r; z <= r; ++z) for (int y = -r; y <= r; ++y) for (int x = -r; x <= r; ++x) {
-            auto it = cells.find(key(q, x, y, z));
-            if (it == cells.end()) continue;
-            for (int i : it->second) if (length(p[size_t(i)] - q) < most) each(i);
-        }
-    }
-private:
-    vector<V3> p;
-    double size;
-    std::unordered_map<long long, vector<int>> cells;
-    long long key(V3 q, int x, int y, int z) const {
-        const long long a = (long long)std::floor(q.x / size) + x, b = (long long)std::floor(q.y / size) + y, c = (long long)std::floor(q.z / size) + z;
-        return ((a & 0x1fffff) << 42) | ((b & 0x1fffff) << 21) | (c & 0x1fffff);
-    }
-};
-
-// ---------------------------------------------------------------- the template's head
-
-// Moves of some of the head's vertices solved together: near what each wants, by its weight, and alike among neighbours.
-class Cloth {
-public:
-    vector<int> verts, slot;            // the vertices taken in; per vertex of the template its place among them, or -1
-    vector<int> start, next;            // each one's neighbours
-
-    Cloth(int N, const vector<int>& chosen, const vector<std::array<int, 2>>& edges) : verts(chosen), slot(size_t(N), -1) {
-        for (size_t i = 0; i < verts.size(); ++i) slot[size_t(verts[i])] = int(i);
-        start.assign(verts.size() + 1, 0);
-        for (auto& e : edges) if (slot[size_t(e[0])] >= 0 && slot[size_t(e[1])] >= 0) { ++start[size_t(slot[size_t(e[0])]) + 1]; ++start[size_t(slot[size_t(e[1])]) + 1]; }
-        for (size_t i = 1; i < start.size(); ++i) start[i] += start[i - 1];
-        next.resize(size_t(start.back()));
-        vector<int> fill(start.begin(), start.end() - 1);
-        for (auto& e : edges) {
-            const int a = slot[size_t(e[0])], b = slot[size_t(e[1])];
-            if (a >= 0 && b >= 0) { next[size_t(fill[size_t(a)]++)] = b; next[size_t(fill[size_t(b)]++)] = a; }
-        }
-    }
-    size_t size() const { return verts.size(); }
-    int degree(size_t i) const { return start[i + 1] - start[i]; }
-
-    void laplace(const vector<double>& x, vector<double>& out) const {
-        for (size_t i = 0; i < size(); ++i) {
-            double s = degree(i) * x[i];
-            for (int e = start[i]; e < start[i + 1]; ++e) s -= x[size_t(next[size_t(e)])];
-            out[i] = s;
-        }
-    }
-
-    // (weight + alike L + bend L L) x = b, by conjugate gradients.
-    void solve(const vector<double>& weight, double alike, double bend, const vector<double>& b, vector<double>& x) const {
-        const size_t n = size();
-        x.assign(n, 0.0);
-        vector<double> r = b, z(n), p(n), Ap(n), L(n), LL(n), d(n);
-        double norm = 0, rz = 0;
-        for (size_t i = 0; i < n; ++i) {
-            const double g = degree(i);
-            d[i] = weight[i] + alike * g + bend * (g * g + g);
-            norm += b[i] * b[i] / d[i];
-            z[i] = r[i] / d[i];
-            rz += r[i] * z[i];
-        }
-        if (norm <= 0) return;
-        p = z;
-        for (int it = 0; it < 4000; ++it) {
-            laplace(p, L);
-            if (bend > 0) laplace(L, LL);
-            double pAp = 0;
-            for (size_t i = 0; i < n; ++i) { Ap[i] = weight[i] * p[i] + alike * L[i] + (bend > 0 ? bend * LL[i] : 0); pAp += p[i] * Ap[i]; }
-            if (!(pAp > 0)) break;
-            const double a = rz / pAp;
-            double after = 0;
-            for (size_t i = 0; i < n; ++i) { x[i] += a * p[i]; r[i] -= a * Ap[i]; z[i] = r[i] / d[i]; after += r[i] * z[i]; }
-            if (after < 1e-14 * norm) break;
-            const double beta = after / rz;
-            rz = after;
-            for (size_t i = 0; i < n; ++i) p[i] = z[i] + beta * p[i];
-        }
-    }
-};
-
-struct Head {
-    const avc_template* tpl;
-    int N;
-    vector<V3> P;
-    vector<int> tris;                   // of the head's skin, back of the head included
-    vector<int> verts;
-    vector<char> on;
-    vector<std::array<int, 2>> edges, all_edges;
-
-    explicit Head(const avc_template* t) : tpl(t), N(t->N), P(size_t(t->N)), on(size_t(t->N), 0) {
-        for (const vector<int>* list : {&t->skin_tris, &t->skin_extra_tris}) for (int k : *list) for (int j = 0; j < 3; ++j) tris.push_back(t->tris[3 * size_t(k) + size_t(j)]);
-        for (int v : tris) on[size_t(v)] = 1;
-        for (int i = 0; i < N; ++i) if (on[size_t(i)]) verts.push_back(i);
-        edges = edges_of(tris);
-        all_edges = edges_of(t->tris);
-    }
-    static vector<std::array<int, 2>> edges_of(const vector<int>& t) {
-        vector<std::array<int, 2>> e;
-        for (size_t k = 0; k < t.size(); k += 3) for (int j = 0; j < 3; ++j) { const int a = t[k + size_t(j)], b = t[k + size_t((j + 1) % 3)]; e.push_back({std::min(a, b), std::max(a, b)}); }
-        std::sort(e.begin(), e.end());
-        e.erase(std::unique(e.begin(), e.end()), e.end());
-        return e;
-    }
-    vector<V3> normals() const {
-        vector<V3> n(static_cast<size_t>(N));
-        for (size_t k = 0; k < tpl->tris.size(); k += 3) {
-            const int a = tpl->tris[k], b = tpl->tris[k + 1], c = tpl->tris[k + 2];
-            const V3 f = cross(P[size_t(b)] - P[size_t(a)], P[size_t(c)] - P[size_t(a)]);
-            for (int v : {a, b, c}) n[size_t(v)] = n[size_t(v)] + f;
-        }
-        for (V3& v : n) v = unit(v);
-        return n;
-    }
-    V3 mark(int l) const {
-        V3 o;
-        for (int j = 0; j < 3; ++j) o = o + P[size_t(tpl->tris[3 * size_t(tpl->btri[size_t(l)]) + size_t(j)])] * tpl->bary[3 * size_t(l) + size_t(j)];
-        return o;
-    }
-    bool sound(int l) const { return tpl->valid[size_t(l)] && l < 468; }
-
-    // The ears (avatarproto/hair.py ear_vertices): the head's thin parts at its sides, and two rings round them.
-    vector<char> ears() const {
-        const vector<V3> n = normals();
-        vector<V3> at;
-        vector<double> xs;
-        for (int v : verts) { at.push_back(P[size_t(v)]); xs.push_back(P[size_t(v)].x); }
-        const Dots near(at, 0.006);
-        const double middle = middle_of(xs);
-        vector<char> ear(size_t(N), 0);
-        auto side = [&](int v) { return std::fabs(P[size_t(v)].x - middle) > 0.055; };
-        for (int v : verts) {
-            if (!side(v)) continue;
-            near.within(P[size_t(v)], 0.012, [&](int i) {
-                const int q = verts[size_t(i)];
-                const V3 d = P[size_t(q)] - P[size_t(v)];
-                const double behind = -dot(d, n[size_t(v)]);
-                if (behind > 0.001 && behind < 0.009 && length(d + n[size_t(v)] * behind) < 0.004 && dot(n[size_t(q)], n[size_t(v)]) < -0.2) ear[size_t(v)] = 1;
-            });
-        }
-        for (int round = 0; round < 2; ++round) grow(ear, [&](int v) { return side(v); });
-        return ear;
-    }
-    // What lies round the eyeballs behind the lids. It belongs to the balls, fits them closely, and shows through them when moved.
-    vector<char> sockets() const {
-        vector<char> in(size_t(N), 0);
-        auto base = [&](int v) { return V3{tpl->P[3 * size_t(v)], tpl->P[3 * size_t(v) + 1], tpl->P[3 * size_t(v) + 2]}; };
-        for (auto& ball : tpl->eye_vertices) {
-            V3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
-            for (int v : ball) { const V3 p = base(v); lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)}; }
-            for (int v : verts) if (length(base(v) - (lo + hi) * 0.5) < 0.019) in[size_t(v)] = 1;
-        }
-        return in;
-    }
-    void grow(vector<char>& flags, const std::function<bool(int)>& allowed) const {
-        const vector<char> was = flags;
-        for (auto& e : edges) for (int j = 0; j < 2; ++j) if (was[size_t(e[size_t(j)])] && allowed(e[size_t(1 - j)])) flags[size_t(e[size_t(1 - j)])] = 1;
-    }
-};
-
-const int JAW_LINE[] = {172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397};
-const int EYE_RINGS[2][16] = {{263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466},
-                              {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246}};
-
-// The height of the jaw's line over a place across the head.
-struct Jaw {
-    vector<std::pair<double, double>> line;
-    explicit Jaw(const Head& h) { for (int l : JAW_LINE) { const V3 m = h.mark(l); line.push_back({m.x, m.z}); } std::sort(line.begin(), line.end()); }
-    double operator()(double x) const {
-        if (x <= line.front().first) return line.front().second;
-        for (size_t j = 1; j < line.size(); ++j) if (x <= line[j].first) {
-            const double f = (x - line[j - 1].first) / std::max(line[j].first - line[j - 1].first, 1e-12);
-            return line[j - 1].second + f * (line[j].second - line[j - 1].second);
-        }
-        return line.back().second;
-    }
-};
-
-// ---------------------------------------------------------------- frames
-
-struct Frame {
-    vector<unsigned char> rgb;                          // full size
-    vector<unsigned char> small, mask;                  // half size: the picture, and where the head is
-    vector<unsigned char> part[3];                      // half size, 0..255: hair, skin of the body, skin of the face
-    vector<float> marks;                                // 478 x 2
-    float sharpness = 0;
-};
-
-struct Camera {
-    double R[9], t[3];
-    V3 to(V3 p) const { return {R[0] * p.x + R[1] * p.y + R[2] * p.z + t[0], R[3] * p.x + R[4] * p.y + R[5] * p.z + t[1], R[6] * p.x + R[7] * p.y + R[8] * p.z + t[2]}; }
-    V3 eye() const { return {-(R[0] * t[0] + R[3] * t[1] + R[6] * t[2]), -(R[1] * t[0] + R[4] * t[1] + R[7] * t[2]), -(R[2] * t[0] + R[5] * t[1] + R[8] * t[2])}; }
-};
-
-// How far the surface is along every pixel's ray, 0 where there is none.
-void draw_depth(const vector<V3>& p, const vector<int>& t, const Camera& cam, double f, double cx, double cy, int w, int h, vector<float>& depth) {
-    depth.assign(size_t(w) * size_t(h), 0.0f);
-    vector<float> u(p.size()), v(p.size()), z(p.size());
-    for (size_t i = 0; i < p.size(); ++i) {
-        const V3 q = cam.to(p[i]);
-        z[i] = float(q.z);
-        if (q.z > 0.02) { u[i] = float(f * q.x / q.z + cx); v[i] = float(f * q.y / q.z + cy); }
-    }
-    for (size_t k = 0; k < t.size(); k += 3) {
-        const size_t a = size_t(t[k]), b = size_t(t[k + 1]), c = size_t(t[k + 2]);
-        if (z[a] <= 0.02f || z[b] <= 0.02f || z[c] <= 0.02f) continue;
-        const double area = double(u[b] - u[a]) * (v[c] - v[a]) - double(u[c] - u[a]) * (v[b] - v[a]);
-        if (std::fabs(area) < 1e-9) continue;
-        const int x0 = std::max(0, int(std::ceil(std::min({u[a], u[b], u[c]})))), x1 = std::min(w - 1, int(std::floor(std::max({u[a], u[b], u[c]}))));
-        const int y0 = std::max(0, int(std::ceil(std::min({v[a], v[b], v[c]})))), y1 = std::min(h - 1, int(std::floor(std::max({v[a], v[b], v[c]}))));
-        for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
-            const double wb = ((x - u[a]) * (v[c] - v[a]) - (u[c] - u[a]) * (y - v[a])) / area, wc = ((u[b] - u[a]) * (y - v[a]) - (x - u[a]) * (v[b] - v[a])) / area, wa = 1 - wb - wc;
-            if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
-            const float d = float(1 / (wa / z[a] + wb / z[b] + wc / z[c]));
-            float& at = depth[size_t(y) * size_t(w) + size_t(x)];
-            if (at == 0 || d < at) at = d;
-        }
-    }
-}
-
-double sample(const vector<unsigned char>& picture, int w, int h, int channels, int c, double u, double v) {
-    const double x = std::min(std::max(u, 0.0), w - 1.001), y = std::min(std::max(v, 0.0), h - 1.001);
-    const int x0 = int(x), y0 = int(y);
-    const double fx = x - x0, fy = y - y0;
-    const unsigned char* p = &picture[(size_t(y0) * size_t(w) + size_t(x0)) * size_t(channels) + size_t(c)];
-    const size_t down = size_t(w) * size_t(channels), right = size_t(channels);
-    return (p[0] * (1 - fx) + p[right] * fx) * (1 - fy) + (p[down] * (1 - fx) + p[down + right] * fx) * fy;
-}
-
-} // namespace
-
-struct avc_maker {
-    double focal;
-    int width = 0, height = 0, hw = 0, hh = 0;          // full and half size
-    vector<Frame> frames;
-};
+using namespace avc::head;
 
 avc_maker* avc_maker_create(double focal) { auto* m = new avc_maker(); m->focal = focal; return m; }
 void avc_maker_free(avc_maker* maker) { delete maker; }
 
 int avc_maker_add(avc_maker* m, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* landmarks,
-                  const float* hair, const float* body, const float* face, int mw, int mh, float sharpness) {
-    if (!m || !pixels || !landmarks || !hair || !body || !face || width < 64 || height < 64 || (channels != 3 && channels != 4 && channels != -4) || mw < 2 || mh < 2) return 1;
+                  const float* hair, const float* body, const float* face, int mw, int mh, float sharpness, double seconds) {
+    if (!m || !pixels || !hair || !body || !face || width < 64 || height < 64 || (channels != 3 && channels != 4 && channels != -4) || mw < 2 || mh < 2) return 1;
     if (m->frames.empty()) { m->width = width; m->height = height; m->hw = width / 2; m->hh = height / 2; }
     if (width != m->width || height != m->height) return 1;
     try {
@@ -513,7 +49,9 @@ int avc_maker_add(avc_maker* m, const unsigned char* pixels, int width, int heig
                 f.part[k][y * hw + x] = (unsigned char)std::lround(255 * clamp01((q[0] * (1 - fu) + q[1] * fu) * (1 - fv) + (q[mw] * (1 - fu) + q[mw + 1] * fu) * fv));
             }
         }
-        f.marks.assign(landmarks, landmarks + 2 * AVC_LANDMARKS);
+        f.face = landmarks != nullptr;
+        if (landmarks) f.marks.assign(landmarks, landmarks + 2 * AVC_LANDMARKS);
+        f.seconds = seconds;
         f.sharpness = sharpness;
         m->frames.push_back(std::move(f));
         return 0;
@@ -525,6 +63,7 @@ avc_make_options avc_make_default_options(void) {
     o.surface_views = 24;
     o.surface_grid = 170;
     o.thorough = 0;
+    o.hair = 1;
     return o;
 }
 
@@ -541,6 +80,7 @@ struct Making {
     double f = 0, cx = 0, cy = 0;
     vector<Camera> cams;                // of every frame, in the measured surface's axes; then in the finished head's
     vector<char> good;                  // its camera was found and the neck is straight in it
+    vector<char> top;                   // a frame of the bent head whose camera was found
     vector<double> yaw, up;             // where each frame looks from, degrees; up: the camera's height
     vector<V3> S, SN;                   // the measured surface's vertices and normals
     vector<int> ST;                     // its triangles (the largest piece)
@@ -553,12 +93,15 @@ struct Making {
     }
 
     void find_cameras() {
-        const int n = int(m.frames.size());
+        const int all = int(m.frames.size());
+        vector<int> faces;                              // the frames whose landmarks are known
+        for (int k = 0; k < all; ++k) if (m.frames[size_t(k)].face) faces.push_back(k);
+        const int n = int(faces.size());
         // Of the masks the search only asks whether a corner of the skin's detail lies on the head: full size, from the half.
         vector<vector<unsigned char>> masks(static_cast<size_t>(n));
         vector<avc_scan_frame> list(static_cast<size_t>(n));
         for (int k = 0; k < n; ++k) {
-            const Frame& fr = m.frames[size_t(k)];
+            const Frame& fr = m.frames[size_t(faces[size_t(k)])];
             auto& big = masks[size_t(k)];
             big.resize(size_t(m.width) * size_t(m.height));
             for (int y = 0; y < m.height; ++y) for (int x = 0; x < m.width; ++x)
@@ -575,19 +118,43 @@ struct Making {
         int marks = 0;
         for (int l = 0; l < 468; ++l) if (head.sound(l)) { centre = centre + head.mark(l); ++marks; }
         centre = centre * (1.0 / std::max(marks, 1));
-        cams.resize(size_t(n)); good.assign(size_t(n), 0); yaw.assign(size_t(n), 0); up.assign(size_t(n), 0);
+        cams.resize(size_t(all)); good.assign(size_t(all), 0); top.assign(size_t(all), 0); yaw.assign(size_t(all), 0); up.assign(size_t(all), 0);
         rep.frames = n;
-        for (int k = 0; k < n; ++k) {
-            std::copy(c.rotations + 9 * k, c.rotations + 9 * k + 9, cams[size_t(k)].R);
-            std::copy(c.translations + 3 * k, c.translations + 3 * k + 3, cams[size_t(k)].t);
+        rep.top_frames = all - n;
+        vector<char> placed(size_t(all), 0);
+        auto look = [&](int k) {
             const V3 e = cams[size_t(k)].eye() - centre;
             yaw[size_t(k)] = std::atan2(e.x, -e.y) * 57.29578;
             up[size_t(k)] = std::asin(e.z / std::max(length(e), 1e-9)) * 57.29578;
-            rep.placed += c.placed[k];
+        };
+        for (int q = 0; q < n; ++q) {
+            const int k = faces[size_t(q)];
+            std::copy(c.rotations + 9 * q, c.rotations + 9 * q + 9, cams[size_t(k)].R);
+            std::copy(c.translations + 3 * q, c.translations + 3 * q + 3, cams[size_t(k)].t);
+            look(k);
+            rep.placed += c.placed[q];
+            placed[size_t(k)] = char(c.placed[q]);
             // With the chin raised far the neck bends under the head: no longer one solid thing.
-            good[size_t(k)] = c.placed[k] && up[size_t(k)] > -32;
+            good[size_t(k)] = c.placed[q] && up[size_t(k)] > -32;
         }
         avc_scan_cameras_free(&c);
+        if (rep.top_frames > 0 && opt.hair) {
+            const vector<char> before = placed;
+            rep.top_placed = track_frames(m, f, cx, cy, cams, placed, threads, rep.top_error);
+            for (int k = 0; k < all; ++k) if (placed[size_t(k)] && !before[size_t(k)]) { top[size_t(k)] = 1; look(k); }
+        }
+        if (opt.debug_folder) {
+            FILE* o = std::fopen((std::string(opt.debug_folder) + "/cameras.txt").c_str(), "w");
+            if (o) {
+                std::fprintf(o, "%.6f %.6f %.6f\n", f, cx, cy);
+                for (int k = 0; k < all; ++k) {
+                    std::fprintf(o, "%d %d %d", k, int(m.frames[size_t(k)].face), int(placed[size_t(k)]));
+                    for (int i = 0; i < 3; ++i) std::fprintf(o, " %.8f %.8f %.8f %.8f", cams[size_t(k)].R[3 * i], cams[size_t(k)].R[3 * i + 1], cams[size_t(k)].R[3 * i + 2], cams[size_t(k)].t[i]);
+                    std::fprintf(o, "\n");
+                }
+                std::fclose(o);
+            }
+        }
         if (std::count(good.begin(), good.end(), 1) < 8) throw std::runtime_error("too few frames whose place round the head could be found");
     }
 
@@ -1019,10 +586,10 @@ struct Making {
 
     // ---- the skin
 
-    // Which place of the head every texel of a part shows: the triangle (index into the template's), and where in it.
-    struct Texels { vector<int> tri; vector<float> w; };
+    using Texels = TexelMap;
     Texels texels(const vector<int>& part, int size) const {
         Texels o;
+        o.tpl = tpl;
         o.tri.assign(size_t(size) * size_t(size), -1);
         o.w.assign(o.tri.size() * 2, 0);
         double least = 1e9;             // the back of the head lies on the texture's second tile: u from 1 to 2
@@ -1044,11 +611,7 @@ struct Making {
         }
         return o;
     }
-    template <class T> T mixed(const Texels& x, size_t at, const vector<T>& v) const {
-        const int* c = &tpl->tris[3 * size_t(x.tri[at])];
-        const double a = x.w[2 * at], b = x.w[2 * at + 1];
-        return v[size_t(c[0])] * a + v[size_t(c[1])] * b + v[size_t(c[2])] * (1 - a - b);
-    }
+    template <class T> T mixed(const Texels& x, size_t at, const vector<T>& v) const { return x.mixed(at, v); }
 
     // A frame's hair made wider by `by` metres on the head, and its border soft: the segmenter's cells are coarse, and the roots, the
     // loose strands and their shadow lie just outside what it calls hair. 0..1, half size.
@@ -1199,7 +762,141 @@ struct Making {
         g.back_size = back_size * 2;
         g.back_base_size = back_size;
         must(avc_add_skin_grain(&tex, &g, static_dir.c_str(), out_dir.c_str(), nullptr, why, sizeof(why)));
+        reached.assign(tex.reached, tex.reached + size_t(tex.size) * size_t(tex.size));
+        texture_size = tex.size;
         avc_texture_free(&tex);
+    }
+    vector<unsigned char> reached;
+    int texture_size = 0;
+
+    // What the frames' masks say of every place of a surface, from those that see it.
+    void mark(HairSurface& s, const vector<int>& views) const {
+        s.hair.assign(s.P.size(), 0); s.skin.assign(s.P.size(), 0); s.seen.assign(s.P.size(), 0);
+        side_by_side(int(s.P.size()), threads, [&](int a, int b) {
+            for (int i = a; i < b; ++i) {
+                double sum[3] = {0, 0, 0}, weight = 0;
+                for (int k : views) {
+                    const Camera& c = cams[size_t(k)];
+                    const V3 q = c.to(s.P[size_t(i)]);
+                    if (q.z < 0.02) continue;
+                    const int x = int(std::lround(f / 2 * q.x / q.z + (cx + 0.5) / 2 - 0.5)), y = int(std::lround(f / 2 * q.y / q.z + (cy + 0.5) / 2 - 0.5));
+                    if (x < 2 || y < 2 || x >= m.hw - 2 || y >= m.hh - 2) continue;
+                    const size_t at = size_t(y) * size_t(m.hw) + size_t(x);
+                    const float d = s.depth[size_t(k)][at];
+                    if (!(d > 0) || std::fabs(d - q.z) > 0.004) continue;
+                    const double facing = dot(unit(c.eye() - s.P[size_t(i)]), s.N[size_t(i)]);
+                    if (facing < 0.2) continue;
+                    for (int j = 0; j < 3; ++j) sum[j] += facing * m.frames[size_t(k)].part[j][at] / 255.0;
+                    weight += facing;
+                }
+                if (weight <= 0) continue;
+                s.hair[size_t(i)] = float(sum[0] / weight); s.skin[size_t(i)] = float(clamp01((sum[1] + sum[2] - sum[0]) / weight)); s.seen[size_t(i)] = 1;
+            }
+        });
+    }
+
+    // The head's surface once more, with the frames of the bent head among its views: short hair falls forwards then, so of this
+    // one only the top is taken, where the upright head's has nothing.
+    bool measure_top(HairSurface& s) {
+        vector<int> views;
+        vector<V3> way(cams.size());
+        const V3 middle = {0, 0.05, 0.04};
+        for (size_t k = 0; k < cams.size(); ++k) way[k] = unit(cams[k].eye() - middle);
+        vector<double> gap(cams.size(), 1e9);
+        int at = -1;
+        for (size_t k = 0; k < cams.size(); ++k) if ((good[k] || top[k]) && (at < 0 || way[k].y < way[size_t(at)].y)) at = int(k);
+        while (at >= 0 && int(views.size()) < opt.surface_views * 2 / 3) {
+            views.push_back(at);
+            int far = -1;
+            for (size_t k = 0; k < cams.size(); ++k) {
+                if (!good[k] && !top[k]) continue;
+                gap[k] = std::min(gap[k], length(way[k] - way[size_t(at)]));
+                if (gap[k] > 0 && (far < 0 || gap[k] * (top[k] ? 1.5 : 1) > gap[size_t(far)] * (top[size_t(far)] ? 1.5 : 1))) far = int(k);
+            }
+            at = far;
+        }
+        vector<avc_scan_view> list;
+        for (int k : views) {
+            const Frame& fr = m.frames[size_t(k)];
+            avc_scan_view v = {};
+            v.rgb = fr.small.data(); v.mask = fr.mask.data(); v.width = m.hw; v.height = m.hh;
+            v.fx = v.fy = f / 2; v.cx = (cx + 0.5) / 2 - 0.5; v.cy = (cy + 0.5) / 2 - 0.5;
+            std::copy(cams[size_t(k)].R, cams[size_t(k)].R + 9, v.R);
+            std::copy(cams[size_t(k)].t, cams[size_t(k)].t + 3, v.t);
+            list.push_back(v);
+        }
+        avc_scan_options o = avc_scan_default_options();
+        if (!opt.thorough) { o.neighbours = 4; o.iterations = 2; o.window = 4; }
+        o.grid = opt.surface_grid;
+        o.threads = threads;
+        avc_scan_mesh mesh = {};
+        char why[256] = "";
+        if (avc_scan_head(list.data(), int(list.size()), &o, &mesh, nullptr, why, sizeof(why)) != 0) return false;
+        for (int i = 0; i < mesh.vertex_count; ++i) { s.P.push_back({mesh.positions[3 * i], mesh.positions[3 * i + 1], mesh.positions[3 * i + 2]}); s.N.push_back({mesh.normals[3 * i], mesh.normals[3 * i + 1], mesh.normals[3 * i + 2]}); }
+        s.T.assign(mesh.triangles, mesh.triangles + 3 * mesh.triangle_count);
+        avc_scan_mesh_free(&mesh);
+        if (s.T.size() < 3000) return false;
+        s.depth.assign(cams.size(), {});
+        side_by_side(int(cams.size()), threads, [&](int a, int b) { for (int k = a; k < b; ++k) if (good[size_t(k)] || top[size_t(k)]) draw_depth(s.P, s.T, cams[size_t(k)], f / 2, (cx + 0.5) / 2 - 0.5, (cy + 0.5) / 2 - 0.5, m.hw, m.hh, s.depth[size_t(k)]); });
+        mark(s, views);
+        return true;
+    }
+
+    // The hair is laid on what the skin's step has written. When it cannot be made, the avatar stays without.
+    void dress(const std::string& out_dir) {
+        HairSurface front, above;
+        front.P = S; front.N = SN; front.T = ST;
+        front.depth = depth;
+        vector<int> all;
+        for (size_t k = 0; k < cams.size(); ++k) if (good[k]) all.push_back(int(k)); else front.depth[k].clear();
+        mark(front, all);
+        const bool has_top = rep.top_placed >= 6 && measure_top(above);
+        vector<unsigned char> picture[2];
+        int size[2] = {texture_size, 1024};
+        const std::string names[2] = {out_dir + "/M_Face.rgba", out_dir + "/M_BackHead.rgba"};
+        for (int k = 0; k < 2; ++k) {
+            picture[k].resize(size_t(size[k]) * size_t(size[k]) * 4);
+            FILE* in = std::fopen(names[k].c_str(), "rb");
+            const size_t got = in ? std::fread(picture[k].data(), 1, picture[k].size(), in) : 0;
+            if (in) std::fclose(in);
+            if (got != picture[k].size()) return;
+        }
+        const Texels face = texels(tpl->skin_tris, size[0]), back = texels(tpl->skin_extra_tris, size[1]);
+        const HairInput in = {&m, &head, &cams, f, cx, cy, fitting[0], &front, has_top ? &above : nullptr, &face, &back, &reached, out_dir, threads};
+        const HairOutcome hair = make_hair(in, picture, size);
+        if (!hair.made) return;
+        // Past the parts' edges the colour, and how much of it is skin, go on: the drawing blends neighbouring texels.
+        for (int k = 0; k < 2; ++k) {
+            const Texels& on = k ? back : face;
+            vector<char> has(on.tri.size());
+            for (size_t i = 0; i < has.size(); ++i) has[i] = on.tri[i] >= 0;
+            for (int round = 0; round < 8; ++round) {
+                const vector<char> was = has;
+                for (int y = 0; y < size[k]; ++y) for (int x = 0; x < size[k]; ++x) {
+                    const size_t at = size_t(y) * size_t(size[k]) + size_t(x);
+                    if (was[at]) continue;
+                    const int near[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+                    for (auto& q : near) {
+                        if (q[0] < 0 || q[1] < 0 || q[0] >= size[k] || q[1] >= size[k]) continue;
+                        const size_t from = size_t(q[1]) * size_t(size[k]) + size_t(q[0]);
+                        if (!was[from]) continue;
+                        std::copy(&picture[k][4 * from], &picture[k][4 * from] + 4, &picture[k][4 * at]);
+                        has[at] = 1;
+                        break;
+                    }
+                }
+            }
+            FILE* o = std::fopen(names[k].c_str(), "wb");
+            if (!o) throw std::runtime_error("the avatar cannot be written");
+            std::fwrite(picture[k].data(), 1, picture[k].size(), o);
+            std::fclose(o);
+        }
+        FILE* job = std::fopen((out_dir + "/avatar.job").c_str(), "ab");
+        if (!job) throw std::runtime_error("the avatar cannot be written");
+        std::fwrite(hair.lines.data(), 1, hair.lines.size(), job);
+        std::fclose(job);
+        rep.hair = hair.cap ? 2 : 1;
+        rep.hair_triangles = hair.triangles;
     }
 
     // The edge of the jaw and what lies under it turn away from the room's light, and the frames show them dark: laid on the skin, that
@@ -1525,6 +1222,7 @@ int avc_maker_make(avc_maker* maker, const avc_template* tpl, const char* static
         step(AVC_MAKE_SURFACE, [&] { make.measure_surface(); });
         step(AVC_MAKE_SHAPE, [&] { make.fit(); make.fit_ears(); make.reshape(); make.smooth_neck(); make.fit_under_chin(); make.measure_face(); });
         step(AVC_MAKE_SKIN, [&] { make.paint(static_dir, out_dir); });
+        if (opt.hair) step(AVC_MAKE_HAIR, [&] { make.dress(out_dir); });
         if (points) for (int i = 0; i < make.head.N; ++i) { points[3 * i] = float(make.head.P[size_t(i)].x); points[3 * i + 1] = float(make.head.P[size_t(i)].y); points[3 * i + 2] = float(make.head.P[size_t(i)].z); }
         if (report) *report = rep;
         return 0;

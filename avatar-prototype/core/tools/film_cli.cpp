@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
                             frames[i].face.pitch, frames[i].face.lips, avc_film_title(s.part), avc_film_words(s.advice), s.may_skip ? "  (may skip)" : "");
                 part = s.part; advice = s.advice;
             }
-            if (s.may_skip && (s.part == AVC_FILM_BELOW || s.part == AVC_FILM_TEETH)) { std::printf("%6.1f s  part %d left out\n", seconds[i], s.part); avc_filming_skip(filming, seconds[i]); }
+            if (s.may_skip && s.part >= AVC_FILM_BELOW) { std::printf("%6.1f s  part %d left out\n", seconds[i], s.part); avc_filming_skip(filming, seconds[i]); }
             if (s.part == AVC_FILM_DONE) break;
         }
         unsigned char turned[AVC_FILM_TURNS];
@@ -82,6 +82,11 @@ int main(int argc, char** argv) {
         k = avc_film_choose_round(frames.data(), n, int(round.size()), round.data());
         std::printf("round %d:", k);                    // seconds, and yaw/pitch
         for (int j = 0; j < k; ++j) std::printf(" %.3f %.0f/%.0f", seconds[round[size_t(j)]], frames[round[size_t(j)]].face.yaw, frames[round[size_t(j)]].face.pitch);
+        std::printf("\n");
+        std::vector<int> top(40);
+        const int above = avc_film_choose_top(frames.data(), n, round.data(), k, int(top.size()), top.data());
+        std::printf("top %d:", above);                  // seconds
+        for (int j = 0; j < above; ++j) std::printf(" %.3f", seconds[top[size_t(j)]]);
         std::printf("\n");
     } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 1; }
     return 0;

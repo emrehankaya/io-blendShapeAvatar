@@ -57,6 +57,7 @@
 		672B0890CEC5DB7952C7A56F /* AvatarScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */; };
 		696354807DB1EF211A425B63 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A924C32A85889C7A320FDF67 /* SpeechModel.swift */; };
 		6A24E81EE4E85E743779B600 /* avatar_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 163F16B905BD6325198352E4 /* avatar_core.cpp */; };
+		6BBC11B569E08EF9883C0152 /* head_hair.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A206A13E358E63FC62E7D384 /* head_hair.cpp */; };
 		6ECD1F16E21DE6B40B77FDC6 /* SceneCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46C4AFB35F5E7738A0CE65F9 /* SceneCards.swift */; };
 		6F00A4331EF0878FE080718F /* quality.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7058D330735219687FDBB55B /* quality.cpp */; };
 		717B266BF22618F0DFA28991 /* PocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 1DEAFA68AE0C105EB883BD94 /* PocketFFT */; };
@@ -114,6 +115,7 @@
 		DBF24052DC46796A468D87E1 /* 08_Studio-O.wav in Resources */ = {isa = PBXBuildFile; fileRef = 71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */; };
 		E1A11A9FF48DB9245E7007B1 /* head_cameras.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DBDD903134F51F3CD7F644E8 /* head_cameras.cpp */; };
 		E27C0E7C7A27E9F94341E61E /* AudioProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */; };
+		E2AAB45AA3C331621BF562E3 /* head_track.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 19EA16364F9B0F3F13D8A5FC /* head_track.cpp */; };
 		E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */; };
 		E3F07F618159EBD07A2571FE /* Paths.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E13984D438FE5BEC9CB8DB /* Paths.swift */; };
 		EB31992766D3C0C3216A19DF /* deltas.f32 in Resources */ = {isa = PBXBuildFile; fileRef = 3C1A5F93CA78F04E73840328 /* deltas.f32 */; };
@@ -136,6 +138,7 @@
 		11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "03_Chirp3-HD-Sulafat.closures.json"; sourceTree = "<group>"; };
 		13C4B784D5826A01751BE290 /* speech_model_v1.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = speech_model_v1.txt; sourceTree = "<group>"; };
 		163F16B905BD6325198352E4 /* avatar_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_core.cpp; sourceTree = "<group>"; };
+		19EA16364F9B0F3F13D8A5FC /* head_track.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_track.cpp; sourceTree = "<group>"; };
 		1CCC1C6D3D07383E6057FEEC /* 04_Chirp3-HD-Erinome.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "04_Chirp3-HD-Erinome.wav"; sourceTree = "<group>"; };
 		1E935C64197D419BEA9E4D16 /* ev.scene */ = {isa = PBXFileReference; path = ev.scene; sourceTree = "<group>"; };
 		1ED922A3AAE93B1E2421D31E /* SceneLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneLight.swift; sourceTree = "<group>"; };
@@ -205,6 +208,7 @@
 		994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBrows.swift; sourceTree = "<group>"; };
 		99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "02_Chirp3-HD-Achernar.wav"; sourceTree = "<group>"; };
 		9ACA7023AF6DEEB423AC3D21 /* avatar_core_make.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_make.h; sourceTree = "<group>"; };
+		A206A13E358E63FC62E7D384 /* head_hair.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_hair.cpp; sourceTree = "<group>"; };
 		A7D6085C1A87C1A7A5321ED9 /* control.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = control.cpp; sourceTree = "<group>"; };
 		A8EF73EC414B6EE091E73045 /* FaceInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceInputs.swift; sourceTree = "<group>"; };
 		A924C32A85889C7A320FDF67 /* SpeechModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechModel.swift; sourceTree = "<group>"; };
@@ -212,6 +216,7 @@
 		AB4CC8E120EE0ED05E3DD458 /* caught.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = caught.h; sourceTree = "<group>"; };
 		AED7DE6611377837AB1EA684 /* avatar_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core.h; sourceTree = "<group>"; };
 		AF858830D1F0F38014E787E7 /* AvatarStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStudioView.swift; sourceTree = "<group>"; };
+		B86703345323CE798E18A65D /* head_common.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = head_common.h; sourceTree = "<group>"; };
 		B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCamera.swift; sourceTree = "<group>"; };
 		BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "03_Chirp3-HD-Sulafat.wav"; sourceTree = "<group>"; };
 		C04E536F640D1A644A8B8AA7 /* avatar_renderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_renderer.h; sourceTree = "<group>"; };
@@ -241,6 +246,7 @@
 		E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */ = {isa = PBXFileReference; path = ev_sky.ktx; sourceTree = "<group>"; };
 		E0A9ED4D5E7DFAF4411BC04B /* avatar_core_scan.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_scan.h; sourceTree = "<group>"; };
 		E31553DB72F29857AC988986 /* QALogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QALogger.swift; sourceTree = "<group>"; };
+		E65E589517DC8A9CBEB74516 /* head_hair.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = head_hair.h; sourceTree = "<group>"; };
 		E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 11_af_heart_3.closures.json; sourceTree = "<group>"; };
 		EB6A72150AB4AC9073DFE627 /* 07_News-K.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "07_News-K.wav"; sourceTree = "<group>"; };
 		EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "06_Neural2-H.wav"; sourceTree = "<group>"; };
@@ -416,8 +422,12 @@
 				C45A0E2DCD76320D95D95AB6 /* fixture.cpp */,
 				978B6FBD42BE9053BFDF6C60 /* hair.cpp */,
 				DBDD903134F51F3CD7F644E8 /* head_cameras.cpp */,
+				B86703345323CE798E18A65D /* head_common.h */,
+				A206A13E358E63FC62E7D384 /* head_hair.cpp */,
+				E65E589517DC8A9CBEB74516 /* head_hair.h */,
 				D42B199FC27260D1E5C256B9 /* head_make.cpp */,
 				8BE70DF90B46A1D3D66C797C /* head_scan.cpp */,
+				19EA16364F9B0F3F13D8A5FC /* head_track.cpp */,
 				F0936B9CFDA87539BF38DF1D /* internal.h */,
 				ED28ED0F6F04F62902C18406 /* pack.h */,
 				7058D330735219687FDBB55B /* quality.cpp */,
@@ -739,8 +749,10 @@
 				FA163BA24F7D8724D2782739 /* fixture.cpp in Sources */,
 				9E70899E4D64F3CC51A26887 /* hair.cpp in Sources */,
 				E1A11A9FF48DB9245E7007B1 /* head_cameras.cpp in Sources */,
+				6BBC11B569E08EF9883C0152 /* head_hair.cpp in Sources */,
 				40EC2A1368921FB3BE3A7365 /* head_make.cpp in Sources */,
 				CDB75EDBF82E752EB6B327BE /* head_scan.cpp in Sources */,
+				E2AAB45AA3C331621BF562E3 /* head_track.cpp in Sources */,
 				2C3E8877FB8FD42132CA0D3B /* mel2blendshape.mlpackage in Sources */,
 				6F00A4331EF0878FE080718F /* quality.cpp in Sources */,
 				450FCA42BA81AAC9A052CBEF /* skin_grain.cpp in Sources */,

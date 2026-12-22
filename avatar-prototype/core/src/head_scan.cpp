@@ -497,7 +497,8 @@ extern "C" int avc_scan_head(const avc_scan_view* in, int count, const avc_scan_
         }
         began = now();
 
-        // 3. one grid of distances. Its box: where the kept depths are, without the few that lie far off.
+        // 3. one grid of distances. Its box: where the kept depths are, without the few that lie far off. (One in 5000 at each end:
+        // with one in 500 it cut off the hair behind the ears, which only the most turned views see, and those at a slant.)
         std::vector<float> axis[3];
         for (int k = 0; k < count; ++k) {
             const View& v = views[k];
@@ -513,7 +514,7 @@ extern "C" int avc_scan_head(const avc_scan_view* in, int count, const avc_scan_
         float low[3], high[3], longest = 0;
         for (int a = 0; a < 3; ++a) {
             std::sort(axis[a].begin(), axis[a].end());
-            low[a] = axis[a][axis[a].size() / 500]; high[a] = axis[a][axis[a].size() - 1 - axis[a].size() / 500];
+            low[a] = axis[a][axis[a].size() / 5000]; high[a] = axis[a][axis[a].size() - 1 - axis[a].size() / 5000];
             const float pad = 0.06f * (high[a] - low[a]);
             low[a] -= pad; high[a] += pad;
             longest = std::max(longest, high[a] - low[a]);

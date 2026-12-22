@@ -328,20 +328,25 @@ def filmed(steps: list[tuple[float, float, float, float]]) -> tuple[np.ndarray, 
     return t, face
 
 
-@check("repo", "filming guide: a whole filming goes through its five parts; what was turned too fast or not at all is asked for again")
+@check("repo", "filming guide: a whole filming goes through its six parts; what was turned too fast or not at all is asked for again")
 def filming_guide(report: Report):
     whole = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (11, -48, -4, 0), (14, 0, -8, 0), (16, 0, 18, 0), (18, 0, 18, 0),
-             (20, 0, -8, 0), (20.5, 0, -8, 0.3), (24, 0, -8, 0.3)]
+             (20, 0, -8, 0), (22, 0, -50, 0), (26, 0, -50, 0), (28, 0, -8, 0), (28.5, 0, -8, 0.3), (32, 0, -8, 0.3)]
     t, face = filmed(whole)
-    text = film_cli("whole", t, face, np.ones(len(t)))
-    report.equal("a whole filming: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 5)
-    report.at_most("a whole filming: seconds", float(re.search(r"part 5 reached, turns \S+, ([\d.]+) s", text)[1]), 24)
+    bent = face[:, 1] < -36                                      # where the landmarks lose the face
+    text = film_cli("whole", t, face, ~bent)
+    report.equal("a whole filming: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 6)
+    report.at_most("a whole filming: seconds", float(re.search(r"part 6 reached, turns \S+, ([\d.]+) s", text)[1]), 32)
     report.at_least("a whole filming: turns seen", re.search(r"turns (\S+),", text)[1].count("#"), 33)
 
     # The face is lost to the landmarks at 40 degrees on each side: that is the end of the side.
-    lost = np.abs(face[:, 0]) > 40
+    top = [float(x) for x in re.search(r"^top \d+:(.*)$", text, re.M)[1].split()]
+    report.at_least("frames of the bent head", len(top), 12)
+    report.at_least("... the first of them, at", top[0], 20, " s")
+    report.at_most("... the last of them, at", top[-1], 28.5, " s")
+    lost = (np.abs(face[:, 0]) > 40) | bent
     text = film_cli("lost", t, face, ~lost)
-    report.equal("a face lost at 40 degrees: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 5)
+    report.equal("a face lost at 40 degrees: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 6)
 
     # The first side in half a second (96 degrees a second) and back as fast: nothing of it counts, the guide asks for it slower.
     quick = [(0, 1, -8, 0), (2, 1, -8, 0), (2.5, 48, -4, 0), (3, 48, -4, 0), (3.5, 0, -8, 0), (9, 0, -8, 0)]
@@ -354,6 +359,7 @@ def filming_guide(report: Report):
     half = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (20, 20, -8, 0)]
     t, face = filmed(half)
     text = film_cli("half", t, face, np.ones(len(t)))
+    report.equal("a head never bent: frames of its top", int(re.search(r"^top (\d+):", text, re.M)[1]), 0)
     report.equal("one side only: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 2)
 
     # The frames: of each view's the sharp one with open eyes and a shut mouth, not the nearest in angle.
@@ -612,6 +618,7 @@ def whole_video(report: Report):
     report.at_most("the skin's detail found again, off by", float(said[3]), 0.8, " px")
     report.at_most("the face from the measured surface", float(said[4]), 0.4, " mm")
     report.at_most("the worse ear from it", max(float(said[5]), float(said[6])), 1.0, " mm")
+    report.equal("the hair has a cap, though the head was never seen bent", "with a cap" in done.stdout, True)
     report.at_least("the ears were both fitted", min(float(said[5]), float(said[6])), 0.0)
 
     index, uv = np.fromfile(drawing / "indices.u32", "<u4"), np.fromfile(drawing / "uvs.f32", "<f4").reshape(-1, 2)
@@ -641,19 +648,85 @@ def whole_video(report: Report):
 
     # Where the face's skin meets the back of the head and the shoulders the two pictures have one colour: at the points
     # both parts have, the mean of eleven texels each way.
+    # (Where it is skin that is seen: under the hair the colour is painted for no one's eyes. Only the parts' own texels count, not
+    # what fills the picture round them. The ears' rims are told apart: there the ear's colour meets the skin behind it.)
+    def within(name: str, side: int) -> np.ndarray:
+        import cv2
+        mask = np.zeros((side, side), np.uint8)
+        for corners in index[parts[name]].reshape(-1, 3):
+            cv2.fillConvexPoly(mask, (uv[corners] * side).astype(np.int32), 1)
+        return cv2.erode(mask, np.ones((3, 3), np.uint8)) > 0
+
     def about(name: str, vertices: np.ndarray) -> np.ndarray:
         raw = np.fromfile(out / f"{name}.rgba", np.uint8)
         side = round((raw.size / 4) ** 0.5)
-        picture = raw.reshape(side, side, 4)[..., :3].astype(float)
-        at = np.clip((uv[vertices] * side).astype(int), 8, side - 9)
-        return np.array([picture[y - 5:y + 6, x - 5:x + 6][picture[y - 5:y + 6, x - 5:x + 6].sum(-1) > 20].mean(0) for x, y in at])
+        picture, share, own = raw.reshape(side, side, 4)[..., :3].astype(float), raw.reshape(side, side, 4)[..., 3], within(name, side)
+        colours = np.full((len(vertices), 3), np.nan)
+        for i, (x, y) in enumerate(np.clip((uv[vertices] * side).astype(int), 8, side - 9)):
+            here = np.s_[y - 5:y + 6, x - 5:x + 6]
+            if own[here].any() and share[here].min() > 200:
+                colours[i] = picture[here][own[here]].mean(0)
+        return colours
     mine, theirs = (np.unique(index[parts[name]]) for name in ("M_Face", "M_BackHead"))
     places = {tuple(points[v]): v for v in theirs}
     both = np.array([(v, places[tuple(points[v])]) for v in mine if tuple(points[v]) in places])
     report.at_least("points on the border", len(both), 200)
     apart = np.abs(about("M_Face", both[:, 0]) - about("M_BackHead", both[:, 1])).mean(1)
+    bare, ear = np.isfinite(apart), np.abs(points[both[:, 0], 0]) > 0.066
+    report.at_least("... of them on bare skin", int(bare.sum()), 100)
+    report.at_most("the ears' rims, colours apart in the worst tenth", float(np.percentile(apart[bare & ear], 90)), 45)
+    apart = apart[bare & ~ear]
     report.at_most("the two sides' colours apart, of 255: median", float(np.median(apart)), 4)
     report.at_most("... in the worst tenth", float(np.percentile(apart, 90)), 10)
+
+
+@check("files", "whole video: the hair of a head that was also filmed bent down, its top from those frames, closed at the back")
+def whole_hair(report: Report):
+    frames, program = ROOT / "out/film/IMG_1221.pack", CLI_DIR / "make_cli"
+    template, drawing = ROOT / "assets/core/template_ict.pack", ROOT / "assets/core/render_ict"
+    for needed, how in ((program, "core/build.sh"), (template, "tools/export_template.py"), (frames, "tools/film_frames.py <IMG_1221.MOV> out/film/IMG_1221.pack")):
+        if not needed.exists():
+            raise Skip(f"{needed.name} is missing ({how})")
+    out = WORK / "whole_hair"
+    out.mkdir(parents=True, exist_ok=True)
+    done = run([program, template, frames, drawing, out])
+    if done.returncode != 0:
+        raise Failure(f"make_cli failed: {done.stderr.strip()}")
+    said = re.search(r"(\d+) of (\d+) frames of the bent head placed, ([\d.]+) px", done.stdout)
+    report.at_least(f"frames of the bent head placed, of {said[2]}", int(said[1]), 12)
+    report.at_most("... off by", float(said[3]), 0.9, " px")
+    report.equal("the hair has a cap", "with a cap" in done.stdout, True)
+
+    meshes, points = [], np.fromfile(out / "positions.f32", "<f4").reshape(-1, 3).astype(float)
+    for line in (out / "avatar.job").read_text().splitlines():
+        if not line.startswith("scan "):
+            continue
+        _, name, n, m, picture, w, h = line.split()
+        n, m, raw = int(n), int(m), (out / name).read_bytes()
+        at, uv = np.frombuffer(raw, "<f4", 3 * n).reshape(-1, 3), np.frombuffer(raw, "<f4", 2 * n, 24 * n).reshape(-1, 2)
+        tie, corners = np.frombuffer(raw, "<i4", n, 32 * n), np.frombuffer(raw, "<u4", m, 36 * n).reshape(-1, 3)
+        report.equal(f"{name}: the file is as long as its job line says", len(raw), 36 * n + 4 * m)
+        report.equal(f"{name}: corners within the mesh, anchors within the head", bool(corners.max() < n and 0 <= tie.min() and tie.max() < len(points)), True)
+        rgba = np.fromfile(out / picture, np.uint8).reshape(int(h), int(w), 4)
+        solid = rgba[np.clip((uv[:, 1] * int(h)).astype(int), 0, int(h) - 1), np.clip((uv[:, 0] * int(w)).astype(int), 0, int(w) - 1), 3] > 127
+        meshes.append(at[solid].astype(float))
+    report.equal("hair meshes", len(meshes), 2)
+    hair = np.concatenate(meshes)
+    middle = np.array([0, 0.02, -0.06])
+
+    # From above, from behind and from the sides some hair lies over the head in every direction: nowhere is it bald.
+    bald = []
+    ways = hair - middle
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    for up in (20, 40, 60, 80):
+        for around in range(0, 360, 20):
+            a, b = np.radians(up), np.radians(around)
+            way = np.array([np.sin(b) * np.cos(a), np.sin(a), np.cos(b) * np.cos(a)])
+            if way[2] > 0.35:                                                            # (the forehead)
+                continue
+            bald.append(float(np.degrees(np.arccos(np.clip((ways @ way).max(), -1, 1)))))
+    report.at_most("the farthest from any hair on top, at the sides and behind", max(bald), 4, " degrees")
+    report.at_most("hair low on the nape, under the mouth's height", float((hair[:, 1] < -0.05).mean()), 0.01)
 
 
 @check("files", "whole video: a jaw the video shows in the dark is not laid on the skin as a black band; neck and shoulders have grain")

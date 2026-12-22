@@ -24,6 +24,9 @@ const double LOST_SECONDS = 0.25;
 const float SIDE_SHARE = 0.83f;         // ...and this share of the turns on the way was slow enough
 const float BELOW_LEAST = 18, BELOW_MOST = 42;      // the camera this much lower than at the front (beyond it the neck bends)
 const double BELOW_SECONDS = 1.0;
+const float TOP_BENT = 22;              // the head bent this much from where it was at the front; soon after, the face is lost
+const float TOP_LOST = 10;              // a face lost when it was bent this far already is lost to the bending
+const double TOP_SECONDS = 4.5;         // (avc_film_choose_top wants at least three, and a dozen frames of them)
 const float TEETH_GAP = 0.15f;          // the lips' gap tools/teeth_from_video.py asks for
 const double TEETH_SECONDS = 1.8;
 const double SKIP_SECONDS = 12;
@@ -71,6 +74,7 @@ struct avc_filming {
     int said = AVC_ADVICE_NO_FACE, said_part = AVC_FILM_FRONT;      // what the screen shows: `advice` when it has held for a while
     double unsaid = -1;                     // since when they differ
     bool ready = false;
+    bool gone_bent = false;                 // the last face seen was that of a head being bent down
     double held = 0;                        // how long the present part's pose has been held, in all
     double yaws = 0, pitches = 0;           // sums over the front's readings
     int fronts = 0;
@@ -143,6 +147,10 @@ struct avc_filming {
         }
         if (part >= AVC_FILM_DONE) return;
 
+        if (!r && part == AVC_FILM_TOP && gone_bent) {
+            bent(now, dt);
+            return;
+        }
         if (!r) {
             // A side ends where the landmarks lose the face: turned far enough, that is the end of it.
             if ((part == AVC_FILM_SIDE || part == AVC_FILM_OTHER_SIDE) && side && last_face >= 0 && now - last_face >= LOST_SECONDS) {
@@ -160,6 +168,7 @@ struct avc_filming {
         turn = r->yaw - front_yaw;
         const float speed = was && dt > 0 ? std::fabs(r->yaw - old.yaw) / float(dt) : 0;
         const float lower = r->pitch - front_pitch;
+        gone_bent = lower < -TOP_LOST && std::fabs(turn) < 40;
 
         switch (part) {
         case AVC_FILM_FRONT:
@@ -209,6 +218,11 @@ struct avc_filming {
             if (held >= BELOW_SECONDS) { next(now, true); advice = AVC_ADVICE_RAISE; }
             break;
 
+        case AVC_FILM_TOP:
+            if (lower < -TOP_BENT) { bent(now, dt); break; }
+            advice = lower > 14 ? AVC_ADVICE_RAISE : AVC_ADVICE_BEND;
+            break;
+
         case AVC_FILM_TEETH:
             if (std::fabs(turn) > 13) { advice = AVC_ADVICE_FACE_CAMERA; break; }
             if (lower > 14) { advice = AVC_ADVICE_RAISE; break; }
@@ -219,6 +233,14 @@ struct avc_filming {
             if (held >= TEETH_SECONDS) next(now, true);
             break;
         }
+    }
+
+    // The top of the head is in the picture: mostly without a face to be found.
+    void bent(double now, double dt) {
+        advice = AVC_ADVICE_BENT;
+        held += dt;
+        progress = clamp01(held / TOP_SECONDS);
+        if (held >= TOP_SECONDS) next(now, true);
     }
 
     // Readings waver about a limit; the words on the screen must not.
@@ -285,6 +307,7 @@ const char* avc_film_title(int part) {
     case AVC_FILM_SIDE: return "Başınızı yavaşça bir yana çevirin";
     case AVC_FILM_OTHER_SIDE: return "Şimdi yavaşça öbür yana";
     case AVC_FILM_BELOW: return "Telefonu yavaşça aşağı indirin";
+    case AVC_FILM_TOP: return "Başınızı yavaşça öne eğin";
     case AVC_FILM_TEETH: return "Dişlerinizi göstererek gülümseyin";
     default: return "Çekim tamamlandı";
     }
@@ -310,6 +333,8 @@ const char* avc_film_words(int advice) {
     case AVC_ADVICE_LOWER_LESS: return "Biraz yukarı kaldırın";
     case AVC_ADVICE_RAISE: return "Telefonu göz hizasına kaldırın";
     case AVC_ADVICE_TEETH: return "Dişleriniz birbirine değsin, dudaklarınız açılsın";
+    case AVC_ADVICE_BEND: return "Telefon göz hizasında dursun, saçınızın tepesi görünsün";
+    case AVC_ADVICE_BENT: return "Böyle kalın; sesi duyunca başınızı kaldırın";
     default: return "";
     }
 }
@@ -424,4 +449,61 @@ int avc_film_choose_round(const avc_film_frame* frames, int count, int most, int
     std::sort(picked.begin(), picked.end());
     std::copy(picked.begin(), picked.end(), chosen);
     return int(picked.size());
+}
+
+int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen) {
+    if (count < 1 || most < 1) return 0;
+    const float DOWN = -18, ASIDE = 50;
+    const double PAD = 0.5;
+    auto down = [&](int i) { return frames[i].face.pitch < DOWN; };
+    std::vector<char> bent(size_t(count), 0);
+    for (int i = 0; i < count;) {
+        if (frames[i].found) { bent[size_t(i)] = down(i); ++i; continue; }
+        int end = i;
+        while (end < count && !frames[end].found) ++end;
+        // Without a face the head is bent when it was before or after, or when it had not been turned away. (A few lost frames are only that.)
+        bool is = false;
+        for (int k : {i - 1, end}) if (k >= 0 && k < count) is = is || down(k) || std::fabs(frames[k].face.yaw) < ASIDE;
+        if (is && end - i >= 5) std::fill(bent.begin() + i, bent.begin() + end, 1);
+        i = end;
+    }
+    std::vector<std::pair<double, double>> runs;
+    for (int i = 0; i < count; ++i) if (bent[size_t(i)]) {
+        const double a = std::max(frames[i].seconds - PAD, frames[0].seconds), b = std::min(frames[i].seconds + PAD, frames[count - 1].seconds);
+        if (!runs.empty() && a <= runs.back().second + 1) runs.back().second = b; else runs.push_back({a, b});
+    }
+    runs.erase(std::remove_if(runs.begin(), runs.end(), [](const std::pair<double, double>& r) { return r.second - r.first < 2; }), runs.end());      // a nod is no bend
+    double all = 0;
+    for (auto& r : runs) all += r.second - r.first;
+    if (all < 3) return 0;
+    const double step = std::max(0.35, all / most);
+    int n = 0;
+    double last = -1e9;
+    for (int i = 0; i < count && n < most; ++i) {
+        const double t = frames[i].seconds;
+        if (t < last + step - 1e-6 || std::none_of(runs.begin(), runs.end(), [&](const std::pair<double, double>& r) { return t >= r.first && t <= r.second; })) continue;
+        bool free = true;
+        for (int k = 0; k < taken_count; ++k) free = free && std::fabs(frames[taken[k]].seconds - t) >= 0.15;
+        if (!free) continue;
+        chosen[n++] = i;
+        last = t;
+    }
+    return n;
+}
+
+float avc_film_sharpness(const unsigned char* pixels, int width, int height, int channels, int row_bytes) {
+    // The mean step between neighbours two pixels apart, over the picture's middle: motion takes it away.
+    if (!pixels || width < 16 || height < 16 || channels < 1) return 0;
+    double sum = 0;
+    size_t n = 0;
+    const int green = channels > 1 ? 1 : 0;
+    for (int y = height / 8; y < height * 7 / 8; y += 3) {
+        const unsigned char* row = pixels + size_t(y) * size_t(row_bytes);
+        for (int x = width / 8; x < width * 7 / 8; x += 3) {
+            const int here = row[x * channels + green];
+            sum += std::abs(here - row[(x + 2) * channels + green]) + std::abs(here - (row + 2 * row_bytes)[x * channels + green]);
+            ++n;
+        }
+    }
+    return float(sum / double(std::max<size_t>(n, 1)));
 }

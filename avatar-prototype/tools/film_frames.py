@@ -2,8 +2,9 @@
 
     .venv/bin/python tools/film_frames.py <video> <frames.pack> [how many]
 
-The video is looked through ten times a second at 480 pixels, core/build/film_cli chooses (avc_film_choose_round), and those
-moments are read in full, the sharpest picture about each, with MediaPipe's landmarks and the segmenter's hair, body and face.
+The video is looked through ten times a second at 480 pixels, core/build/film_cli chooses (avc_film_choose_round, and avc_film_choose_top
+for the bent head), and those moments are read in full, the sharpest picture about each, with MediaPipe's landmarks and the
+segmenter's hair, body and face. usable: 0 for the frames of the bent head, which have no landmarks.
 """
 import re
 import subprocess
@@ -69,11 +70,11 @@ def main(video: str, out: str, most: int = 48) -> None:
     write_pack(folder / "film.pack", {"seconds": np.array(seconds, np.float32), "found": np.array(found, np.int32), "points": np.stack(points), "pose": np.stack(poses),
                                       "size": np.array([480, shown.shape[0]], np.int32), "quality": np.stack(rows)[:, :3].astype(np.float32)})
     said = subprocess.run([ROOT / "core/build/film_cli", folder / "film.pack", str(most)], check=True, capture_output=True, text=True).stdout
-    chosen = [float(x) for x in re.search(r"^round \d+:(.*)$", said, re.M)[1].split()[::2]]
-    print(re.search(r"^round.*$", said, re.M)[0], flush=True)
+    chosen = [(float(x), False) for x in re.search(r"^round \d+:(.*)$", said, re.M)[1].split()[::2]] + [(float(x), True) for x in re.search(r"^top \d+:(.*)$", said, re.M)[1].split()]
+    print(re.search(r"^round.*$", said, re.M)[0], re.search(r"^top.*$", said, re.M)[0], sep="\n", flush=True)
 
-    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness")}
-    for at in chosen:
+    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness", "seconds", "usable")}
+    for at, top in sorted(chosen):
         film.set(cv2.CAP_PROP_POS_FRAMES, max(0, round((at - 0.05) * rate)))
         pictures, marks = [], []
         for j in range(int(0.1 * rate) + 1):
@@ -83,18 +84,23 @@ def main(video: str, out: str, most: int = 48) -> None:
             picture = picture[..., ::-1]
             scale = min(1, 1080 / min(picture.shape[:2]))
             picture = np.ascontiguousarray(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture)
+            if top:
+                pictures.append(picture)
+                marks.append(np.zeros((478, 2), np.float32))
+                continue
             seen = full.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=picture))
             if seen.face_landmarks:
                 pictures.append(picture)
                 marks.append(np.array([[q.x * picture.shape[1], q.y * picture.shape[0]] for q in seen.face_landmarks[0]], np.float32))
         if not pictures: continue
-        score = quality(pictures, marks, folder)[:, 3]
+        score = np.array([cv2.Laplacian(p[::2, ::2, 1], cv2.CV_64F).std() for p in pictures]) if top else quality(pictures, marks, folder)[:, 3]
         best = int(score.argmax())
         h, w = pictures[best].shape[:2]
         got["rgb"].append(pictures[best]); got["landmarks"].append(marks[best]); got["sharpness"].append(score[best])
+        got["seconds"].append(at); got["usable"].append(not top)
         for name, mask in zip(("hair", "body", "face"), class_masks(pictures[best], (1, 2, 3))):
             got[name].append((cv2.resize(mask.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA) * 255).round().astype(np.uint8))
-    write_pack(out, {k: np.stack(v) if k != "sharpness" else np.array(v, np.float32) for k, v in got.items()})
+    write_pack(out, {k: np.array(v, np.float32) if k in ("sharpness", "seconds") else np.array(v, np.uint8) if k == "usable" else np.stack(v) for k, v in got.items()})
     for f in folder.iterdir(): f.unlink()
     folder.rmdir()
 
