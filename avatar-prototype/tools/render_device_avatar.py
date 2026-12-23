@@ -1,6 +1,6 @@
 """Draws an avatar folder written by the C++ core (core/src/avatar.cpp), on the Mac.
 
-    render_device_avatar.py <avatar folder> [--scene ev|ofis|dis|studyo|<file>.scene] [--size 640] [--out picture.png]
+    render_device_avatar.py <avatar folder> [--scene ev|ofis|dis|studyo|loft|kafe|sokak|iskele|galeri|<file>.scene] [--size 640] [--out picture.png]
 
 The folder holds what the phone writes: positions, normals, the skin texture and avatar.job.
 The scene comes from assets/core/scenes/ (tools/export_core.py scenes), the same files the app
@@ -40,8 +40,13 @@ def job_text(avatar: Path, scene: str, size: int, frames=FRAMES) -> str:
             line = " ".join(f)
         lines.append(line)
     # A scene by name, or a scene file of its own (the Mac app's lighting panel writes one with the light set by hand).
-    scene_file = Path(scene) if scene.endswith(".scene") else ROOT / "assets" / "core" / "scenes" / f"{scene}.scene"
-    scene_text = scene_file.read_text().replace("{res}", str(ROOT / "assets" / "core" / "scenes"))
+    # The places (tools/make_places.py) have a folder of their own.
+    scenes, places = ROOT / "assets" / "core" / "scenes", ROOT / "assets" / "core" / "places"
+    scene_file = Path(scene) if scene.endswith(".scene") else next((d / f"{scene}.scene" for d in (scenes, places) if (d / f"{scene}.scene").exists()), scenes / f"{scene}.scene")
+    scene_text = scene_file.read_text()
+    if "place {res}" in scene_text and not any(line.startswith("body ") for line in lines):
+        lines += [f"body {ROOT / 'assets/core/body'}", "shot half 1"]        # a head alone would hang in the room; a caller's own lines come after these
+    scene_text = scene_text.replace("{res}", str(places if "place {res}" in scene_text else scenes))
     head = [f"materials {ROOT / 'filament_renderer' / 'materials'}", f"size {size} {size}", "msaa 4"]
     # A frame is (camera yaw, weights) or (camera yaw, weights, (head yaw, pitch, roll)): the head turned on the neck.
     tail = []
