@@ -500,3 +500,84 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Object Capture iPhone 16'da da çalışmıyor (denendi); yüzey bu yüzden kendi yöntemimizle.
   - Kalan farklar: tepedeki parlak teller ve çene altındaki sakal Mac'te daha belirgin; Galaxy'de kulak memesinin altında küçük bir koyu nokta var. iPhone'un bellek tepesi bu ayarla ölçülemedi (kayıt aracı takıldı); iş kapanmadan bitti.
   - Testler 26/26.
+- Avatarın altına varsayılan bir beden geldi (kullanıcının isteği). Kafa, kendi boynuyla bu bedenin üzerine oturuyor.
+  - Beden Microsoft Rocketbox'tan (MIT lisansı): fotoğraftan dokulu tişört, kot ve ayakkabı. Ellerin rengi kişinin kendi cildinden.
+  - Hareketleri hazır duruş değil: her eklemin, yüzdeki blendshape'ler gibi kendi ağırlığı var (kol, dirsek, el, parmaklar, sırt, bacak, diz, ayak; 48 değer). Ayaklar yerde kalıyor, kafa göğüsle birlikte gidiyor.
+  - Mac uygulamasına "Beden" kartı eklendi: şekilden bölge seçiliyor, eklemleri sürgüyle oynuyor; Yüz, Yarım ve Tam boy görünümleri ve altı örnek duruş var.
+  - Kafa omuzların üstünde fazla yüksek duruyordu (kullanıcı fark etti); beden 2,5 cm yukarı, 1,8 cm öne alındı. Boynun yanındaki üçgen lekeler de giderildi.
+  - Omuzlar kafaya göre büyüktü (kullanıcı fark etti); beden %5 küçültüldü, omuzlar ayrıca daraltıldı: toplam yaklaşık 52 cm'den 46 cm'ye. Yaka da boyna yaklaştırıldı.
+  - Bedensiz görünüm değişmedi: iki sahnede önceki sürümle piksel piksel aynı. Testler 26/26.
+  - Çalışma yalnız IMG_1220 üzerinde sürüyor (kullanıcının kararı). Beden telefonlarda henüz yok.
+- Beden sahnede yürüyor ve zıplıyor (kullanıcının isteği: olduğu yerde değil, sahnede dolaşsın).
+  - Hazır animasyon değil: her an aynı eklem değerleri hesaplanıyor, elle verilen değerler üstüne ekleniyor. Yürürken konuşabiliyor, el sallayabiliyor.
+  - Basan ayak yerine sabitleniyor, beden onun üzerinden geçiyor. Ölçülen kayma yürürken yok denecek kadar az; durup yerleşirken en çok 4,4 mm.
+  - Kamera onu izliyor, zıplarken biraz geri çekiliyor. "Beden" kartına Sahnede yürü, Zıpla, Ortaya dön düğmeleri ile hız, adım boyu ve zıplama ayarı eklendi.
+  - Testlere yürüyüş denetimi eklendi. Ofis sahnesinin arka planı bulanık bir duvar olduğundan ve zemini görünmediğinden dolaştığı yer az belli oluyor.
+  - Kalan kusur: kol tam öne kalkınca koltuk altında, yakından görünen hafif bir iz.
+- Avatar gerçek 3D mekânlara yerleştirildi (kullanıcının isteği: sahneler çok durağandı). Beş mekân var: loft, kafe, gece sokağı, iskele, galeri. Mac uygulamasında "Sahne" kartından resimleriyle seçiliyor.
+  - Önce önizlemeler gösterildi, kullanıcı onayladı. Modeller, dokular ve gökyüzleri Poly Haven'dan (CC0); mekânlar Blender'da kuruldu.
+  - Her mekânın ışığı ayrı: alçak güneş, sıcak lambalar, neon, gün batımı, yumuşak tavan ışığı. Avatar da o mekânın ışığını alıyor, gölgesi zemine ve eşyalara düşüyor.
+  - Zaten gölgede olan yere ikinci bir gölge düşmüyor.
+  - Uzaklık sürgüsü artık avatarı yeniden yüklemiyor, kamera anında gidiyor. Kamera duvarların içine girmiyor.
+  - Işık kartı mekânı da değiştiriyor (şiddet, renk, oda ışığı); dokuya işlenmiş güneş lekelerinin yeri sabit.
+  - Eski dört sahne değişmedi: önceki sürümle piksel piksel aynı. Testlere mekân denetimi eklendi; kafede yürüme alanına taşan bar taburelerini o buldu.
+  - Mekânlar ve beden telefonlarda henüz yok. Islak sokakta avatarın kendi yansıması yok.
+
+## 23 Aralık 2026
+
+- Beş mekân tamamlandı ve hepsi Mac uygulamasında açılıp denendi.
+  - Avatarın gölgesi iskelede neredeyse görünmüyordu: zeminde güneşin yalnız mat yansıması hesaba katılıyordu, parlak yansıması da eklendi. Beş zemin yeniden işlendi.
+  - Uygulama bir mekân seçiliyken kapanıp açılınca kafa odada bedensiz duruyordu; artık bedeniyle açılıyor. Mekân resimleri kartta boşluk kalmadan diziliyor.
+  - Beş mekânın videosu çizildi (42 sn, 1080p, IMG_1220): yürüyor, el sallıyor, konuşuyor; kamera iki yana dönüyor.
+  - Eski iki sahne (ofis, dış mekân) yine piksel piksel aynı. iPhone uygulaması derleniyor, telefonda denenmedi. Testler 28/28.
+- Beden, giysiler ve hareketler baştan yapıldı (kullanıcı bedeni sevmedi, hareketleri çok kötü buldu; Blender'da yapılmasını istedi).
+  - Beden ve eller MakeHuman'dan (CC0). Tişört, kot ve ayakkabı burada modellendi. Kumaş, bedenin üzerine hesapla düşürülüyor; kol kalkınca ya da diz bükülünce kıvrımları değişiyor.
+  - Blender'ın kendi kumaş hesabı dikişlerde yırttı; bu adım için ayrı bir hesap yazıldı.
+  - Parmaklar tek tek oynuyor: her parmağın dört ayrı değeri var, iki elde 40. Biri oynarken öteki parmaklar hiç kımıldamıyor (ölçüldü).
+  - Bütün hareketler elle, anahtar karelerle yapıldı; kaydedilmiş insan hareketi kullanılmadı (kullanıcının kararı). Canlı duruş, üç hızda yürüyüş, zıplama, dokuz jest ve konuşurken eller.
+  - Hızlı ve keskin dönüşte ayak, olması gereken yerden 8,3 mm sapıyordu: bacak geriye açılma sınırına dayanıyordu. Artık leğen kemiği öne eğiliyor; sapma 2,4 mm.
+  - "Beden" kartına elin çizimi (parmak seçmek için), sekiz el duruşu, dokuz hareket düğmesi, "Canlı dursun" ve "Konuşurken ellerini kullansın" eklendi. Uygulamada denendi.
+  - Çalışma yine yalnız IMG_1220 üzerinde. Beden telefonlarda henüz yok.
+  - Kalan sınır: konuşurken eller söze göre değil, hazır bir döngüyle oynuyor.
+  - Beş mekânda yeni video çizildi (41 sn, 1080p). iPhone uygulaması derleniyor, telefonda denenmedi. Testler 28/28.
+- Yürüyüş baştan canlandırıldı, avatar klavyeyle gezdirilebiliyor (kullanıcı yürüyüşü beğenmedi, örnek bir video gönderdi; oyundaki gibi W A S D ve boşluk istedi).
+  - Örnek video, satılan bir hareket kaydı paketinin tanıtımı. Hareketi oradan alınmadı; yalnız bakılarak yürüyüş yine elle yapıldı. Paket satın alınırsa dosyası bağlanabilir.
+  - Farkı şuydu: bizimkinde arkadaki bacak düz kalıyor, adım makas gibi açılıyordu. Şimdi diz bükülüyor, topuk kalkıyor, kollar gevşek sallanıyor. Eklem açıları normal insan yürüyüşünün değerleriyle karşılaştırıldı.
+  - Tuşlar: W A S D yön, Shift hızlı, boşluk zıplama. Düğmeler de duruyor. Basılan tuşlar sahnenin köşesinde yanıyor.
+  - Duvara ve eşyaya girmiyor, kenarından kayıyor; engeller mekânın kendi modelinden okunuyor. Yürürken zıplayınca ileri sıçrıyor.
+  - Hızlı yürürken kalça iki karede 3 cm düşüyordu; ölçümle bulundu ve düzeltildi. Planlanan yerden ayak sapması 2,4 mm'den 0,03 mm'ye indi.
+  - Kalan sınır: en keskin dönüşlerde taban kenarı bir iki kare boyunca 2,4 cm'ye kadar yere giriyor.
+  - "Yürü" ve "Ortaya dön" de, klavyeyle bir eşyanın arkasına götürülmüşse çevresinden dolaşarak geliyor.
+  - Yeni video çizildi (43 sn, beş mekân; basılan tuşlar görünüyor). Uygulamada tuşlar kısa dokunuşla denendi. iPhone uygulaması derleniyor, telefonda denenmedi. Testler 28/28.
+- Yeni konuşma modeli (tcb3) Mac, iPhone ve Android uygulamalarına bağlandı.
+  - Ortak C++ kodu bu ağ türünü (nedensel TCN) çalıştırıyor; paketin kendi beklenen çıktılarıyla farkı milyonda bir düzeyinde.
+  - Dudaklar M/B/P'de ek katman olmadan kapanıyor (71 kapanmanın hepsinde); 17 Aralık ağı tek başına %82'sinde kapatıyordu. İleriyi duyma payı 210 ms'den 50 ms'ye indi.
+  - Ağız konuşurken eskisinden daha açık, dişler daha çok görünüyor; kareden kareye değişim daha sert, çünkü yapanın notuna göre yumuşatma eklenmedi.
+  - Eski ve yeni ağın 4K videosu çizildi (29 sn, IMG_1220, galeri, bedensiz, `11_af_heart_3`). Eski ağlar karşılaştırma için kartta duruyor.
+  - İki motor da Mac uygulamasında denendi; ana uygulamaya dokunulmadı.
+  - iPhone 16'ya ve Galaxy A56'ya kuruldu, orada denendi: aynı klipte ağırlıklar Mac'inkiyle aynı (en çok 0,0000005 fark). 8 saniyelik klip iPhone'da 91 ms, A56'da 376 ms sürüyor; akan ses iki telefonda da yetişiyor.
+- Konuşurken "tavşan dişi" düzeltildi (kullanıcı yeni modelden sonra Mac'te ve telefonda dişleri çok uzun ve önde buldu).
+  - Dişin kendisi uzamamıştı; yeni modelin değerleri bizim yüzde üst dudağı fazla kaldırıyordu. Görünen üst diş ortalama 6,6 mm'den 4,2 mm'ye, en çok 12,8'den 5,6 mm'ye indi.
+  - Ş, ç ve c'de alt dişler üst dişlerin 5 mm önüne geçiyordu; artık en çok uç uca geliyor.
+  - Arka dişler yanağın gölgesinde kalıyor; önce ağız köşesinde ön dişler kadar aydınlıktı.
+  - Düzeltme ortak C++ kodunda. iPhone 16'da ve Galaxy A56'da denendi; iPhone'da ağırlıklar Mac'inkiyle birebir aynı.
+  - Önce–sonra videosu çizildi (29 sn, 1080p, IMG_1220, galeri). Testlere dişlerin denetimi eklendi.
+  - Mac uygulamasında iki konuşma motoruyla da bakıldı: dişler kısa ve doğal.
+  - Sınır: "o" ve "u"da dudaklar biraz daha az öne çıkıyor. Sınırın ölçüsü IMG_1220'den; başka avatarda ölçülmedi.
+  - Ağız geniş açılınca alt arka dişlerden biri, köşede gri-yeşil bir leke gibi görünüyordu; düzeltildi. Arka dişler artık ağzın kızıl gölgesinde kalıyor, ön dişler değişmedi. Önce–sonra videosu çizildi (29 sn, 1080p). iPhone 16'ya ve Galaxy A56'ya kuruldu, A56'da bakıldı.
+  - Bu sırada telefonların malzeme dosyasının eski kaldığı görüldü (uygulama derlemesi yenilemiyor); düzeltildi ve bunu yakalayan bir test eklendi.
+- Avatarın ışığı beş mekânda da artık durduğu yerden geliyor (önce loft ve gece sokağında denendi, kullanıcı onaylayınca kafe, iskele ve galeriye de kondu).
+  - Pencereye yaklaşınca güneş alıyor, gölgeye geçince kararıyor; sokakta lambanın yanında sıcak, otelin önünde mavi. Önce her yerde ortadaki ışık vardı.
+  - Kafede lambaların yanı parlak, arka taraf loş; iskelede ve galeride fark az, ışık orada zaten dengeli.
+  - Önce ve sonra yan yana iki video çizildi (loft ve sokak 35 sn; kafe, iskele ve galeri 52 sn; 1080p).
+  - Sınır: ışık bütün bedene tek değer; yarı güneş yarı gölge bedenin üzerinde görünmüyor.
+- Beş mekâna ve avatarın cildine normal ve roughness (pürüz) haritası eklendi (kullanıcının isteği; ikisine de uygulanmasını seçti).
+  - Mekânlarda parlama önce resme işleniyordu, kamera dönünce yansıma yerde boya gibi kalıyordu. Artık her karede hesaplanıyor: güneş, pencere, neon ve lambalar zeminde kamerayla kayıyor, avatarın koyu yansıması da görünüyor.
+  - Beş mekânın resimleri yeniden işlendi (mekân başına yaklaşık 10–15 dakika). Islak sokak için ayrıca keskin bir yansıma resmi var (33 MB).
+  - Kafede sarkan lambaların parlaması eksikti, tek tek eklendi. Lambalar önce 1,7 m yukarıda sayılıyordu; bulundu ve düzeltildi.
+  - Blender'ın kendi parlamasına benzerlik: loft 0,88, kafe 0,96, iskele 0,96, galeri 0,78, sokak 0,74. Galeride fark az, zemin mat beton.
+  - Ciltte gözenek ve ince çizgiler ışıkta görünüyor; haritalar avatar açılırken kendi resminden 0,2 saniyede yapılıyor. Mac, iPhone ve Android'de çalışıyor. A56'da hız saniyede 43–44 kareden 41–42'ye indi.
+  - iPhone 16'da cilt önce gri çizildi (hesapta kullanılan sayı türü yetmiyordu); düzeltildi, testlere yüzün rengi eklendi.
+  - Önce–sonra videoları: cilt (stüdyo ve dış mekân) ve beş mekân (iki parça, 1080p). Mekânlar telefonlarda henüz yok.
+  - Sınır: yansımada avatar tek renk koyu bir biçim; lambaların parlamasını eşyalar kesmiyor.
+- Testlere yeni modelin referans denetimi, ışık noktalarının, yüzey haritalarının, cildin ve dişlerin denetimi eklendi. iPhone 16'da çalışan üçüyle birlikte 34 testin hepsi geçti; mekân testi ilk çalıştırmada kaldı, iki denetimi yanlış şeyi ölçüyordu, düzeltilip yeniden çalıştırıldı.

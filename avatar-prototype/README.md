@@ -1709,7 +1709,7 @@ A=android-app/app/src/main/assets
 for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
 cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
-cp assets/models/speech_v1/speech_model_v1.pack config/speech_model_v1.txt $A/     # karşılaştırma için önceki ses ağı
+cp assets/models/speech_v1/speech_model_v1.pack assets/models/speech_v2/speech_model_v2.pack config/speech_model_v1.txt config/speech_model_v2.txt $A/     # karşılaştırma için önceki ses ağları
 
 cd android-app
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -1966,7 +1966,7 @@ Android'de çalışmaz. Ağ küçük ve sade olduğu için başka bir çalışt�
 ağırlıkları dosyadan çıkarılıyor ve aynı adımları C++ kodu kendisi çalıştırıyor:
 
 ```bash
-.venv-convert/bin/python tools/export_speech_model.py --check    # assets/core/speech_model.pack (2,0 MB, 23 adım, 499 bin ağırlık)
+.venv-convert/bin/python tools/export_speech_model.py --check    # ilk ağ (2,0 MB, 23 adım, 499 bin ağırlık); bugünkü ağ: "Yeni konuşma modeli: tcb3"
 ./core/build.sh                                                  # core/build/speech_cli (Mac)
 R=ios-capture/Resources
 ./core/build/speech_cli assets/core/speech_model.pack $R/01_Chirp3-HD-Leda.wav $R/blendshapes.txt out/speech/01_cpp.pack $R/01_Chirp3-HD-Leda.closures.json $R/rig.txt config/speech_model.txt
@@ -4243,11 +4243,11 @@ gösterdi; alt dudak alt dişleri örttü.
     - Testler 21/21; Mac uygulaması, iPhone (imzasız) ve Android (`assembleDebug`) derlendi. Telefonlarda henüz
       çalıştırılmadı.
   - **Açık.**
-    - Dokuda yalnız renk var; derinin ışığa göre kabarıp çöken pürüzü (normal haritası) yok.
+    - ~~Dokuda yalnız renk var; derinin ışığa göre kabarıp çöken pürüzü (normal haritası) yok.~~ 23 Aralık 2026'dan beri var ("Cildin normal ve pürüz haritası").
     - Önceden de olan iki şey: çene altında sakalın koyu, keskin bitişi ve kulak hizasında yüz ile ense
       parçaları arasındaki yatay ton farkı.
 - **Açık.**
-  - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor.
+  - Dişler ağzın köşelerine doğru kararmıyor; kullanıcının karelerinde kararıyor. (23 Aralık'ta yapıldı: "Tavşan dişi".)
   - Ağız açıkken (`jawOpen` 0,3–0,5) hiç diş görünmüyor; önceden de böyleydi. Gerçek bir "a"da üst dişlerin ucu
     genelde görünür.
   - Yandan bakışta ağzın uzak köşesinde, ağız açılınca, sakal dokusuyla boyanmış gri bir iç deri parçası görünüyor;
@@ -4785,6 +4785,79 @@ Bu ses iki ağın da eğitim dağılımından uzak. M/B/P'de ağzı kendiliğind
 dosyası bunu kapatıyor. Eski ağ ağzı çoğunlukla büzerek oynatıyor (`mouthPucker` 0,80). Yeni ağ çene, gülümseme, üst dudak
 ve alt dudakla daha çok kanal kullanıyor. Grafik: `out/speech_models/roger/closures_roger.png`.
 
+### Yeni konuşma modeli: tcb3 (23 Aralık 2026)
+
+Uygulamaların konuşma ağı değişti: nedensel bir TCN (1,5 milyon ağırlık), 50 ms ileriyi duyar, girişi 125 mel karesi, çıktısı 51 blendshape.
+Paket `assets/models/speech_tcb3/` altında (model, referans klipler, yapanın kullanım notu `KULLANIM.md`). Mac, iPhone ve Android uygulamaları bunu
+kullanır; ana uygulamaya dokunulmadı.
+
+| | Yeni (tcb3) | 17 Aralık ağı |
+|---|---|---|
+| Ortak C++ paketi | `assets/core/speech_model.pack` | `assets/models/speech_v2/speech_model_v2.pack` |
+| Ayar dosyası | `config/speech_model.txt` | `config/speech_model_v2.txt` |
+| Core ML | `ios-capture/Resources/mel2blendshape.mlpackage` (ad aynı, içi yeni) | `assets/models/speech_v2/` |
+
+```bash
+.venv-convert/bin/python tools/export_speech_model.py assets/models/speech_tcb3/model ios-capture/Resources/blendshape_names.json assets/core/speech_model.pack
+.venv/bin/python tests/run.py --only "reference outputs"      # C++ ile paketin kendi beklenen çıktıları
+.venv/bin/python tools/speech_compare_video.py <avatar> <ses.wav> <video.mp4> --scene galeri      # eski ve yeni yan yana, 4K, bedensiz
+```
+
+- **Ne yapmıyoruz.** Yapanın notuna uyuldu: çıktıya kazanç, yumuşatma ve M/B/P kapanma katmanı eklenmez (`jaw_opening_mm 0`, `smooth_ms 0`,
+  `closures 0`). İki istisna dişler için: aşağıda "Tavşan dişi". Ağ yalnız çene ve ağzın 23 şeklini oynatır; göz, kaş, yanak ve burun denetleyiciden gelir (28 `map X -` satırı).
+- **Doğruluk.** C++ paketin iki referans klibinde en çok 0,0000013 sapıyor; parça parça gelen ses bütün kliple birebir aynı kareleri veriyor.
+- **Core ML ile C++.** 16 kHz klipte ortalama fark 0,00006, en çok 0,007. 24 kHz klipte (`11_af_heart_3`) kare başına en büyük fark ortanca
+  0,013, tek karede en çok 0,12: iki yol sesi 16 kHz'e farklı süzgeçle indiriyor, fark yalnız en üst mel bantlarında.
+- **Gecikme.** Ağın ileriyi duyma payı yaklaşık 210 ms'den 50 ms'ye indi. 29 saniyelik klipte ağ Mac'te komut satırından 126 ms sürüyor.
+- **Dudaklar** (IMG_1220, 11 klip, 71 M/B/P): aralık 0,5 mm'nin altına 17 Aralık ağında tek başına %82, kapanma katmanıyla %100, tcb3'te tek başına
+  %100 iniyor. Ağız konuşurken daha açık: aralığın ortancası 1,3 mm'den 3,7 mm'ye çıktı. Dişler fazla görünüyordu: aşağıda "Tavşan dişi".
+- **Bilinen fark.** Kareden kareye değişim eskisinden sert (0,0095'e karşı 0,0031), çünkü yumuşatma yok.
+- **Notta çelişki.** `KULLANIM.md` bütün şekiller için ×1,74, `config.json` ×1,84 diyor. `config.json` esas alındı; referans çıktılar onunla tutuyor.
+- **Kart.** "Konuşma" kartında üç ağ seçilir: yeni, 17 Aralık, ilk ağ. Eski ikisi yalnız ortak C++ ile çalışır.
+- **Telefonlarda denendi** (23 Aralık 2026, ortak C++ kodu, kamera açılmadan). Klip: `01_Chirp3-HD-Leda`, 8,2 sn.
+
+  | | iPhone 16 | Galaxy A56 |
+  |---|---|---|
+  | Avatarın ağırlıkları, Mac'e göre en büyük fark | 0 | 0,0000005 |
+  | Bütün klip (mel + ağ) | 91 ms | 376 ms |
+  | Gelen sesin 0,1 saniyesi (`11_af_heart_3`) | ortalama 2,0 ms, en çok 2,2 ms | en çok 25 ms, ses hiç beklemedi |
+
+  - A56'da avatar akan sesle konuşurken saniyede 47–54 kare çizildi.
+  - iPhone'un Core ML yolu (yalnız karşılaştırma için) C++'tan en çok 0,015 sapıyor ve klibin son iki karesini vermiyor: ana uygulamadan
+    kopyalanan ses kodu sondaki 0,07 saniyeyi almıyor. Çıktısındaki "closures" okunan zamanlamaların sayısıdır; bu ağda uygulanmaz.
+
+#### Tavşan dişi (23 Aralık 2026)
+
+Yeni ağla dişler çok uzun ve önde duruyordu (kullanıcı, Mac'te ve telefonda). Dişlerin kendisi değişmemişti: orta kesici 9 mm eninde. Üst dudak
+fazla kalkıyordu. IMG_1220, 11 klip:
+
+| | 17 Aralık ağı | tcb3, önce | tcb3, şimdi |
+|---|---|---|---|
+| Görünen üst diş, dudaklar aralıkken ortalama | 4,1 mm | 6,6 mm | 4,2 mm |
+| En çok | 6,4 mm | 12,8 mm | 5,6 mm |
+| 5 mm'den çok göründüğü kareler | %12 | %52 | %1 |
+| Alt kesici üsttekinin önüne en çok | geçmiyor | 5,0 mm | 0,3 mm |
+| Dudak aralığı, ortanca | 3,4 mm | 5,8 mm | 4,1 mm |
+
+- **Neden.** Ağ başka yüzlerle eğitilmiş; aynı sayılar bizim şablonda dudağı daha çok kaldırıyor. Birim başına açılan diş: `mouthFunnel` 5,4 mm,
+  `mouthShrugUpper` 5,3, `mouthUpperUp` 4,2 ve 3,5, `mouthRollUpper` 1,6. Alt dudağı indiren `mouthLowerDown` ise hep 0, yani yalnız üst sıra
+  görünüyor. `jawForward` ş, ç ve c'de 1'e çıkıyor; şablonda bu 8,9 mm.
+- **Ne yapıldı** (`core/src/speech.cpp`, `TeethLimit`; üç uygulamada aynı). Sayılar `config/speech_model.txt`'nin sonunda:
+  - `teeth 3.2 3 5`: 3 mm'ye kadar dokunulmaz, oradan yumuşakça 5 mm'ye yaklaşır. Kareler tek tek hesaplanır, gecikme eklemez.
+  - `bares`: fazlası önce yalnız dudağı kaldıran şekillerden, yetmezse `mouthFunnel`'dan alınır. `mouthFunnel` alt dudağı da indirdiği için o
+    açıklığı çene verir.
+  - `map jawForward jawForward 0.35`: alt dişler en çok üst dişlerle uç uca gelir.
+- **Arka dişler** (`mouthDepth` ve `mouth.mat`, ortak çizici). Köpek dişinden geriye doğru yanağın gölgesine giriyor: üst dişler 25 mm'de, alt
+  dişler 18 mm'de tam gölgede. Önce alt azı dişi ağız köşesinde, dilin yanında gri-yeşil bir leke gibi duruyordu.
+  - Yalnız koyultmak yetmedi: fildişi rengi koyulunca griye dönüyor. Oraya gelen ışık yanaktan ve dilden sektiği için kızıllaştırılıyor
+    (`bounce`) ve derine indikçe odayı daha az yansıtıyor. Ön dişler, dişeti ve dil değişmedi.
+  - **`mouth.filamat` telefonlar için de derlenmeli** (komutlar yukarıda); uygulamaların derlemesi bunu yapmaz. Unutulursa
+    `tests/run.py --only "compiled ones"` söyler.
+  - Video: `out/speech_models/tcb3/dis/agiz_kosesi_once_sonra.mp4` (`speech_compare_video.py ... --renderer <eski çizicinin klasörü> --mouth`).
+- **Sınır.** Milimetreler IMG_1220'de ölçüldü ve ayar dosyasında sabit. Şablon ortak olduğu için başka avatarda yakın olması beklenir, ölçülmedi.
+  Gülümseme ve elle verilen değerler sınırlanmaz. `mouthFunnel`'ın ortalaması 0,20'den 0,12'ye indi: "o" ve "u"da dudak biraz daha az öne çıkıyor.
+- **Video:** `out/speech_models/tcb3/dis/disler_once_sonra.mp4` (`speech_compare_video.py ... --before <eski ayar dosyası> --mouth`).
+
 ## Avatar 3B dosya olarak, blendshape'leriyle (`tools/export_avatar_glb.py`, 18 Aralık 2026)
 
 Bir avatarı başka araçlarda kullanmak için tek bir glTF dosyasına (`.glb`) yazar. Blender, Unity, Unreal, three.js ve
@@ -4857,7 +4930,7 @@ pozlama ve ton eşleme. Ön ayar değiştirmek yalnızca bu değerleri değişti
 | 4x MSAA, yumuşak ana ışık gölgesi (PCSS) | Var |
 | Ağız içi: çene açıklığına bağlı koyulaşma | Var |
 | SSAO, TAA, ekran uzayı SSS, çalışma anı alan derinliği | Bilerek kapalı (mobil maliyeti yüksek) |
-| Normal/pürüz haritası, gözenek ayrıntısı, saç | Yok |
+| Normal ve pürüz haritası, gözenekler | Var: açılışta kişinin kendi resminden üretilir (`skin_surface.h`, 23 Aralık 2026; aşağıda) |
 | Film greni, vinyet, renk LUT'u | Yok (vinyet ve parlama parametreleri var, kapalı) |
 
 **Ciltaltı saçılması (subsurface scattering, 11 Aralık 2026).** Cilde giren ışık birkaç milimetre ötede çıkar;
@@ -4885,6 +4958,24 @@ duruyordu, ışığın gölgeye döndüğü yer gri bir çizgiydi, kulaklar arka
 - **Telefonlar:** `skin.filamat` iOS (`-p mobile -a metal`) ve Android (`-a opengl -a vulkan`) için derlendi.
   `thickness.u8` `ios-capture/Resources` ve Android `assets` altına kopyalandı; iOS ve Mac proje dosyaları
   `xcodegen` ile yeniden üretildi.
+
+**Cildin normal ve pürüz haritası (23 Aralık 2026).** Cildin rengi vardı ama yüzeyi düzdü: alındaki ve burundaki
+parlama tek parça, sütlü bir leke gibi duruyordu. `filament_renderer/skin_surface.h` avatar açılırken cildin kendi
+resminden ikinci bir resim üretiyor (kırmızı ve yeşil: yüzeyin eğimi, mavi: pürüz). Dosyası yok; önceden yapılmış avatarlar da alıyor.
+
+- **Kabartma.** Resmin 1 mm'den ince ayrıntısı: koyu nokta çukur, açık nokta tümsek. Videodan gelen resimde gözenekler soluk
+  olduğu için, insanlarda bulundukları yere (burun, yanağın burna yakın yanı, alın, çene) milimetrede bir küçük çukurlar ekleniyor;
+  yerleri hep aynı. Bu ek gözenekler kişinin kendi gözenekleri değil.
+- **Pürüz.** Burun, alın, elmacık kemikleri ve dudaklar daha yağlı, yani daha parlak; yanak ve boyun daha mat. Yerler şablonun,
+  her avatarda aynı. Sakal ve kaş, ayrıntının gücünden tanınıyor; daha pürüzlü sayılıyor ve kabartmaları kısılıyor.
+- **Çizim** (`skin.mat`). Parlama kabartmayı tam, mat ışık üçte bir izliyor: cildin altından geçen ışık yumuşamış çıkar.
+  Eğim ekrandaki komşu piksellerden yüzeye oturtuluyor (Mikkelsen 2010); köşe noktalarına yeni veri gerekmedi.
+- **Telefonda 16 bit.** İlk sürümde iPhone 16'da cilt gri çıktı, A56'da ve Mac'te doğruydu: eğim hesabındaki çarpımlar metre
+  cinsinden milyonda birdi ve 16 bitlik sayıda sıfıra yuvarlanıyordu. Hesap `highp` ve milimetreyle yapılıyor. Telefon
+  testi bunu görmemişti (yalnız videoyu çizilenle karşılaştırıyordu); şimdi yüzün ten renginde olduğuna da bakıyor.
+- **Maliyet.** 2048 piksellik harita Mac'te 0,2 saniyede çıkıyor. A56'da kare hızı 43–44'ten 41–42'ye indi.
+- **Ayar.** İş dosyasında `relief <güç>`: 1 olağan, 0 haritasız. Güç dört değerle bakılarak seçildi; bunun 1,7 katında cilt
+  portakal kabuğuna benziyor.
 
 **Stüdyo sahnesi ve gölgeler (11 Aralık 2026).** Dördüncü sahne `studyo` ("Stüdyo"), gölgeleri görmek için. Oda
 ışığı kısık (IBL 7000), tek ve sert bir ana ışık sol üst ön köşeden geliyor (yön `0.55 -0.75 -0.37`, 75000 lux).
@@ -6059,3 +6150,130 @@ core/build/film_cli readings.pack
 ```
 
 **`-open capture` (iPhone) ve `--ei capture 1` (Android) `filmtest` verilmezse kamerayı açar.** Eski `-guidecheck` ve `--es guidetest` anahtarları kalktı.
+
+## Beden (23 Aralık 2026)
+
+Kafanın altına varsayılan bir beden: eller, tişört, kot ve spor ayakkabı. Beden ve eller MakeHuman'dan (CC0); giysiler ve
+hareketler burada, Blender'la yapıldı. İlk beden (Microsoft Rocketbox) artık kullanılmıyor.
+
+```bash
+.venv/bin/python tools/body_template.py        # şablonun boynu ve omuzları: out/body_template.npy
+B="nice /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec -P"
+${=B} tools/body/base.py                       # beden ve eller (assets/makehuman/)
+${=B} tools/body/shoes.py                      # ayakkabılar
+sh tools/body/clothes.sh                       # tişört ve kotun kumaş hesabı, her duruş için kıvrımları; yaklaşık 4 dk
+${=B} tools/body/mesh.py                       # hepsi bir araya
+.venv/bin/python tools/body/dress.py           # dokular ve dosyalar: assets/core/body/ (41 MB); --quick sıkıştırmadan
+${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8 (1 MB) ve out/body_blend/moves.blend; 5 sn
+.venv/bin/python tools/body_video.py out/mac_app/avatars/IMG_1220_20261216_112647 out/body/tur.mp4 --tour loft,kafe,sokak,iskele,galeri
+```
+
+- **Kontroller.** `body.txt` 79 adlı kontrol taşır (`elbowBendLeft`, `backTurn`, `moveUp`…). Ağırlık −1 ile 1 arasında, 0 rahat
+  duruş. `Renderer::setBodyWeights` yüzdeki `setWeights`'in karşılığıdır; iş dosyasında `pose <kontrol> <ağırlık> …`.
+- **Parmaklar.** Her parmağın dört kontrolü var, iki elde 40: `indexClose` (bütün boğumlar), `indexBend` (kök boğum), `indexCurl` (uç
+  boğumlar), `indexSide` (yana); başparmakta `Close`, `Across`, `Forward`, `Curl`. Biri oynarken ötekiler yerinden kımıldamaz.
+- **Giysiler** (`garments.py`, `cloth.cpp`). Tişört ve kot parçalardan dikilir ve bedenin üzerine hesapla düşürülür. Blender'ın kendi kumaş
+  hesabı dikişlerde yırttığı için hesap `cloth.cpp`'de. Her duruşta (kol kalkık, diz bükük…) yeniden hesaplanan kumaş
+  32 kıvrım şekli olarak saklanır ve o eklemin ağırlığıyla açılır.
+- **Kumaşın iç içe geçmesi.** Kot, tişörtün altında kalan yerinde gözden 5 cm'ye kadar geri itilir (`materials/body.mat`).
+- **Yerleştirme** (`filament_renderer/body.h`, `fit`). Beden, kişinin boynuna ve omuzlarına göre taşınıp ölçeklenir. Ellerin rengi kafanın cildinden alınır.
+- **Görünüm.** İş dosyasında `body <klasör>` ve `shot face|half|whole [kat]`. `body` satırı yoksa çizim eskisiyle aynıdır.
+- **Mac uygulaması.** "Beden" kartı (`ios-capture/Sources/Studio/BodyCard.swift`): eklemler, elin çiziminden seçilen parmaklar, sekiz el
+  duruşu, altı beden duruşu, hareketler. iPhone ve Android'de henüz gösterilmiyor; oralarda `assets/core/body` ile `body` ve `ground`
+  malzemelerinin pakete eklenmesi gerekir.
+
+### Hareketler
+
+Hareketlerin hepsi `tools/body/moves.py`'de anahtar karelerle elle yazıldı; Blender eğrilerine çevrilip saniyede 60 kare olarak saklanır.
+Kaydedilmiş insan hareketi (mocap) kullanılmadı. `filament_renderer/body_moves.h` dosyayı okur, `body_motion.h` üst üste bindirir:
+
+- **Durma.** 28 saniyelik döngü: nefes, ağırlığın bacaktan bacağa geçmesi, bakış, parmaklar. `alive` kapalıysa kımıldamaz.
+- **Yürüyüş.** Üç hız (0,60 / 1,15 / 1,75 m/s) arasında geçilir. Basan ayak dünyadaki yerine sabitlenir, bacakların açıları topuk ve parmak
+  kökü yerinde kalacak şekilde çözülür. Bacak geriye açılma sınırına dayanınca leğen kemiği eksik kalan kadar öne eğilir.
+  Eklem açıları ders kitaplarındaki normal yürüyüş değerlerine göre ayarlandı (diz, ayak yerden kalkarken yaklaşık 32°, savrulurken 55°).
+  Tam uzayan bacağın indirdiği kalça yavaşça geri kalkar (`sag`); havadaki bacak kalçayı aşağı çekmez.
+- **Klavye.** Mac uygulamasında W A S D resme göre yön, ⇧ hızlı, boşluk zıplama (`mac-app/Sources/GameKeys.swift`); düğmeler de durur.
+  Tuşlar harfe değil klavyedeki yere bağlıdır; yazı yazarken ya da pencere önde değilken çalışmaz. Bırakınca baktığı yönde kalır, kamera
+  onunla gider. Yürürken zıplayınca arkadaki ayağını toplar ve ileri sıçrar.
+- **Engeller** (`filament_renderer/ground.h`). Mekân yüklenirken üçgenlerinden 5 cm'lik kareli bir harita çıkar: zemin nerede, üstünde ne var.
+  Klavyeyle gezerken duvarın ve eşyanın kenarından kayar, ortası onlara 28 cm'den fazla yaklaşmaz. Ortadan en çok 2,6 m uzaklaşır. "Yürü"
+  ve "Ortaya dön" de götürüldüğü yerden eşyanın çevresini dolaşarak gelir (`Ground::round`).
+- **Zıplama.** Çömelme, kolların savrulması, serbest düşüş yasasıyla uçuş, dizlerle karşılama, doğrulma.
+- **Jestler.** `salla goster omuz say begen tamam dusun alkis parmaklar`. Yürürken de yapılır.
+- **Konuşma.** Ses çalarken eller ve gövde eşlik eder (`talk`, 0–1). Hangi kelimede ne yapacağını sesten çıkarmaz; 18 saniyelik bir döngüdür.
+- **Elle verilen ağırlıklar** üstüne eklenir; elle tutulan kol ya da eli hareketler oynatmaz.
+- **Kamera.** Tam boyda yerinde durup ona döner; Yarım ve Yüz görünümünde onunla gider.
+- **İş dosyası.** `move <yürü 0|1> <hız> <adım> <zıplama sayısı> <yükseklik> <ortaya dönüş sayısı> <saniye> [<canlı 0|1> <konuşma 0–1> <jest|-> <jest sayısı> [<sağa> <ileri>]]`;
+  `frame` satırından önce.
+- **Denetim.** `filament_renderer/motion_cli assets/core/body [çıktı.csv] [canlı.csv] [mekan.place ...]` çizim yapmadan 86 saniyelik denemeyi ölçer: hareketsiz
+  duruşla, jest ve konuşmayla, tuşlarla boş zeminde ve verilen her mekânda; `tests/run.py --only "body:"` sınırlarla karşılaştırır.
+
+### Mekanlar
+
+Beden için beş gerçek 3D mekân: `loft` (alçak güneş, uzun pencere gölgeleri), `kafe` (sıcak lambalar), `sokak` (gece, neon ve sokak lambası),
+`iskele` (gün batımında deniz), `galeri` (yumuşak tavan ışığı). `ofis`, `ev`, `dis` ve `studyo` yalnız bulanık bir fotoğraftı;
+bunlarda zemin, duvar ve eşya var, avatar içinde yürüyor ve gölgesi zemine düşüyor.
+
+```bash
+.venv/bin/python tools/fetch_polyhaven.py      # modeller, dokular ve gökyüzleri (Poly Haven, CC0): assets/polyhaven/, 269 MB
+.venv/bin/python tools/make_places.py          # beşi birden, Blender 4.4 ile: assets/core/places/; mekân başına yaklaşık 9 dk
+.venv/bin/python tools/make_places.py loft     # yalnız biri
+.venv/bin/python tools/make_places.py loft --quality 0.25 --keep out/places/try     # deneme: 1 dakikada, dörtte bir boy resimlerle
+.venv/bin/python tools/body_video.py <avatar> out/body/mekanlar.mp4 --tour loft,kafe,sokak,iskele,galeri
+```
+
+- **Kurulum** (`tools/places.py`). Mekân Blender'da kurulur. Avatarın yürüdüğü alan boş bırakılır (yanlara 1,4 m, arkaya 2,4 m).
+- **Işık dokuya işlenir** (`tools/bake_places.py`). Cycles'ın hesapladığı ışık iki 4096'lık resme yazılır: biri eşyalar ve duvarlar, biri
+  zemin. Telefonun da çizebileceği tek bir doku okuması kalır. Resmin alfa kanalı ana ışığın (güneş, lamba) payıdır;
+  avatarın gölgesi yalnız bu payı söndürür, yani zaten gölgede olan yere ikinci bir gölge düşmez.
+  - Büyük yüzeyler, kameraya yakınlığa göre gereken çözünürlük değiştiğinde parçalara bölünür. Gürültü temizleyici her parçayı ayrı
+    yüzey sayar; saymayınca resimde komşu olan ama odada ilgisiz parçaların renkleri birbirine karışıyor, duvarda çizgi oluyordu.
+- **Normal ve pürüz haritaları** (23 Aralık 2026). Önce parlama da resme işleniyordu: kameranın ilk duruşundan göründüğü gibi donuyor,
+  kamera dönünce pencerenin yansıması yerde boya gibi kalıyordu. Şimdi resimlerde yalnız mat ışık var; parlamayı çizici her karede hesaplıyor.
+  - `<mekan>_props_surface.ktx2`, `<mekan>_floor_surface.ktx2` (4096 px): kırmızı ve yeşil yüzeyin baktığı yön (normal), mavi pürüz, alfa ana
+    ışığın o noktaya ne kadar ulaştığı. `..._cover.ktx2` (2048 px): noktanın ne kadar açıkta olduğu ve parlamanın ne kadarının çizicide
+    hesaplanacağı. Metal ve camınki resimde kalır. `<mekan>_shine.ktx`: odanın, pürüze göre bulanıklaşan yansıması.
+  - Yansıyan şey odanın ortasından çizilmiş görüntüsüdür; duvarların durduğu yere göre kaydırılır (`.place` dosyasındaki `shine` satırındaki kutu).
+    Ana ışığın parlaması ayrıca hesaplanır; lambaysa asıldığı yerden gelir.
+  - Odanın yansıma görüntüsünde görünmeyen lambaların (kafedeki sarkıtlar, sokak lambaları, galerideki spotlar) parlaması tek tek hesaplanır:
+    `.place` dosyasındaki `lamp` satırları, en çok 12. Avatar bunların da önünü keser; eşyalar kesmez. Yalnız bu satırlar: `--lamps`.
+    Bunlar olmadan kafenin zemini donuktu (Blender'ınkiyle benzerlik 0,59; şimdi 0,96).
+  - Avatar yansımanın önünde durursa yerde onun yansıması görünür: gölgedeki aynı çubuklarla, tek renk koyu bir biçim olarak. Yüzü ya da
+    kıyafetinin rengi yansımada yok.
+  - Gece sokağındaki su birikintileri ayna gibi olduğu için orada yansıyan görüntü 256 yerine 1024 piksellik (33 MB); küçüğünde pencereler
+    bulanık bir leke oluyordu. Yalnız onu yeniden yapmak: `make_places.py sokak --mirror --keep <ham dosyalar>` (1,5 dakika).
+  - Denetim: eskiden donmuş yansımanın çizildiği noktadan bakınca, zemindeki parlamanın Blender'ınkiyle benzerliği loft 0,88, kafe 0,96, iskele 0,96,
+    galeri 0,78, sokak 0,74 (sokakta yansıyan pencereler birkaç santimetre kayık, galeride parlama zaten zayıf).
+  - Dosyalar yoksa ya da iş dosyasında `shine 0` varsa parlamasız çizilir.
+  - Hız (Mac, 1440 × 1440, resmin geri okunması dahil): kare başına loft 5,5 ms (parlamasız 5,2), sokak 5,8 (5,3), kafe 6,4 (5,3).
+  - Testte parlamanın hiçbir yerde ışık almadığı renk eşlemesi kapalıyken ölçülür (`look linear`): `pbrNeutral`, en zayıf renk kanalı artınca
+    ötekilerden biraz düşüyor ve koyu, doygun renklerde bu yanlışlıkla kararma gibi görünüyordu.
+- **Gölge** (`filament_renderer/materials/place.mat`). Bedenin kemikleri boyunca en çok 20 konik çubuk; her noktada ana ışığın ne kadarını kapattıkları
+  hesapla bulunur, ışığın büyüklüğü kadar yumuşar. Filament'in gölge haritası bütün bir odada güvenilir değildi (zeminde kayboluyor
+  ya da duvarın tamamını karartıyordu). Avatarın kendi üzerindeki gölgeler hâlâ Filament'in.
+- **Avatarın ışığı** mekânın ortasından çizilen panoramadan ve mekânın ana ışığından gelir (`<mekan>_ibl.ktx`, `<mekan>.scene`). Beş mekânda da
+  (23 Aralık 2026) durduğu yere göre değişir:
+  - `tools/bake_probes.py` 5,8 × 5,8 m'lik alanda, 58 cm arayla ve iki yükseklikte o noktaya her yönden gelen ışığı, 10 cm arayla da ana ışığın
+    ne kadarının ulaştığını hesaplar. Mekân başına 30–45 saniye, 57 KB (`<mekan>_probes.bin`).
+  - Çizici avatar 1 cm'den çok kıpırdayınca ışığını yeniden kurar (`lightHim`). Loftta güneş yalnız camdan vurduğu yerde gelir. Sokakta lambanın
+    yönü ve uzaklığı da hesaba girer. Yansımalar ortanınkidir, yalnız parlaklığı değişir.
+  - Sokakta eski ışık, panoramada görünmeyen lambaları hiç içermiyordu; yenisi içeriyor.
+  - Etkisi mekâna göre: loft, kafe ve sokakta belirgin (kafede duvar lambalarının ve barın sarkıtlarının yanı parlak, odanın arkası loş), iskelede ve
+    galeride az, çünkü oralarda ışık zaten her yerde birbirine yakın.
+  - Lambaya çok yakın noktada ışık, yarım metrelik bir bedene yayılmış gibi hesaplanır (uzaklığın karesine 0,25 m² eklenir); yoksa kafede lambanın
+    dibinde tişört patlıyordu. Galeride ana lambanın bir parçasını her yerde kendi kasası kapatıyor; pay en çok ışık alan noktaya göre ölçeklenir.
+  - Işık bütün bedene tek değer olarak verilir: yarısı güneşte yarısı gölgede durduğunda sınır bedenin üzerinde görünmez.
+  - Dosya yoksa ya da iş dosyasında `probes 0` varsa her yerde ortadaki ışık kullanılır. Işık kartında güneşin yönü çevrilirse ana ışık her yerde aynı kalır.
+
+```bash
+.venv/bin/python tools/make_places.py loft kafe sokak iskele galeri --probes       # yalnız bu ışık, Blender ile
+.venv/bin/python tools/light_compare_video.py <avatar> out/probes/video/isik_once_sonra.mp4 [--places kafe,iskele,galeri]   # önce ve sonra yan yana
+.venv/bin/python tools/light_compare_video.py <avatar> out/places/video/yuzey_once_sonra.mp4 --before <eski mekân dosyaları>  # haritalardan önce ve sonra
+```
+
+- **İş dosyası.** `place <yol>` mekânı, `bodylens <mm>` beden görünümlerinin merceğini verir. Kamera duvarların içine girmez
+  (`room`); yer kalmayınca mercek genişler. `Renderer::setDistance` uzaklığı avatarı yeniden yüklemeden değiştirir.
+- **Mac uygulaması.** "Sahne" kartında resimli seçim. Mekân seçilince beden kapalıysa Tam boy açılır. Işık kartında yön ve yükseklik avatarın
+  ışığını ve gölgesini çevirir; dokuya işlenmiş güneş yerinde kalır. Şiddet, renk ve oda ışığı mekânı da değiştirir.
+- **Telefonlar.** Beden orada olmadığı için mekânlar da yok.
+- **Denetim.** `tests/run.py --only "3D place"`: dosyalar tam mı, yürüdüğü alanda eşya var mı, çizim çıkıyor mu.

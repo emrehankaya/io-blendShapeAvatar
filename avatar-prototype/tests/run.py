@@ -916,6 +916,34 @@ def lashes(report: Report):
                 report.at_most(f"{avatar.parent.name}, {pose}: lowest changed row, as a share of the height:", rows[-1] / side, 0.52)
 
 
+@check("files", "skin: its normal and roughness map change how it gleams, not its colour, and nothing but the skin")
+def skin_surface(report: Report):
+    import render_device_avatar
+    from avatarproto import filament_scene
+    binary = need(Path(filament_scene.BINARY))
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job"))
+    if not avatars:
+        raise Skip("no avatars in out/core_fixture")
+    WORK.mkdir(parents=True, exist_ok=True)
+    seen, size = [], 700
+    for on in (0, 0, 1):
+        job, out = WORK / "skin.job", WORK / "skin.rgba"
+        text = render_device_avatar.job_text(avatars[0], "studyo", size, render_device_avatar.FRAMES[:1]).splitlines()
+        first = next(i for i, line in enumerate(text) if line.startswith("frame "))
+        job.write_text("\n".join(text[:first] + [f"relief {on}"] + text[first:]) + "\n")
+        done = run([binary, job, out])
+        if done.returncode != 0:
+            raise Failure(f"not drawn: {(done.stdout + done.stderr).strip()[-300:]}")
+        seen.append(np.fromfile(out, np.uint8).reshape(size, size, 4)[..., :3].astype(float))
+        out.unlink()
+    report.equal("two drawings without the maps differ by", float(np.abs(seen[0] - seen[1]).max()), 0.0)
+    change = seen[2] - seen[0]
+    face = np.abs(change).max(2)[size // 4:size * 3 // 4, size // 3:size * 2 // 3]
+    report.at_least("the maps are seen on the face: 99th percentile of the change", float(np.percentile(face, 99)), 2)
+    report.at_most("the face's colour stays: change on the average", float(np.abs(change[size // 4:size * 3 // 4, size // 3:size * 2 // 3].mean((0, 1))).max()), 3)
+    report.equal("outside him nothing changes (the picture's corner)", float(np.abs(change[:60, :60]).max()), 0.0)
+
+
 @check("files", "gums: with the lower lip drawn down they stay behind the skin, also where the hollow under the lip is deep")
 def gums(report: Report):
     from scipy import ndimage
@@ -1020,6 +1048,171 @@ def real_speech(clip: str, model: Path = ROOT / "assets/core/speech_model.pack",
     return done, out
 
 
+@check("files", "body: walking, jumping and gestures, a standing foot stays where it is, led with the keys he goes round what stands there, he comes to rest as he began, every finger moves alone")
+def body_motion(report: Report):
+    folder = need(ROOT / "assets/core/body/body.txt").parent
+    filament = need(ROOT / "assets/filament/filament/include").parent
+    program = WORK / "motion_cli"
+    built = run(["clang++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-isystem", filament / "include", ROOT / "filament_renderer/motion_cli.cpp", "-o", program,
+                 "-L" + str(filament / "lib/arm64"), "-lutils"])
+    if built.returncode:
+        raise Failure(built.stderr.strip()[-600:])
+    places = sorted((ROOT / "assets/core/places").glob("*.place"))
+    done = run([program, folder, "", "", *places])
+    if done.returncode:
+        raise Failure(f"motion_cli failed: {done.stderr.strip()}")
+    got = {line.split()[0]: float(line.split()[1]) for line in done.stdout.splitlines()}
+    # 86 made-up seconds: slow, fast and long steps, turns, stops, jumps of 25 and 45 cm, back to the middle; then the same
+    # alive: breathing, shifting his weight, talking with his hands, every gesture.
+    for how, called in (("", ""), ("alive_", "alive: ")):
+        report.at_most(called + "the joints' weights leave a foot off its planned place by", got[how + "foot_from_where_it_should_be_mm"], 6, " mm")
+        report.at_most(called + "a standing foot slides (the last few millimetres as he comes to rest among it)", got[how + "standing_foot_slides_mm"], 6, " mm")
+        report.at_most(called + "a foot goes into the ground", got[how + "foot_in_the_ground_mm"], 15, " mm")
+        report.at_least(called + "the higher jump takes the feet off the ground", got[how + "feet_off_the_ground_mm"], 400, " mm")
+        report.at_most(called + "he leaves the room he has: farthest from the middle", got[how + "farthest_m"], 2.95, " m")
+        report.at_most(called + "largest weight", got[how + "largest_weight"], 1)
+        report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "largest_step_of_a_weight"], 0.2)
+    # The same time led about with the keys, over an empty ground and over each place's: held for 1.3 s each, turning on the spot,
+    # at a walk and at a run, against walls and furniture, every fourth time with a jump. (In the sharpest turns the edge of a
+    # sole dips in for a picture or two.)
+    for how in ["led", "walls", *(p.stem for p in places)]:
+        called = "led about: " if how == "led" else f"led about in {how}: "
+        report.at_most(called + "the joints' weights leave a foot off its planned place by", got[how + "_foot_from_where_it_should_be_mm"], 6, " mm")
+        report.at_most(called + "a standing foot slides", got[how + "_standing_foot_slides_mm"], 8, " mm")
+        report.at_most(called + "a foot goes into the ground", got[how + "_foot_in_the_ground_mm"], 30, " mm")
+        report.at_least(called + "nearest his middle comes to a wall or a thing", got[how + "_nearest_thing_m"], 0.25, " m")
+        report.at_least(called + "he walks", got[how + "_walked_m"], 25, " m")
+        report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "_largest_step_of_a_weight"], 0.45)
+    for how in ["walls", *(p.stem for p in places)]:          # (walls: a made-up room with two long walls across it)
+        report.at_least(f"{how}: spots he is sent back to the middle from", got[how + "_back_from_spots"], 20)
+        report.at_most(f"{how}: the worst of them leaves him from the middle", got[how + "_back_left_m"], 0.1, " m")
+        report.at_least(f"{how}: on the way his middle comes to a wall or a thing", got[how + "_back_nearest_thing_m"], 0.2, " m")
+    report.equal("controls of the ten fingers", int(got["finger_controls"]), 40)
+    report.at_least("each moves its own finger by", got["finger_moves_at_least_mm"], 5, " mm")
+    report.at_most("and every other finger by", got["other_fingers_go_along_mm"], 0.001, " mm")
+    report.at_most("largest weight left once he is back and standing", got["left_at_the_end"], 0.02)
+
+
+@check("files", "places: every 3D place is whole, nothing stands where he walks, and it is drawn with him in it")
+def places(report: Report):
+    import render_device_avatar
+    from avatarproto import filament_scene
+    folder = ROOT / "assets/core/places"
+    names = sorted(p.stem for p in folder.glob("*.place"))
+    if not names:
+        raise Skip("no places in assets/core/places (tools/make_places.py)")
+    binary = need(Path(filament_scene.BINARY))
+    body = need(ROOT / "assets/core/body/body.txt").parent
+    avatars = sorted(p.parent for p in (ROOT / "out/core_fixture").glob("*/avatar/avatar.job"))
+    pictures = {}
+    for name in names:
+        lines = [line.split() for line in (folder / f"{name}.place").read_text().splitlines()]
+        pieces = [(l[1], l[2], int(l[3]), int(l[4])) for l in lines if l[0] == "piece"]
+        vertices, corners = next((int(l[1]), int(l[2])) for l in lines if l[0] == "mesh")
+        x0, x1, z0, z1, _ = next([float(v) for v in l[1:]] for l in lines if l[0] == "room")
+        gone = [f for f in [f"{name}.scene", f"{name}_ibl.ktx", f"{name}_thumb.jpg"] + [f"{name}_{piece[0]}.ktx2" for piece in pieces] if not (folder / f).exists()]
+        report.equal(f"{name}: missing files", gone, [])
+        data = (folder / f"{name}_mesh.bin").read_bytes()
+        report.equal(f"{name}: bytes of the mesh", len(data), vertices * 28 + corners * 4)
+        points = np.frombuffer(data[:vertices * 28], np.float32).reshape(vertices, 7)[:, :3]
+        index = np.frombuffer(data[vertices * 28:], np.uint32)
+        report.true(f"{name}: every corner has a vertex, every piece its corners",
+                    index.max() < vertices and max(first + count for _, _, first, count in pieces) <= corners)
+        # He walks from one point to another of an oval behind where he starts (nextGoal in body_motion.h); his shoulders and feet reach 0.25 m past it.
+        near = np.concatenate([points[index[first:first + count]].reshape(-1, 3, 3) for picture, _, first, count in pieces if picture == "props"])
+        standing = (near[..., 1].min(1) < 1.9) & (near[..., 1].max(1) > 0.03)
+        sides, reach = np.concatenate([near[standing], near[standing].mean(1, keepdims=True)], 1), 0.25
+        around = np.hypot(sides[..., 0] / (1.35 + reach), (sides[..., 2] + 1.25) / (1.1 + reach)).min(1)
+        inside = around < 1
+        report.equal(f"{name}: triangles standing where he walks", int(inside.sum()), 0)
+        report.true(f"{name}: the camera's room holds the place he walks in", x0 < -1.4 and x1 > 1.4 and z0 < -2.4 and z1 > 0.2)
+        if avatars and body:
+            job, out = WORK / f"place_{name}.job", WORK / f"place_{name}.rgba"
+            WORK.mkdir(parents=True, exist_ok=True)
+            weights = render_device_avatar.FRAMES[:1]
+            text = render_device_avatar.job_text(avatars[0], name, 160, weights).splitlines()
+            first = next(i for i, line in enumerate(text) if line.startswith("frame "))
+            job.write_text("\n".join(text[:first] + [f"body {body}", "shot whole 1.12"] + text[first:]) + "\n")
+            done = run([binary, job, out])
+            if done.returncode != 0:
+                raise Failure(f"{name}: not drawn: {(done.stdout + done.stderr).strip()[-300:]}")
+            pictures[name] = np.fromfile(out, np.uint8).reshape(160, 160, 4)[..., :3].astype(float)
+            out.unlink()
+            report.at_least(f"{name}: the picture's detail (spread of its brightness)", float(pictures[name].std()), 12)
+            report.at_most(f"{name}: of it burnt out", float((pictures[name].min(2) > 250).mean()) * 100, 12, " %")
+    # Two pictures of a place that differ in one thing, without the look's tone mapping: that takes a little off a colour when the
+    # weakest one grows, which is no light taken away. Its edges are smoothed afterwards, so what counts is the average of 7 x 7 pixels.
+    def drawn(name: str, *extra: str) -> np.ndarray:
+        job, out = WORK / f"place_{name}_part.job", WORK / f"place_{name}_part.rgba"
+        text = (WORK / f"place_{name}.job").read_text()
+        if "\nlook pbrNeutral " not in text:
+            raise Failure(f"{name}: the job has no look line to change")
+        job.write_text(text.replace("\nlook pbrNeutral ", "\nlook linear ").replace("\nframe ", "\n" + "".join(line + "\n" for line in extra) + "frame ", 1))
+        done = run([binary, job, out])
+        if done.returncode != 0:
+            raise Failure(f"{name}: not drawn with {extra}: {(done.stdout + done.stderr).strip()[-300:]}")
+        picture = np.fromfile(out, np.uint8).reshape(160, 160, 4)[..., :3].astype(float)
+        out.unlink()
+        return picture
+
+    def spread_out(picture: np.ndarray) -> np.ndarray:
+        rows = np.lib.stride_tricks.sliding_window_view(picture, (7, 7), axis=(0, 1))
+        return rows.mean((-1, -2))
+
+    matt = {name: drawn(name, "shine 0") for name in pictures}
+    for name in names:                          # the light on him where he stands (tools/bake_probes.py), for the places that have it
+        lines = {line.split()[0]: line.split()[1:] for line in (folder / f"{name}.place").read_text().splitlines()}
+        if "probes" not in lines:
+            continue
+        n, heights, m, levels = int(lines["probes"][0]), int(lines["probes"][1]), int(lines["keyseen"][0]), int(lines["keyseen"][1])
+        data = (folder / f"{name}_probes.bin").read_bytes()
+        report.equal(f"{name}: bytes of the light", len(data), n * n * heights * 27 * 4 + m * m * levels)
+        light = np.frombuffer(data[:n * n * heights * 27 * 4], "<f4").reshape(n, heights, n, 9, 3)
+        report.true(f"{name}: every point has some light, none is without a number", bool(np.isfinite(light).all() and (light[..., 0, :] > 0).all()))
+        # In the middle it must be the light the place's own picture gives (the .ktx), or he would change as he sets off.
+        raw = (folder / f"{name}_ibl.ktx").read_bytes()
+        kept = raw[64:64 + int.from_bytes(raw[60:64], "little")]
+        own = np.array(kept[kept.index(b"sh\0") + 3:].split(b"\0")[0].split(), float).reshape(9, 3)
+        middle = light[n // 2, 0, n // 2] * 0.35 + light[n // 2, -1, n // 2] * 0.65
+        if "keyat" not in lines:
+            report.at_most(f"{name}: in the middle it differs from the place's own light by", float(np.abs(middle - own).max() / own[0].max()) * 100, 10, " %")
+        else:                                   # a place lit by lamps: the .ktx has not the light of those no panorama shows, the probes have
+            more = middle[0] / own[0]
+            report.at_least(f"{name}: in the middle, beside the place's own light without its lamps, least of a colour", float(more.min()), 0.95, " times")
+            report.at_most(f"{name}: and most", float(more.max()), 3, " times")
+        if name in pictures:
+            # Both without the shine: where a lamp hangs is told with this light, and without it the lamp's gleam lies elsewhere.
+            before = drawn(name, "shine 0", "probes 0")
+            report.at_most(f"{name}: the place's own look changes with it (the picture's upper corner)", float(np.abs(before - matt[name])[:40, :40].max()), 2)
+    for name in names:                          # the shine worked out from the surface maps (materials/place.mat), for the places that have them
+        lines = {line.split()[0]: line.split()[1:] for line in (folder / f"{name}.place").read_text().splitlines()}
+        if "shine" not in lines:
+            continue
+        shine = np.array(lines["shine"], float)
+        report.true(f"{name}: the key's light in the shine, and the room it shows, are numbers that can be",
+                    bool(len(shine) in (3, 9) and np.isfinite(shine).all() and (shine[:3] >= 0).all() and (len(shine) == 3 or (shine[3:6] < shine[6:9]).all())))
+        lamps = [np.array(line.split()[1:], float) for line in (folder / f"{name}.place").read_text().splitlines() if line.startswith("lamp ")]
+        report.at_most(f"{name}: lamps whose shine is worked out one by one", len(lamps), 12)
+        # Where and how large, its light, which way it points, a spot's edge: a lamp under the floor or with the light of a sun was read wrongly.
+        report.true(f"{name}: each hangs over the floor, gives light and points somewhere",
+                    all(len(l) == 12 and np.isfinite(l).all() and 0 < l[1] < 12 and l[3] > 0 and (l[4:7] >= 0).all() and 0 < l[4:7].max() < 1000
+                        and abs(np.linalg.norm(l[7:10]) - 1) < 0.01 and l[11] > 0 for l in lamps))
+        maps = [f"{name}_{picture}_{what}.ktx2" for picture in ("props", "floor") for what in ("surface", "cover")] + [f"{name}_shine.ktx"]
+        report.equal(f"{name}: missing surface maps", [f for f in maps if not (folder / f).exists()], [])
+        # Two bytes of width and height: the pictures and their maps must cover the same.
+        size = lambda f: np.frombuffer((folder / f).read_bytes()[20:28], "<u4").tolist()
+        for picture in ("props", "floor"):
+            report.equal(f"{name}: size of the {picture} picture's surface map", size(f"{name}_{picture}_surface.ktx2"), size(f"{name}_{picture}.ktx2"))
+        if name in pictures:
+            more = drawn(name) - matt[name]
+            report.at_least(f"{name}: its shine is seen: most it adds to a pixel", float(more.max()), 8)
+            report.at_most(f"{name}: its shine takes light away nowhere: most", float(-spread_out(more).min()), 3)
+            report.at_most(f"{name}: and is no veil over everything: added on the average", float(more.mean()), 25)
+    shown = sorted(pictures)
+    alike = [f"{a}/{b}" for i, a in enumerate(shown) for b in shown[i + 1:] if np.abs(pictures[a] - pictures[b]).mean() < 10]
+    report.equal("places that look the same", alike, [])
+
+
 @check("files", "real model: every bundled clip as a stream gives exactly the frames of the whole clip")
 def real_stream(report: Report):
     need(RESOURCES)
@@ -1037,6 +1230,77 @@ def real_stream(report: Report):
     report.equal(f"clips whose stream differs, of {len(clips)} ({frames} frames):", len(bad), 0)
     for line in bad[:4]:
         report.note("  " + line)
+
+
+@check("files", "real model: C++ against the reference outputs that came with the network (tcb3)")
+def real_against_reference(report: Report):
+    folder = need(ROOT / "assets/models/speech_tcb3/reference")
+    names = json.loads(need(ROOT / "assets/models/speech_tcb3/model/blendshape_names.json").read_text())
+    names = names if isinstance(names, list) else list(names.values())[0]
+    ours = json.loads(need(ROOT / "ios-capture/Resources/blendshape_names.json").read_text())
+    ours = ours if isinstance(ours, list) else list(ours.values())[0]
+    for wav in sorted(folder.glob("*.wav")):
+        out = WORK / "speech" / f"reference_{wav.stem}.pack"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        done = run([need(SPEECH_CLI), need(ROOT / "assets/core/speech_model.pack"), wav, need(RESOURCES / "blendshapes.txt"), out, "-", need(RESOURCES / "rig.txt"),
+                    ROOT / "config/speech_model.txt"])
+        if done.returncode != 0:
+            raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-600:]}")
+        got, want = read_pack(out)["model_scores"], np.load(folder / f"{wav.stem}_expected.npy")
+        report.equal(f"{wav.stem}: frames", len(got), len(want))
+        if got.shape[1] == want.shape[1]:
+            report.at_most(f"{wav.stem}: largest difference of an output", float(np.abs(got - want[:, [names.index(n[0].upper() + n[1:]) for n in ours]]).max()), 1e-4)
+        else:
+            report.true(f"{wav.stem}: outputs {got.shape[1]}, wanted {want.shape[1]}", False)
+
+
+@check("files", "materials: the phones' compiled ones know every parameter their sources have")
+def phone_materials(report: Report):
+    # The apps' builds do not compile them (README: matc): a parameter the renderer sets and an old file does not know ends the app.
+    import re
+    for app, folder in (("iPhone", ROOT / "ios-capture/Resources"), ("Android", ROOT / "android-app/app/src/main/assets")):
+        files = sorted(folder.glob("*.filamat"))
+        if not files:
+            raise Skip(f"no compiled materials in {folder}")
+        lacking = []
+        for file in files:
+            source = (ROOT / "filament_renderer/materials" / f"{file.stem}.mat").read_text().split("fragment {")[0]
+            source = re.sub(r"//[^\n]*", "", source)
+            data = file.read_bytes()
+            lacking += [f"{file.stem}: {name}" for name in re.findall(r"type\s*:\s*[\w\[\]]+\s*,\s*name\s*:\s*(\w+)", source) if name.encode() + b"\0" not in data]
+        report.equal(f"{app}: parameters missing from its {len(files)} materials", lacking, [])
+
+
+@check("files", "speech: no more of the upper teeth shows than a speaker shows, the lower ones stay behind them, and the lips still part")
+def speech_teeth(report: Report):
+    # config/speech_model.txt, "teeth" and "bares": how many mm of the upper incisors each shape bares, and the limit. Until 23 Dec 2026 the
+    # network's own values showed up to 12.8 mm of them, and the lower teeth 5 mm in front of the upper ones ("like a rabbit").
+    config = ROOT / "config/speech_model.txt"
+    lines = [line.split("#")[0].split() for line in config.read_text().splitlines()]
+    rest, start, most = next([float(v) for v in line[1:]] for line in lines if line[:1] == ["teeth"])
+    bares = {line[1]: float(line[2]) for line in lines if line[:1] == ["bares"]}
+    free = WORK / "speech" / "no_teeth_limit.txt"
+    free.parent.mkdir(parents=True, exist_ok=True)
+    free.write_text("".join(line + "\n" for line in config.read_text().splitlines() if line.split(" ")[0] not in ("teeth", "bares") and not line.startswith("map jawForward")))
+    names = need(RESOURCES / "blendshapes.txt").read_text().split()
+    at = names.index
+    mm = np.array([bares.get(n, 0.0) for n in names])
+    for clip in ("01_Chirp3-HD-Leda", "11_af_heart_3"):
+        takes = []
+        for settings in (config, free):
+            done, out = real_speech(clip, config=settings)
+            if done.returncode != 0:
+                raise Failure(f"{clip}: speech_cli exited with {done.returncode}: {done.stderr.strip()[-300:]}")
+            takes.append(read_pack(out)["avatar_frames"].astype(float))
+        ours, before = takes
+        shown, free_shown = rest + ours @ mm, rest + before @ mm
+        report.at_most(f"{clip}: upper teeth that show, most", float(shown.max()), most + 1.0, " mm")          # + 1: a smile is not taken back
+        report.at_least(f"{clip}: without the limit", float(free_shown.max()), most + 1.0, " mm")
+        report.at_most(f"{clip}: jawForward, most", float(ours[:, at("jawForward")].max()), 0.36)
+        calm = free_shown <= start
+        calm &= before[:, at("jawForward")] == 0
+        report.at_most(f"{clip}: pictures under the limit ({int(calm.sum())}) change by", float(np.abs(ours - before)[calm].max()) if calm.any() else 0.0, 1e-6)
+        report.at_least(f"{clip}: the jaw opens no less than the network opens it: least difference", float((ours - before)[:, at("jawOpen")].min()), -1e-6)
 
 
 @check("files", "real model: C++ against what the iPhone's Core ML path gave for the same clip")
@@ -1155,6 +1419,11 @@ def phone_video(report: Report, udid: str):
     for n, (was_drawn, in_file) in pictures.items():
         report.at_most(f"frame {n}: differs from what was drawn on average by", float(np.abs(was_drawn - in_file).mean()), 3.0, " of 255")
         report.at_most(f"frame {n}: colour shift", abs(float((in_file - was_drawn).mean())), 1.0, " of 255")
+    # The skin is drawn in the skin's colour (on the iPhone 16 it once came out grey: numbers of 16 bits in skin.mat).
+    for n, (was_drawn, _) in pictures.items():
+        high, wide = was_drawn.shape[:2]
+        middle = was_drawn[int(high * .35):int(high * .6), int(wide * .3):int(wide * .7)].reshape(-1, 3)
+        report.at_least(f"frame {n}: of the face in the skin's colours, red above blue", float((middle[:, 0] > middle[:, 2] * 1.15).mean()) * 100, 80, " %")
     numbers = sorted(pictures)
     if len(numbers) >= 2:           # a frame in the file must be its own moment's, not another's
         middle = numbers[len(numbers) // 2]
