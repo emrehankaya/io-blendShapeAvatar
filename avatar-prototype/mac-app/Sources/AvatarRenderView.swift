@@ -11,6 +11,7 @@ final class AvatarNSView: NSView {
     private var avatarFolder: URL?
     private var scene = "ofis"
     private var framing = 1.25
+    private var body = BodyView.off
     private let driver = AvatarDriver()
     var inputs = FaceInputs()
     var onProblem: ((String?) -> Void)?
@@ -36,27 +37,23 @@ final class AvatarNSView: NSView {
         return metal
     }
 
-    func show(avatarFolder: URL, scene: String, framing: Double) {
-        guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || renderer == nil else { return }
-        // The camera's distance is in the job the renderer is built from, so a new distance means a new renderer
-        // (the avatar loaded again, about a third of a second). While the distance slider is dragged that happened at
-        // every step: 27 frames a second and the app's memory up to 705 MB (14 Dec 2026). Only the distance
-        // changing: build once it has stood still for a quarter of a second.
-        let onlyFraming = renderer != nil && avatarFolder == self.avatarFolder && scene == self.scene
+    func show(avatarFolder: URL, scene: String, framing: Double, body: BodyView) {
+        guard avatarFolder != self.avatarFolder || scene != self.scene || framing != self.framing || body != self.body || renderer == nil else { return }
+        let onlyFraming = renderer != nil && avatarFolder == self.avatarFolder && scene == self.scene && body == self.body
         if scene != self.scene { inputs.lighting = nil }     // another scene: its own light until the panel says otherwise
         self.avatarFolder = avatarFolder
         self.scene = scene
         self.framing = framing
-        pendingRebuild?.cancel()
-        if onlyFraming {
-            let work = DispatchWorkItem { [weak self] in self?.rebuild() }
-            pendingRebuild = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-        } else {
-            rebuild()
-        }
+        self.body = body
+        if onlyFraming { placeCamera() } else { rebuild() }
     }
-    private var pendingRebuild: DispatchWorkItem?
+
+    /// The camera's distance alone, while its slider is dragged or the window changes its shape: nothing is loaded again.
+    private func placeCamera() {
+        let (w, h) = pixelSize()
+        let camera = AvatarScene.distances(sceneMetres: AvatarScene.sceneMetres(scene), framing: framing, width: w, height: h, body: body)
+        renderer?.setDistance(Float(camera.metres), shotTimes: Float(camera.times))
+    }
 
     private func pixelSize() -> (Int, Int) {
         let scale = window?.backingScaleFactor ?? 2
@@ -74,7 +71,7 @@ final class AvatarNSView: NSView {
         let fresh = AvatarFilament(layer: metal, width: Int32(w), height: Int32(h))
         var problem: String?
         do {
-            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing))
+            problem = fresh.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: w, height: h, framing: framing, body: body))
         } catch {
             problem = error.localizedDescription
         }
@@ -114,6 +111,7 @@ final class AvatarNSView: NSView {
         } else if Int(metal.drawableSize.width) != w || Int(metal.drawableSize.height) != h {
             metal.drawableSize = CGSize(width: w, height: h)
             renderer?.resize(toWidth: Int32(w), height: Int32(h))
+            placeCamera()
         }
     }
 
@@ -130,6 +128,7 @@ struct AvatarCanvas: NSViewRepresentable {
     let avatarFolder: URL
     let scene: String
     var framing = 1.25
+    var body = BodyView.off
     let inputs: FaceInputs
     var onProblem: (String?) -> Void = { _ in }
     var onLighting: ([Float]) -> Void = { _ in }
@@ -146,6 +145,6 @@ struct AvatarCanvas: NSViewRepresentable {
         view.onProblem = onProblem
         view.onLighting = onLighting
         view.onMesh = onMesh
-        view.show(avatarFolder: avatarFolder, scene: scene, framing: framing)
+        view.show(avatarFolder: avatarFolder, scene: scene, framing: framing, body: body)
     }
 }

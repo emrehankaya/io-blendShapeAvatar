@@ -7,14 +7,23 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0266F85C6921FFB3283DA3F8 /* iskele_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = 9E082E8A978485915557BDE4 /* iskele_probes.bin */; };
 		04241FEC8E3BEDE65005A415 /* speech_model.pack in Resources */ = {isa = PBXBuildFile; fileRef = 613E54275C1F05B2B94B50B8 /* speech_model.pack */; };
+		07E9BCA5D8A3EA730155BB13 /* kafe_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 1E0B3CC1D2F0387A270BE5EC /* kafe_props.ktx2 */; };
+		0AEA89451211FC03AC9CE365 /* sokak_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 547E0F899023EB13E6B7CF55 /* sokak_mesh.bin */; };
 		0B5C7D32E49F38C7422E57D2 /* 05_Neural2-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */; };
 		0E1415A6DE682AF4A62375A2 /* rig.txt in Resources */ = {isa = PBXBuildFile; fileRef = C534029A952271C5358923D6 /* rig.txt */; };
 		0E47CE21FE28547F4515FEEE /* ao.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 8A04EA4287F774487AADACF0 /* ao.u8 */; };
 		0F2B3A0DE47C2E56106ADBF9 /* 01_Chirp3-HD-Leda.wav in Resources */ = {isa = PBXBuildFile; fileRef = 40A5859B4D8819F402D1AB0B /* 01_Chirp3-HD-Leda.wav */; };
 		0F9FCCA7B4A51A24F7365077 /* 02_Chirp3-HD-Achernar.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 7A29099BF56F944863EF7730 /* 02_Chirp3-HD-Achernar.closures.json */; };
+		13F01A4088E60A2A087B701E /* body.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 27460AEFB3AAABD058AA5C84 /* body.filamat */; };
+		154C1BE7D4FF67F544C19100 /* kafe_floor_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 3B99B84B181E058FA4DB3067 /* kafe_floor_surface.ktx2 */; };
+		1594E48EAEDC84B28890EC93 /* body.txt in Resources */ = {isa = PBXBuildFile; fileRef = C6E16A505DC61371B9117F5C /* body.txt */; };
 		15A684BF058A88554D9A3891 /* avatar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8D88131F3869555074794899 /* avatar.cpp */; };
+		162F8A334F3FCCCC92E83EC0 /* loft_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 7FD9999EBBD17F26C03EB7E9 /* loft_props_surface.ktx2 */; };
 		1733E4CD4A7B72285FF8602F /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 05424616B69E3A391CB87846 /* Metal.framework */; };
+		1748B7F72A21C670099C7753 /* kafe_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 52C4DC5416DFF4A1960765BC /* kafe_props_surface.ktx2 */; };
+		18A482211A7E263E117E86F7 /* iskele_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 3F4BBC26DE1674238E13936D /* iskele_shine.ktx */; };
 		18B77E34B0FE1A6140C20405 /* 07_News-K.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 68CD50529F64874386550675 /* 07_News-K.closures.json */; };
 		1C3574E159125BFE28499C61 /* 09_Wavenet-G.wav in Resources */ = {isa = PBXBuildFile; fileRef = 4F27795C5508679673EFA8B8 /* 09_Wavenet-G.wav */; };
 		1D07756E8AD926F9BA0EB29C /* lidshade.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 30BDDF27991BF7771E857273 /* lidshade.filamat */; };
@@ -26,31 +35,55 @@
 		25444D4B845B0A867A96514E /* 10_Wavenet-F.wav in Resources */ = {isa = PBXBuildFile; fileRef = 290CAB3CAA3BE24730D08076 /* 10_Wavenet-F.wav */; };
 		25C6E16194FC23CCCE6A85AC /* ev_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = F71EE95777591E6C73B2B013 /* ev_ibl.ktx */; };
 		26DAD0FB831EB13AC1C0B1E7 /* tear.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 03AD099201BD218710D58252 /* tear.filamat */; };
+		26E3DFD992094CD0F473F367 /* loft_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = AA807B5B300BDB5264D76A01 /* loft_probes.bin */; };
 		28A045554E3DDE20116368A9 /* ofis_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CC6CEF48FF0B60A6A35790C7 /* ofis_sky.ktx */; };
 		29A65E57282DA8D6E0CA0C3A /* ev.scene in Resources */ = {isa = PBXBuildFile; fileRef = 1E935C64197D419BEA9E4D16 /* ev.scene */; };
+		2A88089E47908446AF0B237C /* galeri_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 3555EDF084F92B4BE079E97A /* galeri_ibl.ktx */; };
 		2ABB5E141757CD82602B233E /* MelSpectromConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40FA5EE8E031CC9191342E0 /* MelSpectromConverter.swift */; };
 		2C3E8877FB8FD42132CA0D3B /* mel2blendshape.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 6EBF037D6E5F909DF5BAB8EE /* mel2blendshape.mlpackage */; };
+		2D638C7A28669FE6B7BA38D4 /* body_twill.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 7E6DDA8FE54B0E46AE9BAFB7 /* body_twill.ktx2 */; };
 		2FC9A509FDA4271380285543 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F67935783AE8778782105DA /* Theme.swift */; };
+		305FE5B5DD5741C22C47251B /* loft_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 3E7FA58D51B4EC41DFACA7BE /* loft_ibl.ktx */; };
 		31436F1FC7E99C4D88C2BBD4 /* hair.filamat in Resources */ = {isa = PBXBuildFile; fileRef = F823AC8ABB9C786F7846C869 /* hair.filamat */; };
 		34107154E2871E8686D69E89 /* 04_Chirp3-HD-Erinome.wav in Resources */ = {isa = PBXBuildFile; fileRef = 1CCC1C6D3D07383E6057FEEC /* 04_Chirp3-HD-Erinome.wav */; };
+		367585EA9DAB858E7D6017EF /* ev_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 91B12EF82994742F1BF2AF35 /* ev_thumb.jpg */; };
+		38040C4DD2FBA88EBA8AF3E2 /* loft_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 1B45923B7339443AD52D8503 /* loft_mesh.bin */; };
 		3B52C4F8D85446086BB82342 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 45BAD2B6D25DE0B197FF6325 /* AVFoundation.framework */; };
+		3BF4CDF4428652E4711B68E3 /* kafe_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 360E34A0915C0C66BF02D14E /* kafe_props_cover.ktx2 */; };
+		3C5D4298CAB3A5CA67BF5DA6 /* galeri_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = AD80717D409385F54A2C79DA /* galeri_floor_cover.ktx2 */; };
 		3C7605F16165306F3BF09DF6 /* 10_Wavenet-F.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */; };
+		3CF7CB6EE6A510B27EA22921 /* loft_dome.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = FD472046B41BC6FAAB110BB0 /* loft_dome.ktx2 */; };
 		3D7D5FDFE046B908FFC0D8FE /* eye.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 3877D1A921DA2B51F59203E1 /* eye.filamat */; };
 		3E328084EA671E988204C62A /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7D9912A7DF02CE413C605853 /* CoreVideo.framework */; };
+		3EC0AAA0BDDCC6140C415111 /* iskele_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1881F15635BB7B5FEEBABC6E /* iskele_thumb.jpg */; };
 		40EC2A1368921FB3BE3A7365 /* head_make.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D42B199FC27260D1E5C256B9 /* head_make.cpp */; };
 		42A2AAD937765BABDFF18E4A /* avatar_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CBF5EAA7DE9BF2A3C755C2B0 /* avatar_renderer.cpp */; };
 		42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */; };
+		42AF756040AF4BF2BC8111D7 /* galeri.scene in Resources */ = {isa = PBXBuildFile; fileRef = 9213D59C69497E2C1BD66543 /* galeri.scene */; };
 		445479BB42D2D51B7C4AAAC3 /* FaceInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8EF73EC414B6EE091E73045 /* FaceInputs.swift */; };
 		450FCA42BA81AAC9A052CBEF /* skin_grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8757E89BBC9FFC2167260851 /* skin_grain.cpp */; };
+		45ED2D6610BAC874AC70C080 /* sokak_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = C1B4A9C97FE004D708207F9D /* sokak_floor_cover.ktx2 */; };
+		4760EA2277566095C13658A7 /* moves.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 3317339AE059229894073C33 /* moves.u8 */; };
 		491ECDB630DAFFC130D9321F /* dis_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = DFFCA4F8EFDA7A11BE528AC3 /* dis_sky.ktx */; };
 		49B69AFC8A8C982B3C6F6E91 /* 09_Wavenet-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = C3AA700FE2EFEC1A0463CE96 /* 09_Wavenet-G.closures.json */; };
+		4D69046342682D9120831C93 /* sokak_floor_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = B3E3A7448CF69088C563A88F /* sokak_floor_surface.ktx2 */; };
 		4E4E6DB8746B55240B404977 /* HeadMotionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9413DF1BD874006C058A70B /* HeadMotionCard.swift */; };
 		52E0EDCCA3A868652C3A2CC8 /* PlainPocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 47BEFD1501B7048665A12A67 /* PlainPocketFFT */; };
 		53D9EBD6B444791ABAC7B4D5 /* mesh.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8BA48B0F71F82A64B337D3E7 /* mesh.txt */; };
+		546FFB5DC6D9BE0D0CA53DBD /* sokak_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = 670E7F23A3923BD5D058E68A /* sokak_probes.bin */; };
+		54865ED869E4035FD4990E77 /* galeri_floor_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 2F55133D142D24F80F53EA11 /* galeri_floor_surface.ktx2 */; };
 		54E9D6D171ABA98F7C67FA06 /* blendshape_names.json in Resources */ = {isa = PBXBuildFile; fileRef = 692794D2EF5A3FEFB1E76792 /* blendshape_names.json */; };
+		55CB215031D78D74425C7CFF /* sokak_dome.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = A9AEC1E3F0B6C7A0B9066CBA /* sokak_dome.ktx2 */; };
+		5A0F0E6D29E9B232599E28BF /* galeri_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = BE0F2D030440AB54137CD499 /* galeri_floor.ktx2 */; };
 		5CBEC8E853C203C3DCA18268 /* parts.txt in Resources */ = {isa = PBXBuildFile; fileRef = 054F1819F4D59A78670B5E94 /* parts.txt */; };
+		5CFAF42C55BCE74653EE906C /* galeri_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 6CB03E11C9B920DBBD0C057C /* galeri_props.ktx2 */; };
+		60DDA92620FB5D7396F42CAA /* sokak_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = C27337C44FF4760C94289E24 /* sokak_shine.ktx */; };
+		61F4AE7B006AFB2FE01EEAD4 /* sokak_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = FE1F0F665E9D2F7650FF9ED8 /* sokak_ibl.ktx */; };
 		621F484038018074C6D616FE /* 03_Chirp3-HD-Sulafat.wav in Resources */ = {isa = PBXBuildFile; fileRef = BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */; };
 		623083D56C985DC02E13AE66 /* ofis.scene in Resources */ = {isa = PBXBuildFile; fileRef = C5A7304A583CB0DECAE92C25 /* ofis.scene */; };
+		641A7CC6C99D39E25BFC5741 /* loft_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 528790870681BD087223E7F6 /* loft_floor_cover.ktx2 */; };
+		64C2DB21F0D83CA0C40062FA /* iskele.scene in Resources */ = {isa = PBXBuildFile; fileRef = 4B3A3F527CBBE177D2F29ABC /* iskele.scene */; };
+		64EC3BF2D09B09DFDE35ED88 /* body.u8 in Resources */ = {isa = PBXBuildFile; fileRef = B85AF1361652A3FD923804F8 /* body.u8 */; };
 		6547A67CA282AC75318F88DB /* 11_af_heart_3.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */; };
 		65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 6E53F54292138B78AB2F9CE1 /* thickness.u8 */; };
 		65DA570AC4F910D695A2C7DC /* 06_Neural2-H.wav in Resources */ = {isa = PBXBuildFile; fileRef = EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */; };
@@ -58,9 +91,12 @@
 		696354807DB1EF211A425B63 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A924C32A85889C7A320FDF67 /* SpeechModel.swift */; };
 		6A24E81EE4E85E743779B600 /* avatar_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 163F16B905BD6325198352E4 /* avatar_core.cpp */; };
 		6BBC11B569E08EF9883C0152 /* head_hair.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A206A13E358E63FC62E7D384 /* head_hair.cpp */; };
+		6CDD07D7030A0254DFC52EBD /* galeri.place in Resources */ = {isa = PBXBuildFile; fileRef = 290CE56319B6B858276074AB /* galeri.place */; };
 		6ECD1F16E21DE6B40B77FDC6 /* SceneCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46C4AFB35F5E7738A0CE65F9 /* SceneCards.swift */; };
 		6F00A4331EF0878FE080718F /* quality.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7058D330735219687FDBB55B /* quality.cpp */; };
 		717B266BF22618F0DFA28991 /* PocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = 1DEAFA68AE0C105EB883BD94 /* PocketFFT */; };
+		71D9BB70883479B92CA083F7 /* kafe_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = A2E61D3EE5F9764BE2D6D113 /* kafe_mesh.bin */; };
+		738187EB22054EDD116696BB /* studyo_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3166F045513353633EF8085E /* studyo_thumb.jpg */; };
 		74591A2634E8AF6305641A4E /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F09AC258753E1BF5B9C274F /* IOKit.framework */; };
 		75BF23E9A344F744B5FA33A9 /* AvatarRenderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */; };
 		76F83C613FB4CE7CBDB26B3A /* speech_model_v1.pack in Resources */ = {isa = PBXBuildFile; fileRef = 4F68BFEC35324F084D0EB5CB /* speech_model_v1.pack */; };
@@ -69,23 +105,42 @@
 		7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA711628016DE9FE9C262FAF /* ContentView.swift */; };
 		7AC620C9D3CCFEACB05A4FD5 /* 01_Chirp3-HD-Leda.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 0288D4745AAA0AAFD43F3750 /* 01_Chirp3-HD-Leda.closures.json */; };
 		7AD0C83927C490933B260156 /* 03_Chirp3-HD-Sulafat.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */; };
+		7BC3E550D515D500C531BC30 /* kafe_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 079FE01DA0D21381659F4C22 /* kafe_ibl.ktx */; };
+		7C9B9B74C2014A67EBCFC8C5 /* dis_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 46992ADE560D6C9019723F38 /* dis_thumb.jpg */; };
+		7DCD7D7BF6323E906FF69E2A /* loft_floor_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 04C896E042BF2002EC503629 /* loft_floor_surface.ktx2 */; };
 		7E018D3E03AFC0C8CD8E9947 /* speech.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DAA8657E5A6A4B2AA2B62F4F /* speech.cpp */; };
 		7F7718A346828EE5409FC0E3 /* AvatarLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */; };
+		8035CD7B0C02617AF23644B9 /* galeri_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 7B804DEFC0EAA715140A66E1 /* galeri_props_surface.ktx2 */; };
+		811CF6FEE09FFD3F5614DA8A /* ground.filamat in Resources */ = {isa = PBXBuildFile; fileRef = AC2BD9404B8D78EC67DA760C /* ground.filamat */; };
 		84CA4FAD075B43C3F87AFBB8 /* PerformanceCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49E18180532B9222E7C002EA /* PerformanceCard.swift */; };
 		85E8A86A98560ABA8A9C6EF4 /* lashes.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA247F99BC8275C9EE17D4D0 /* lashes.txt */; };
+		864CCC3E26278E936623DC20 /* iskele_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 23A81E9F268E79E57A8AA493 /* iskele_props.ktx2 */; };
 		8666EB6881EB7E446458499E /* control.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A7D6085C1A87C1A7A5321ED9 /* control.cpp */; };
+		8786BB651D560BD5556A3E45 /* iskele_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 117886914C7D48017F7AF509 /* iskele_mesh.bin */; };
+		87BBD6F8B0733BDA2FD6FB44 /* placeleaf.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 0F536781329E5FDF3C396316 /* placeleaf.filamat */; };
+		89C30BCFA32671FEC67654E5 /* loft_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = ABDD8F56E77C09B27CDC86B5 /* loft_thumb.jpg */; };
 		89D159B655ABB78BB1FE58E7 /* lidback.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 41EEFB30C333F3E4A2447067 /* lidback.filamat */; };
 		8A061A3E590C4921A1C3830B /* studyo.scene in Resources */ = {isa = PBXBuildFile; fileRef = 5D5BEC82D1E6071029A1AD1B /* studyo.scene */; };
 		8B91870B107CCC71A77B5D9D /* AvatarDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 599D6A5DEFAE10BD505F6FE1 /* AvatarDriver.swift */; };
+		8BAE93A37F7F5E19DAA063DA /* sokak.place in Resources */ = {isa = PBXBuildFile; fileRef = FAF0414085CC48782503747D /* sokak.place */; };
+		8C3AFD04D4777C3A101D5482 /* iskele_dome.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 7C9B1AC0A1D62FB740FE1495 /* iskele_dome.ktx2 */; };
+		8CA8FFC2F0EC039CA5F1B55D /* loft.place in Resources */ = {isa = PBXBuildFile; fileRef = 0789CF57764CB399D5AFDDA0 /* loft.place */; };
 		8F5B88F04BD61759BBAC70C5 /* texture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */; };
+		90DD6315BA40DB528130C297 /* loft_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 568A740550E8711EEE2C7A5D /* loft_props_cover.ktx2 */; };
+		92E0C56E4C6E76466BD38D3D /* moves.txt in Resources */ = {isa = PBXBuildFile; fileRef = EABE0AB036DAD7ECA35C419C /* moves.txt */; };
 		92FD1257886256D272FF553D /* dis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CEE07EAB204001BD2C2573A7 /* dis_ibl.ktx */; };
 		93597BB62785891398CABA20 /* ev_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */; };
+		936FC94A5EE8F52AF09A4D28 /* kafe_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = B0BA56EDD714E1E676ABFA92 /* kafe_floor_cover.ktx2 */; };
 		9480DA0133B5FACE962D9FB5 /* AvatarStudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */; };
+		94982CBD0D309316EA9D65D2 /* sokak_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = C4718CF3B86418FA5ED56F30 /* sokak_floor.ktx2 */; };
 		96B127D187869B909199FA76 /* speech_model_v1.txt in Resources */ = {isa = PBXBuildFile; fileRef = 13C4B784D5826A01751BE290 /* speech_model_v1.txt */; };
+		96D4275FE14035D76AD6D357 /* kafe_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = A36A9D48A1CE8551445DBFC3 /* kafe_floor.ktx2 */; };
 		97539718DA7BB030874025C5 /* capture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 604206E994E2437C19227FFE /* capture.cpp */; };
 		9786E915FE2386632AAE2C91 /* SpeechDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D5FD89E3120CF6D70A6AF9 /* SpeechDriver.swift */; };
 		97A0A5F6B2BFFD897216D7D6 /* mesh.filamat in Resources */ = {isa = PBXBuildFile; fileRef = C5ECFAE1120D8B8C0B26F41A /* mesh.filamat */; };
 		98D1DCCD78FED9A5D0B13FDD /* LiveBrows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */; };
+		9954E2451554562656FB309E /* sokak_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 4582C1A9298A82B7BA2E7DE7 /* sokak_props_cover.ktx2 */; };
+		9A96EC12CE6126210168B8FA /* body_normal.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = AE6C1C867B1E1B50080D73F0 /* body_normal.ktx2 */; };
 		9AF271106B09BB18DC9E14C4 /* lashes.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 4C7426DEFA64BA7617524BAA /* lashes.u8 */; };
 		9B97D25FAD0E06744DC9D74B /* PerformanceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80F13B8C9DBDC7F11044F7B5 /* PerformanceModel.swift */; };
 		9E70899E4D64F3CC51A26887 /* hair.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 978B6FBD42BE9053BFDF6C60 /* hair.cpp */; };
@@ -94,89 +149,170 @@
 		A33AA7DC912F74357F7B7CE4 /* MeshPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91479ADEE9BB9E76660A209B /* MeshPanel.swift */; };
 		A3C920E2EA41DA6093AB689E /* 05_Neural2-G.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6D7AFCE544C5F6E6A47D8FA8 /* 05_Neural2-G.wav */; };
 		A42DC06C11665CBAAF38933B /* StudioParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB32F89AB7EDFB375398B8B4 /* StudioParts.swift */; };
+		A6487655A3807302E402BEE2 /* speech_model_v2.txt in Resources */ = {isa = PBXBuildFile; fileRef = A0B2DD08D8D78638F0757405 /* speech_model_v2.txt */; };
 		AA304381C1E46C7DF160031D /* 07_News-K.wav in Resources */ = {isa = PBXBuildFile; fileRef = EB6A72150AB4AC9073DFE627 /* 07_News-K.wav */; };
+		AA9A05E1E6B0686EEFE3B74F /* place.filamat in Resources */ = {isa = PBXBuildFile; fileRef = CB9F9AF47603C366A0D87186 /* place.filamat */; };
+		AB8F861EF4A17DD0B970104B /* kafe_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = DFB440655604C98FBA465FF8 /* kafe_probes.bin */; };
+		ABFC2C891F7F71B7ED1D9060 /* body_folds.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 3479E331544A371AC6EA560C /* body_folds.u8 */; };
 		B055F9E8BF59910AC98B6FA9 /* 08_Studio-O.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = EDD9BC52582946B447DD731C /* 08_Studio-O.closures.json */; };
+		B0BE6420D0DD2CD85E17BBAF /* GameKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69D7E5BCFDA1D05F563F1E3F /* GameKeys.swift */; };
 		B122675B7F70DC8BF60AC4CF /* StudioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE54ACE112CAB3161BC093F6 /* StudioModel.swift */; };
 		B145D1497DB4559F5720DCF1 /* 04_Chirp3-HD-Erinome.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = EDC610864219DC020C86F281 /* 04_Chirp3-HD-Erinome.closures.json */; };
 		B3E0AB8CFFEA6C916A9AB22B /* FilamentBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 7B781DA34100E38310125DB9 /* FilamentBridge.mm */; };
+		B47566858C0699F61F5F9BC2 /* kafe_dome.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 9EDDEA51BB2D99FAECFC7827 /* kafe_dome.ktx2 */; };
 		B4D551AB9A70290D311B301D /* MoodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B636B77CAACF1B71EC5BFA7 /* MoodCard.swift */; };
+		B6F1F1984B2CC842AFB30ADB /* loft_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 13961F48966772363BEA2E78 /* loft_props.ktx2 */; };
 		B7362FE35F70041B14CE2B10 /* QALogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31553DB72F29857AC988986 /* QALogger.swift */; };
+		B913E63413EDE796424508C2 /* iskele_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 01B6330C832A35C2D1BB92A6 /* iskele_ibl.ktx */; };
 		BB8B076B9D651317984024C9 /* ProcessMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */; };
 		BCD88E9167C2B2A26540F9DA /* 02_Chirp3-HD-Achernar.wav in Resources */ = {isa = PBXBuildFile; fileRef = 99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */; };
+		BEBFEAB29DE3D6B6C0BDF046 /* galeri_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 50A381006E6CABC3ADE04654 /* galeri_props_cover.ktx2 */; };
+		BEC281B484D81B3A2A624E05 /* iskele_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = BEFB1855B5532960104F652F /* iskele_props_cover.ktx2 */; };
+		C094366B73F5AAA47BE3DB18 /* iskele_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 3A1DDBE85D925D82F09DCA49 /* iskele_floor.ktx2 */; };
+		C1E5F12D7335337D3F54537C /* iskele.place in Resources */ = {isa = PBXBuildFile; fileRef = 33233AC1618A5E9085EEEFC6 /* iskele.place */; };
 		C312BBC11442D0031AF93513 /* 11_af_heart_3.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */; };
+		C4240D17BFF25CC8CF976831 /* body_color.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 6110B34C45B08BE4EEADDDCB /* body_color.ktx2 */; };
+		C4F82572D1B3FBD1A72798F5 /* sokak_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DC01F2CA28807D291E3FEC86 /* sokak_thumb.jpg */; };
+		C82CA2AD96511770A2504554 /* iskele_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 5FD309088F2D48ECC818F70B /* iskele_props_surface.ktx2 */; };
 		C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 84D0320553BBAA8C7825FD6A /* mouth.filamat */; };
 		CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FF634161E185F9719CE054BE /* uvs.f32 */; };
+		CBE3B3B1BB3EFAF595ECFECE /* loft_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = DFD8C184A2E21D3015EABD33 /* loft_shine.ktx */; };
+		CC7E37FECEBD6CADD881B835 /* sokak.scene in Resources */ = {isa = PBXBuildFile; fileRef = 3865BCE3DEBED198AF9F7CB2 /* sokak.scene */; };
 		CDB75EDBF82E752EB6B327BE /* head_scan.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8BE70DF90B46A1D3D66C797C /* head_scan.cpp */; };
 		CEE2661E8D762A2B6C509681 /* ofis_ibl.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 4D611933520825612E7D1F53 /* ofis_ibl.ktx */; };
 		CF3A880BEC7C0AF7A6FF7464 /* blendshapes.txt in Resources */ = {isa = PBXBuildFile; fileRef = 220F1FC4F9A2780108535A52 /* blendshapes.txt */; };
 		D1169F067E7DD3F0EA62CF1F /* hairscan.filamat in Resources */ = {isa = PBXBuildFile; fileRef = DAA3E00ED4B67481C166C91B /* hairscan.filamat */; };
 		D38DBE410D62271836EF068D /* Timings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F408B28DE77642D2E2B1196 /* Timings.swift */; };
+		D42332DCE61802F7C88138BE /* sokak_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = CC35EE4B2F828CB80AF52AED /* sokak_props.ktx2 */; };
+		D4A1F144C1B6A049BD2AEDB6 /* body_jersey.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 030ABEDFAB9C7F485EA33039 /* body_jersey.ktx2 */; };
 		D6243416E21035CC21162419 /* film.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3105A6C972697CB43D285664 /* film.cpp */; };
+		D64503B54EDAC08016A92034 /* loft.scene in Resources */ = {isa = PBXBuildFile; fileRef = AC4DD61073C4DD7D5C6C5005 /* loft.scene */; };
+		DA12D28D78CE56DAA0686FE7 /* galeri_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B4274E3B9981EE0D0709F113 /* galeri_thumb.jpg */; };
 		DBF24052DC46796A468D87E1 /* 08_Studio-O.wav in Resources */ = {isa = PBXBuildFile; fileRef = 71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */; };
+		DCA650DB65187B0C1CCC607E /* kafe.scene in Resources */ = {isa = PBXBuildFile; fileRef = 17FDA6C90F7FDE193378A7EB /* kafe.scene */; };
+		DED22059AC28293126DB159A /* loft_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 9038D93DE8771755E25FD997 /* loft_floor.ktx2 */; };
+		DF41C845E4734C05F23358D0 /* kafe.place in Resources */ = {isa = PBXBuildFile; fileRef = 27605286C40C8756525EDF01 /* kafe.place */; };
+		E00482D11E08710DA35DAD14 /* iskele_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = F02C38E1865AAC370583E158 /* iskele_floor_cover.ktx2 */; };
 		E1A11A9FF48DB9245E7007B1 /* head_cameras.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DBDD903134F51F3CD7F644E8 /* head_cameras.cpp */; };
+		E1BA6E9BEDCF8561235E245F /* galeri_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = EA25BAB5F7FC75F54187D816 /* galeri_probes.bin */; };
+		E265081E3BAD8F632BC8509E /* galeri_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 08B0041847C02CA5215DA773 /* galeri_mesh.bin */; };
 		E27C0E7C7A27E9F94341E61E /* AudioProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */; };
 		E2AAB45AA3C331621BF562E3 /* head_track.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 19EA16364F9B0F3F13D8A5FC /* head_track.cpp */; };
 		E30C581FAF988B157DBAF372 /* MakeAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */; };
 		E3F07F618159EBD07A2571FE /* Paths.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E13984D438FE5BEC9CB8DB /* Paths.swift */; };
+		E688DEFF48E0337214CD774B /* ofis_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 323488B17B92364AD145F069 /* ofis_thumb.jpg */; };
+		E6E1DA15DE25027CE532407A /* sokak_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = EFC7000C7F19D6935D72D176 /* sokak_props_surface.ktx2 */; };
+		E96532A1F326BE232EC2E030 /* kafe_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 1E6D735B678F6DF902B013AC /* kafe_shine.ktx */; };
 		EB31992766D3C0C3216A19DF /* deltas.f32 in Resources */ = {isa = PBXBuildFile; fileRef = 3C1A5F93CA78F04E73840328 /* deltas.f32 */; };
+		EB5EBB7388BF87A5C03B3320 /* galeri_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 83EC6E32FA3A9E4478E4AA01 /* galeri_shine.ktx */; };
 		EDF278522BE2CB071A91A039 /* dis.scene in Resources */ = {isa = PBXBuildFile; fileRef = C3184E60D75DF945225304A7 /* dis.scene */; };
+		F01AD34EDCDF033BECC93E52 /* iskele_floor_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 0E3D968E90359F8C9ECC07AC /* iskele_floor_surface.ktx2 */; };
 		F2FC264E264A8AA64E582CBD /* SpeechCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C7A053D74B73C8AB42BEAA /* SpeechCard.swift */; };
+		F5C362345801E1AF804B6E2F /* kafe_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 341BFCE5284A0E17D2E415E1 /* kafe_thumb.jpg */; };
 		F9B032A0479E9D5E92483CA2 /* lash.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 648D311B4343407FB58B9DCB /* lash.filamat */; };
 		FA163BA24F7D8724D2782739 /* fixture.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C45A0E2DCD76320D95D95AB6 /* fixture.cpp */; };
+		FC505F918699F45FD32C895F /* BodyCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F1321901FADEF02F297040 /* BodyCard.swift */; };
 		FE0699F2C4F5B1106F35332A /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */; };
+		FE1A9FF9B65AF6BDE0697EA4 /* speech_model_v2.pack in Resources */ = {isa = PBXBuildFile; fileRef = E95B61FC3B3691564433B92E /* speech_model_v2.pack */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		01B6330C832A35C2D1BB92A6 /* iskele_ibl.ktx */ = {isa = PBXFileReference; path = iskele_ibl.ktx; sourceTree = "<group>"; };
 		0288D4745AAA0AAFD43F3750 /* 01_Chirp3-HD-Leda.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "01_Chirp3-HD-Leda.closures.json"; sourceTree = "<group>"; };
 		02BF1C0CE489201F8CEA7D6B /* indices.u32 */ = {isa = PBXFileReference; path = indices.u32; sourceTree = "<group>"; };
+		030ABEDFAB9C7F485EA33039 /* body_jersey.ktx2 */ = {isa = PBXFileReference; path = body_jersey.ktx2; sourceTree = "<group>"; };
 		03AD099201BD218710D58252 /* tear.filamat */ = {isa = PBXFileReference; path = tear.filamat; sourceTree = "<group>"; };
+		04C896E042BF2002EC503629 /* loft_floor_surface.ktx2 */ = {isa = PBXFileReference; path = loft_floor_surface.ktx2; sourceTree = "<group>"; };
 		05424616B69E3A391CB87846 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		054F1819F4D59A78670B5E94 /* parts.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = parts.txt; sourceTree = "<group>"; };
 		073DD530946D961F843306C9 /* skin.filamat */ = {isa = PBXFileReference; path = skin.filamat; sourceTree = "<group>"; };
+		0789CF57764CB399D5AFDDA0 /* loft.place */ = {isa = PBXFileReference; path = loft.place; sourceTree = "<group>"; };
+		079FE01DA0D21381659F4C22 /* kafe_ibl.ktx */ = {isa = PBXFileReference; path = kafe_ibl.ktx; sourceTree = "<group>"; };
+		08B0041847C02CA5215DA773 /* galeri_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = galeri_mesh.bin; sourceTree = "<group>"; };
 		0B2988A3168EEBAF9CD88194 /* avatar_core_film.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_film.h; sourceTree = "<group>"; };
+		0E3D968E90359F8C9ECC07AC /* iskele_floor_surface.ktx2 */ = {isa = PBXFileReference; path = iskele_floor_surface.ktx2; sourceTree = "<group>"; };
 		0EE90D4401DF886A6AB30727 /* AvatarLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarLibrary.swift; sourceTree = "<group>"; };
+		0F536781329E5FDF3C396316 /* placeleaf.filamat */ = {isa = PBXFileReference; path = placeleaf.filamat; sourceTree = "<group>"; };
+		117886914C7D48017F7AF509 /* iskele_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = iskele_mesh.bin; sourceTree = "<group>"; };
 		11802D6170ADBC01A3668409 /* 03_Chirp3-HD-Sulafat.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "03_Chirp3-HD-Sulafat.closures.json"; sourceTree = "<group>"; };
+		13961F48966772363BEA2E78 /* loft_props.ktx2 */ = {isa = PBXFileReference; path = loft_props.ktx2; sourceTree = "<group>"; };
 		13C4B784D5826A01751BE290 /* speech_model_v1.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = speech_model_v1.txt; sourceTree = "<group>"; };
 		163F16B905BD6325198352E4 /* avatar_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_core.cpp; sourceTree = "<group>"; };
+		17FDA6C90F7FDE193378A7EB /* kafe.scene */ = {isa = PBXFileReference; path = kafe.scene; sourceTree = "<group>"; };
+		1881F15635BB7B5FEEBABC6E /* iskele_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = iskele_thumb.jpg; sourceTree = "<group>"; };
 		19EA16364F9B0F3F13D8A5FC /* head_track.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_track.cpp; sourceTree = "<group>"; };
+		1B45923B7339443AD52D8503 /* loft_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = loft_mesh.bin; sourceTree = "<group>"; };
 		1CCC1C6D3D07383E6057FEEC /* 04_Chirp3-HD-Erinome.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "04_Chirp3-HD-Erinome.wav"; sourceTree = "<group>"; };
+		1E0B3CC1D2F0387A270BE5EC /* kafe_props.ktx2 */ = {isa = PBXFileReference; path = kafe_props.ktx2; sourceTree = "<group>"; };
+		1E6D735B678F6DF902B013AC /* kafe_shine.ktx */ = {isa = PBXFileReference; path = kafe_shine.ktx; sourceTree = "<group>"; };
 		1E935C64197D419BEA9E4D16 /* ev.scene */ = {isa = PBXFileReference; path = ev.scene; sourceTree = "<group>"; };
 		1ED922A3AAE93B1E2421D31E /* SceneLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneLight.swift; sourceTree = "<group>"; };
 		220F1FC4F9A2780108535A52 /* blendshapes.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = blendshapes.txt; sourceTree = "<group>"; };
+		23A81E9F268E79E57A8AA493 /* iskele_props.ktx2 */ = {isa = PBXFileReference; path = iskele_props.ktx2; sourceTree = "<group>"; };
+		27460AEFB3AAABD058AA5C84 /* body.filamat */ = {isa = PBXFileReference; path = body.filamat; sourceTree = "<group>"; };
+		27605286C40C8756525EDF01 /* kafe.place */ = {isa = PBXFileReference; path = kafe.place; sourceTree = "<group>"; };
 		28A5E79916C84963405FB69D /* avatar_core_control.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_control.h; sourceTree = "<group>"; };
 		290CAB3CAA3BE24730D08076 /* 10_Wavenet-F.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "10_Wavenet-F.wav"; sourceTree = "<group>"; };
+		290CE56319B6B858276074AB /* galeri.place */ = {isa = PBXFileReference; path = galeri.place; sourceTree = "<group>"; };
 		2A8552E0199CE45C9843D3B4 /* MakeAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakeAvatarView.swift; sourceTree = "<group>"; };
 		2BDEE73A98717E7ABB234BB9 /* avatar_core_capture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_capture.h; sourceTree = "<group>"; };
 		2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessMeter.swift; sourceTree = "<group>"; };
 		2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		2F55133D142D24F80F53EA11 /* galeri_floor_surface.ktx2 */ = {isa = PBXFileReference; path = galeri_floor_surface.ktx2; sourceTree = "<group>"; };
 		30BDDF27991BF7771E857273 /* lidshade.filamat */ = {isa = PBXFileReference; path = lidshade.filamat; sourceTree = "<group>"; };
 		3105A6C972697CB43D285664 /* film.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = film.cpp; sourceTree = "<group>"; };
+		3166F045513353633EF8085E /* studyo_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = studyo_thumb.jpg; sourceTree = "<group>"; };
+		323488B17B92364AD145F069 /* ofis_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = ofis_thumb.jpg; sourceTree = "<group>"; };
+		3317339AE059229894073C33 /* moves.u8 */ = {isa = PBXFileReference; path = moves.u8; sourceTree = "<group>"; };
+		33233AC1618A5E9085EEEFC6 /* iskele.place */ = {isa = PBXFileReference; path = iskele.place; sourceTree = "<group>"; };
+		341BFCE5284A0E17D2E415E1 /* kafe_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = kafe_thumb.jpg; sourceTree = "<group>"; };
+		3479E331544A371AC6EA560C /* body_folds.u8 */ = {isa = PBXFileReference; path = body_folds.u8; sourceTree = "<group>"; };
+		3555EDF084F92B4BE079E97A /* galeri_ibl.ktx */ = {isa = PBXFileReference; path = galeri_ibl.ktx; sourceTree = "<group>"; };
+		360E34A0915C0C66BF02D14E /* kafe_props_cover.ktx2 */ = {isa = PBXFileReference; path = kafe_props_cover.ktx2; sourceTree = "<group>"; };
+		3865BCE3DEBED198AF9F7CB2 /* sokak.scene */ = {isa = PBXFileReference; path = sokak.scene; sourceTree = "<group>"; };
 		3877D1A921DA2B51F59203E1 /* eye.filamat */ = {isa = PBXFileReference; path = eye.filamat; sourceTree = "<group>"; };
+		3A1DDBE85D925D82F09DCA49 /* iskele_floor.ktx2 */ = {isa = PBXFileReference; path = iskele_floor.ktx2; sourceTree = "<group>"; };
+		3B99B84B181E058FA4DB3067 /* kafe_floor_surface.ktx2 */ = {isa = PBXFileReference; path = kafe_floor_surface.ktx2; sourceTree = "<group>"; };
 		3C1A5F93CA78F04E73840328 /* deltas.f32 */ = {isa = PBXFileReference; path = deltas.f32; sourceTree = "<group>"; };
+		3E7FA58D51B4EC41DFACA7BE /* loft_ibl.ktx */ = {isa = PBXFileReference; path = loft_ibl.ktx; sourceTree = "<group>"; };
+		3F4BBC26DE1674238E13936D /* iskele_shine.ktx */ = {isa = PBXFileReference; path = iskele_shine.ktx; sourceTree = "<group>"; };
 		40A5859B4D8819F402D1AB0B /* 01_Chirp3-HD-Leda.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "01_Chirp3-HD-Leda.wav"; sourceTree = "<group>"; };
 		41EEFB30C333F3E4A2447067 /* lidback.filamat */ = {isa = PBXFileReference; path = lidback.filamat; sourceTree = "<group>"; };
 		44D5FD89E3120CF6D70A6AF9 /* SpeechDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDriver.swift; sourceTree = "<group>"; };
+		4582C1A9298A82B7BA2E7DE7 /* sokak_props_cover.ktx2 */ = {isa = PBXFileReference; path = sokak_props_cover.ktx2; sourceTree = "<group>"; };
 		45BAD2B6D25DE0B197FF6325 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		46992ADE560D6C9019723F38 /* dis_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = dis_thumb.jpg; sourceTree = "<group>"; };
 		46C4AFB35F5E7738A0CE65F9 /* SceneCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneCards.swift; sourceTree = "<group>"; };
 		48F8DED975E0F34851A5E4E1 /* FaceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceController.swift; sourceTree = "<group>"; };
 		49E18180532B9222E7C002EA /* PerformanceCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceCard.swift; sourceTree = "<group>"; };
+		4B3A3F527CBBE177D2F29ABC /* iskele.scene */ = {isa = PBXFileReference; path = iskele.scene; sourceTree = "<group>"; };
 		4C7426DEFA64BA7617524BAA /* lashes.u8 */ = {isa = PBXFileReference; path = lashes.u8; sourceTree = "<group>"; };
 		4D611933520825612E7D1F53 /* ofis_ibl.ktx */ = {isa = PBXFileReference; path = ofis_ibl.ktx; sourceTree = "<group>"; };
 		4F27795C5508679673EFA8B8 /* 09_Wavenet-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "09_Wavenet-G.wav"; sourceTree = "<group>"; };
 		4F68BFEC35324F084D0EB5CB /* speech_model_v1.pack */ = {isa = PBXFileReference; path = speech_model_v1.pack; sourceTree = "<group>"; };
 		5002B7EE821D753E6C9A4624 /* AvatarDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarDetailsView.swift; sourceTree = "<group>"; };
+		50A381006E6CABC3ADE04654 /* galeri_props_cover.ktx2 */ = {isa = PBXFileReference; path = galeri_props_cover.ktx2; sourceTree = "<group>"; };
+		528790870681BD087223E7F6 /* loft_floor_cover.ktx2 */ = {isa = PBXFileReference; path = loft_floor_cover.ktx2; sourceTree = "<group>"; };
+		52C4DC5416DFF4A1960765BC /* kafe_props_surface.ktx2 */ = {isa = PBXFileReference; path = kafe_props_surface.ktx2; sourceTree = "<group>"; };
 		53E182C86C057C283D2F4B17 /* speech_model.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = speech_model.txt; sourceTree = "<group>"; };
+		547E0F899023EB13E6B7CF55 /* sokak_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = sokak_mesh.bin; sourceTree = "<group>"; };
+		568A740550E8711EEE2C7A5D /* loft_props_cover.ktx2 */ = {isa = PBXFileReference; path = loft_props_cover.ktx2; sourceTree = "<group>"; };
 		56AE566110B37CFF794BC2D2 /* avatar_core_hair.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_hair.h; sourceTree = "<group>"; };
 		599D6A5DEFAE10BD505F6FE1 /* AvatarDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarDriver.swift; sourceTree = "<group>"; };
 		5D5BEC82D1E6071029A1AD1B /* studyo.scene */ = {isa = PBXFileReference; path = studyo.scene; sourceTree = "<group>"; };
+		5FD309088F2D48ECC818F70B /* iskele_props_surface.ktx2 */ = {isa = PBXFileReference; path = iskele_props_surface.ktx2; sourceTree = "<group>"; };
 		604206E994E2437C19227FFE /* capture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = capture.cpp; sourceTree = "<group>"; };
+		6110B34C45B08BE4EEADDDCB /* body_color.ktx2 */ = {isa = PBXFileReference; path = body_color.ktx2; sourceTree = "<group>"; };
 		613E54275C1F05B2B94B50B8 /* speech_model.pack */ = {isa = PBXFileReference; path = speech_model.pack; sourceTree = "<group>"; };
 		6188CB11D08E7E1FA057F1D3 /* avatar_core_quality.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_quality.h; sourceTree = "<group>"; };
 		648D311B4343407FB58B9DCB /* lash.filamat */ = {isa = PBXFileReference; path = lash.filamat; sourceTree = "<group>"; };
 		654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "05_Neural2-G.closures.json"; sourceTree = "<group>"; };
+		670E7F23A3923BD5D058E68A /* sokak_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = sokak_probes.bin; sourceTree = "<group>"; };
 		68CD50529F64874386550675 /* 07_News-K.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "07_News-K.closures.json"; sourceTree = "<group>"; };
 		692794D2EF5A3FEFB1E76792 /* blendshape_names.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = blendshape_names.json; sourceTree = "<group>"; };
+		69D7E5BCFDA1D05F563F1E3F /* GameKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameKeys.swift; sourceTree = "<group>"; };
 		6B636B77CAACF1B71EC5BFA7 /* MoodCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodCard.swift; sourceTree = "<group>"; };
+		6CB03E11C9B920DBBD0C057C /* galeri_props.ktx2 */ = {isa = PBXFileReference; path = galeri_props.ktx2; sourceTree = "<group>"; };
 		6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = 11_af_heart_3.wav; sourceTree = "<group>"; };
 		6D7AFCE544C5F6E6A47D8FA8 /* 05_Neural2-G.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "05_Neural2-G.wav"; sourceTree = "<group>"; };
 		6DF9F7EE4116A5C963CEFC64 /* avatar_core_speech.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_speech.h; sourceTree = "<group>"; };
@@ -188,10 +324,15 @@
 		71FA6FA2728B74BC198EFD5F /* 08_Studio-O.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "08_Studio-O.wav"; sourceTree = "<group>"; };
 		7A29099BF56F944863EF7730 /* 02_Chirp3-HD-Achernar.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "02_Chirp3-HD-Achernar.closures.json"; sourceTree = "<group>"; };
 		7B781DA34100E38310125DB9 /* FilamentBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = FilamentBridge.mm; sourceTree = "<group>"; };
+		7B804DEFC0EAA715140A66E1 /* galeri_props_surface.ktx2 */ = {isa = PBXFileReference; path = galeri_props_surface.ktx2; sourceTree = "<group>"; };
+		7C9B1AC0A1D62FB740FE1495 /* iskele_dome.ktx2 */ = {isa = PBXFileReference; path = iskele_dome.ktx2; sourceTree = "<group>"; };
 		7CAB9EAB981D0F8825E988F5 /* avatar_core_fixture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_fixture.h; sourceTree = "<group>"; };
 		7D9912A7DF02CE413C605853 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
+		7E6DDA8FE54B0E46AE9BAFB7 /* body_twill.ktx2 */ = {isa = PBXFileReference; path = body_twill.ktx2; sourceTree = "<group>"; };
+		7FD9999EBBD17F26C03EB7E9 /* loft_props_surface.ktx2 */ = {isa = PBXFileReference; path = loft_props_surface.ktx2; sourceTree = "<group>"; };
 		80F13B8C9DBDC7F11044F7B5 /* PerformanceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceModel.swift; sourceTree = "<group>"; };
 		8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "10_Wavenet-F.closures.json"; sourceTree = "<group>"; };
+		83EC6E32FA3A9E4478E4AA01 /* galeri_shine.ktx */ = {isa = PBXFileReference; path = galeri_shine.ktx; sourceTree = "<group>"; };
 		84D0320553BBAA8C7825FD6A /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
 		8757E89BBC9FFC2167260851 /* skin_grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = skin_grain.cpp; sourceTree = "<group>"; };
 		8A04EA4287F774487AADACF0 /* ao.u8 */ = {isa = PBXFileReference; path = ao.u8; sourceTree = "<group>"; };
@@ -199,7 +340,10 @@
 		8BE70DF90B46A1D3D66C797C /* head_scan.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_scan.cpp; sourceTree = "<group>"; };
 		8D88131F3869555074794899 /* avatar.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar.cpp; sourceTree = "<group>"; };
 		8F408B28DE77642D2E2B1196 /* Timings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timings.swift; sourceTree = "<group>"; };
+		9038D93DE8771755E25FD997 /* loft_floor.ktx2 */ = {isa = PBXFileReference; path = loft_floor.ktx2; sourceTree = "<group>"; };
 		91479ADEE9BB9E76660A209B /* MeshPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshPanel.swift; sourceTree = "<group>"; };
+		91B12EF82994742F1BF2AF35 /* ev_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = ev_thumb.jpg; sourceTree = "<group>"; };
+		9213D59C69497E2C1BD66543 /* galeri.scene */ = {isa = PBXFileReference; path = galeri.scene; sourceTree = "<group>"; };
 		92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioProcessor.swift; sourceTree = "<group>"; };
 		93701DFB7605C502F1627A30 /* FilamentBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FilamentBridge.h; sourceTree = "<group>"; };
 		93C7A053D74B73C8AB42BEAA /* SpeechCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechCard.swift; sourceTree = "<group>"; };
@@ -208,28 +352,53 @@
 		994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBrows.swift; sourceTree = "<group>"; };
 		99B1F6FEF0A3C54D4EFD207E /* 02_Chirp3-HD-Achernar.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "02_Chirp3-HD-Achernar.wav"; sourceTree = "<group>"; };
 		9ACA7023AF6DEEB423AC3D21 /* avatar_core_make.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_make.h; sourceTree = "<group>"; };
+		9E082E8A978485915557BDE4 /* iskele_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = iskele_probes.bin; sourceTree = "<group>"; };
+		9EDDEA51BB2D99FAECFC7827 /* kafe_dome.ktx2 */ = {isa = PBXFileReference; path = kafe_dome.ktx2; sourceTree = "<group>"; };
+		A0B2DD08D8D78638F0757405 /* speech_model_v2.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = speech_model_v2.txt; sourceTree = "<group>"; };
 		A206A13E358E63FC62E7D384 /* head_hair.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_hair.cpp; sourceTree = "<group>"; };
+		A2E61D3EE5F9764BE2D6D113 /* kafe_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = kafe_mesh.bin; sourceTree = "<group>"; };
+		A36A9D48A1CE8551445DBFC3 /* kafe_floor.ktx2 */ = {isa = PBXFileReference; path = kafe_floor.ktx2; sourceTree = "<group>"; };
 		A7D6085C1A87C1A7A5321ED9 /* control.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = control.cpp; sourceTree = "<group>"; };
 		A8EF73EC414B6EE091E73045 /* FaceInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceInputs.swift; sourceTree = "<group>"; };
 		A924C32A85889C7A320FDF67 /* SpeechModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechModel.swift; sourceTree = "<group>"; };
+		A9AEC1E3F0B6C7A0B9066CBA /* sokak_dome.ktx2 */ = {isa = PBXFileReference; path = sokak_dome.ktx2; sourceTree = "<group>"; };
 		AA247F99BC8275C9EE17D4D0 /* lashes.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = lashes.txt; sourceTree = "<group>"; };
+		AA807B5B300BDB5264D76A01 /* loft_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = loft_probes.bin; sourceTree = "<group>"; };
 		AB4CC8E120EE0ED05E3DD458 /* caught.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = caught.h; sourceTree = "<group>"; };
+		ABDD8F56E77C09B27CDC86B5 /* loft_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = loft_thumb.jpg; sourceTree = "<group>"; };
+		AC2BD9404B8D78EC67DA760C /* ground.filamat */ = {isa = PBXFileReference; path = ground.filamat; sourceTree = "<group>"; };
+		AC4DD61073C4DD7D5C6C5005 /* loft.scene */ = {isa = PBXFileReference; path = loft.scene; sourceTree = "<group>"; };
+		AD80717D409385F54A2C79DA /* galeri_floor_cover.ktx2 */ = {isa = PBXFileReference; path = galeri_floor_cover.ktx2; sourceTree = "<group>"; };
+		AE6C1C867B1E1B50080D73F0 /* body_normal.ktx2 */ = {isa = PBXFileReference; path = body_normal.ktx2; sourceTree = "<group>"; };
 		AED7DE6611377837AB1EA684 /* avatar_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core.h; sourceTree = "<group>"; };
 		AF858830D1F0F38014E787E7 /* AvatarStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStudioView.swift; sourceTree = "<group>"; };
+		B0BA56EDD714E1E676ABFA92 /* kafe_floor_cover.ktx2 */ = {isa = PBXFileReference; path = kafe_floor_cover.ktx2; sourceTree = "<group>"; };
+		B3E3A7448CF69088C563A88F /* sokak_floor_surface.ktx2 */ = {isa = PBXFileReference; path = sokak_floor_surface.ktx2; sourceTree = "<group>"; };
+		B4274E3B9981EE0D0709F113 /* galeri_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = galeri_thumb.jpg; sourceTree = "<group>"; };
+		B85AF1361652A3FD923804F8 /* body.u8 */ = {isa = PBXFileReference; path = body.u8; sourceTree = "<group>"; };
 		B86703345323CE798E18A65D /* head_common.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = head_common.h; sourceTree = "<group>"; };
 		B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCamera.swift; sourceTree = "<group>"; };
+		BE0F2D030440AB54137CD499 /* galeri_floor.ktx2 */ = {isa = PBXFileReference; path = galeri_floor.ktx2; sourceTree = "<group>"; };
 		BED74E8A902ABAB2114E9961 /* 03_Chirp3-HD-Sulafat.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "03_Chirp3-HD-Sulafat.wav"; sourceTree = "<group>"; };
+		BEFB1855B5532960104F652F /* iskele_props_cover.ktx2 */ = {isa = PBXFileReference; path = iskele_props_cover.ktx2; sourceTree = "<group>"; };
 		C04E536F640D1A644A8B8AA7 /* avatar_renderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_renderer.h; sourceTree = "<group>"; };
+		C1B4A9C97FE004D708207F9D /* sokak_floor_cover.ktx2 */ = {isa = PBXFileReference; path = sokak_floor_cover.ktx2; sourceTree = "<group>"; };
+		C1F1321901FADEF02F297040 /* BodyCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCard.swift; sourceTree = "<group>"; };
+		C27337C44FF4760C94289E24 /* sokak_shine.ktx */ = {isa = PBXFileReference; path = sokak_shine.ktx; sourceTree = "<group>"; };
 		C2F1099E468D1DA238206582 /* avatar_core_avatar.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_avatar.h; sourceTree = "<group>"; };
 		C3184E60D75DF945225304A7 /* dis.scene */ = {isa = PBXFileReference; path = dis.scene; sourceTree = "<group>"; };
 		C3AA700FE2EFEC1A0463CE96 /* 09_Wavenet-G.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "09_Wavenet-G.closures.json"; sourceTree = "<group>"; };
 		C40FA5EE8E031CC9191342E0 /* MelSpectromConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MelSpectromConverter.swift; sourceTree = "<group>"; };
 		C45A0E2DCD76320D95D95AB6 /* fixture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = fixture.cpp; sourceTree = "<group>"; };
+		C4718CF3B86418FA5ED56F30 /* sokak_floor.ktx2 */ = {isa = PBXFileReference; path = sokak_floor.ktx2; sourceTree = "<group>"; };
 		C534029A952271C5358923D6 /* rig.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = rig.txt; sourceTree = "<group>"; };
 		C5A7304A583CB0DECAE92C25 /* ofis.scene */ = {isa = PBXFileReference; path = ofis.scene; sourceTree = "<group>"; };
 		C5ECFAE1120D8B8C0B26F41A /* mesh.filamat */ = {isa = PBXFileReference; path = mesh.filamat; sourceTree = "<group>"; };
+		C6E16A505DC61371B9117F5C /* body.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = body.txt; sourceTree = "<group>"; };
 		C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarScene.swift; sourceTree = "<group>"; };
+		CB9F9AF47603C366A0D87186 /* place.filamat */ = {isa = PBXFileReference; path = place.filamat; sourceTree = "<group>"; };
 		CBF5EAA7DE9BF2A3C755C2B0 /* avatar_renderer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = avatar_renderer.cpp; sourceTree = "<group>"; };
+		CC35EE4B2F828CB80AF52AED /* sokak_props.ktx2 */ = {isa = PBXFileReference; path = sokak_props.ktx2; sourceTree = "<group>"; };
 		CC6CEF48FF0B60A6A35790C7 /* ofis_sky.ktx */ = {isa = PBXFileReference; path = ofis_sky.ktx; sourceTree = "<group>"; };
 		CE54ACE112CAB3161BC093F6 /* StudioModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioModel.swift; sourceTree = "<group>"; };
 		CEE07EAB204001BD2C2573A7 /* dis_ibl.ktx */ = {isa = PBXFileReference; path = dis_ibl.ktx; sourceTree = "<group>"; };
@@ -242,12 +411,18 @@
 		DAA8657E5A6A4B2AA2B62F4F /* speech.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = speech.cpp; sourceTree = "<group>"; };
 		DB32F89AB7EDFB375398B8B4 /* StudioParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioParts.swift; sourceTree = "<group>"; };
 		DBDD903134F51F3CD7F644E8 /* head_cameras.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_cameras.cpp; sourceTree = "<group>"; };
+		DC01F2CA28807D291E3FEC86 /* sokak_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = sokak_thumb.jpg; sourceTree = "<group>"; };
+		DFB440655604C98FBA465FF8 /* kafe_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = kafe_probes.bin; sourceTree = "<group>"; };
+		DFD8C184A2E21D3015EABD33 /* loft_shine.ktx */ = {isa = PBXFileReference; path = loft_shine.ktx; sourceTree = "<group>"; };
 		DFFCA4F8EFDA7A11BE528AC3 /* dis_sky.ktx */ = {isa = PBXFileReference; path = dis_sky.ktx; sourceTree = "<group>"; };
 		E083E5C6668C14F24FEF0F62 /* ev_sky.ktx */ = {isa = PBXFileReference; path = ev_sky.ktx; sourceTree = "<group>"; };
 		E0A9ED4D5E7DFAF4411BC04B /* avatar_core_scan.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_scan.h; sourceTree = "<group>"; };
 		E31553DB72F29857AC988986 /* QALogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QALogger.swift; sourceTree = "<group>"; };
 		E65E589517DC8A9CBEB74516 /* head_hair.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = head_hair.h; sourceTree = "<group>"; };
 		E8AE2DC4CBEF1276B9BE778C /* 11_af_heart_3.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 11_af_heart_3.closures.json; sourceTree = "<group>"; };
+		E95B61FC3B3691564433B92E /* speech_model_v2.pack */ = {isa = PBXFileReference; path = speech_model_v2.pack; sourceTree = "<group>"; };
+		EA25BAB5F7FC75F54187D816 /* galeri_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = galeri_probes.bin; sourceTree = "<group>"; };
+		EABE0AB036DAD7ECA35C419C /* moves.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = moves.txt; sourceTree = "<group>"; };
 		EB6A72150AB4AC9073DFE627 /* 07_News-K.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "07_News-K.wav"; sourceTree = "<group>"; };
 		EBF6CAC00B4FD39F58840948 /* 06_Neural2-H.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "06_Neural2-H.wav"; sourceTree = "<group>"; };
 		ED28ED0F6F04F62902C18406 /* pack.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pack.h; sourceTree = "<group>"; };
@@ -255,12 +430,17 @@
 		EDC610864219DC020C86F281 /* 04_Chirp3-HD-Erinome.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "04_Chirp3-HD-Erinome.closures.json"; sourceTree = "<group>"; };
 		EDD9BC52582946B447DD731C /* 08_Studio-O.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "08_Studio-O.closures.json"; sourceTree = "<group>"; };
 		EF95095B6AE7B2A9A5F77291 /* WeightsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightsCard.swift; sourceTree = "<group>"; };
+		EFC7000C7F19D6935D72D176 /* sokak_props_surface.ktx2 */ = {isa = PBXFileReference; path = sokak_props_surface.ktx2; sourceTree = "<group>"; };
+		F02C38E1865AAC370583E158 /* iskele_floor_cover.ktx2 */ = {isa = PBXFileReference; path = iskele_floor_cover.ktx2; sourceTree = "<group>"; };
 		F0936B9CFDA87539BF38DF1D /* internal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = internal.h; sourceTree = "<group>"; };
 		F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStudioApp.swift; sourceTree = "<group>"; };
 		F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarRenderView.swift; sourceTree = "<group>"; };
 		F2C11C6FD6DEEFC5C86FC97A /* texture.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = texture.cpp; sourceTree = "<group>"; };
 		F71EE95777591E6C73B2B013 /* ev_ibl.ktx */ = {isa = PBXFileReference; path = ev_ibl.ktx; sourceTree = "<group>"; };
 		F823AC8ABB9C786F7846C869 /* hair.filamat */ = {isa = PBXFileReference; path = hair.filamat; sourceTree = "<group>"; };
+		FAF0414085CC48782503747D /* sokak.place */ = {isa = PBXFileReference; path = sokak.place; sourceTree = "<group>"; };
+		FD472046B41BC6FAAB110BB0 /* loft_dome.ktx2 */ = {isa = PBXFileReference; path = loft_dome.ktx2; sourceTree = "<group>"; };
+		FE1F0F665E9D2F7650FF9ED8 /* sokak_ibl.ktx */ = {isa = PBXFileReference; path = sokak_ibl.ktx; sourceTree = "<group>"; };
 		FF634161E185F9719CE054BE /* uvs.f32 */ = {isa = PBXFileReference; path = uvs.f32; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -282,6 +462,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0D9B183DF864FC9C3C4150C0 /* body */ = {
+			isa = PBXGroup;
+			children = (
+				6110B34C45B08BE4EEADDDCB /* body_color.ktx2 */,
+				3479E331544A371AC6EA560C /* body_folds.u8 */,
+				030ABEDFAB9C7F485EA33039 /* body_jersey.ktx2 */,
+				AE6C1C867B1E1B50080D73F0 /* body_normal.ktx2 */,
+				7E6DDA8FE54B0E46AE9BAFB7 /* body_twill.ktx2 */,
+				C6E16A505DC61371B9117F5C /* body.txt */,
+				B85AF1361652A3FD923804F8 /* body.u8 */,
+				EABE0AB036DAD7ECA35C419C /* moves.txt */,
+				3317339AE059229894073C33 /* moves.u8 */,
+			);
+			name = body;
+			path = ../assets/core/body;
+			sourceTree = "<group>";
+		};
 		12B412B0C4583E77379D53D6 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -298,17 +495,20 @@
 			isa = PBXGroup;
 			children = (
 				F5218DBB16BAE766866D1DAC /* Audio */,
+				0D9B183DF864FC9C3C4150C0 /* body */,
 				59708D11F10C6B1BF462DD96 /* config */,
 				6346DA745652EDEE66062B7C /* core */,
 				4ADB6F62F730AD0D1275DE95 /* filament_renderer */,
 				CE39F3BE7B27E245E0CAEA25 /* include */,
 				9E59CDC9D67F5ACA65F42F70 /* materials */,
+				D78E64414E940CC3A8DC2653 /* places */,
 				666CE923718FC424A3009963 /* render_ict */,
 				DEBEF095CB77CE74DF0BA8BC /* Resources */,
 				C16FE26C155BB56F988FE0A0 /* scenes */,
 				CA525353C5C154843C32DC52 /* Sources */,
 				12B412B0C4583E77379D53D6 /* Sources */,
 				C68EDBC41117532B45B46C46 /* speech_v1 */,
+				52501C3C1098BB922FF90761 /* speech_v2 */,
 				90C6367824946837B56F71FB /* src */,
 				27D7A80232BB596397257A7C /* Studio */,
 				5FEAA1F652F09392E72372D3 /* Frameworks */,
@@ -320,6 +520,7 @@
 			isa = PBXGroup;
 			children = (
 				599D6A5DEFAE10BD505F6FE1 /* AvatarDriver.swift */,
+				C1F1321901FADEF02F297040 /* BodyCard.swift */,
 				A8EF73EC414B6EE091E73045 /* FaceInputs.swift */,
 				D9413DF1BD874006C058A70B /* HeadMotionCard.swift */,
 				91479ADEE9BB9E76660A209B /* MeshPanel.swift */,
@@ -361,10 +562,20 @@
 			path = UI;
 			sourceTree = "<group>";
 		};
+		52501C3C1098BB922FF90761 /* speech_v2 */ = {
+			isa = PBXGroup;
+			children = (
+				E95B61FC3B3691564433B92E /* speech_model_v2.pack */,
+			);
+			name = speech_v2;
+			path = ../assets/models/speech_v2;
+			sourceTree = "<group>";
+		};
 		59708D11F10C6B1BF462DD96 /* config */ = {
 			isa = PBXGroup;
 			children = (
 				13C4B784D5826A01751BE290 /* speech_model_v1.txt */,
+				A0B2DD08D8D78638F0757405 /* speech_model_v2.txt */,
 			);
 			name = config;
 			path = ../config;
@@ -442,7 +653,9 @@
 		9E59CDC9D67F5ACA65F42F70 /* materials */ = {
 			isa = PBXGroup;
 			children = (
+				27460AEFB3AAABD058AA5C84 /* body.filamat */,
 				3877D1A921DA2B51F59203E1 /* eye.filamat */,
+				AC2BD9404B8D78EC67DA760C /* ground.filamat */,
 				F823AC8ABB9C786F7846C869 /* hair.filamat */,
 				DAA3E00ED4B67481C166C91B /* hairscan.filamat */,
 				648D311B4343407FB58B9DCB /* lash.filamat */,
@@ -450,6 +663,8 @@
 				30BDDF27991BF7771E857273 /* lidshade.filamat */,
 				C5ECFAE1120D8B8C0B26F41A /* mesh.filamat */,
 				84D0320553BBAA8C7825FD6A /* mouth.filamat */,
+				CB9F9AF47603C366A0D87186 /* place.filamat */,
+				0F536781329E5FDF3C396316 /* placeleaf.filamat */,
 				073DD530946D961F843306C9 /* skin.filamat */,
 				03AD099201BD218710D58252 /* tear.filamat */,
 			);
@@ -491,6 +706,7 @@
 				F130C967852C6E3E2C8B8772 /* AvatarRenderView.swift */,
 				C86E25804EAE4E8EF0A06C62 /* AvatarScene.swift */,
 				F0C7A475E0B2646C25A4BEC2 /* AvatarStudioApp.swift */,
+				69D7E5BCFDA1D05F563F1E3F /* GameKeys.swift */,
 				994EA95AB39F22C4D8FB8FD5 /* LiveBrows.swift */,
 				B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */,
 				D7E13984D438FE5BEC9CB8DB /* Paths.swift */,
@@ -518,6 +734,87 @@
 			);
 			name = include;
 			path = ../core/include;
+			sourceTree = "<group>";
+		};
+		D78E64414E940CC3A8DC2653 /* places */ = {
+			isa = PBXGroup;
+			children = (
+				46992ADE560D6C9019723F38 /* dis_thumb.jpg */,
+				91B12EF82994742F1BF2AF35 /* ev_thumb.jpg */,
+				AD80717D409385F54A2C79DA /* galeri_floor_cover.ktx2 */,
+				2F55133D142D24F80F53EA11 /* galeri_floor_surface.ktx2 */,
+				BE0F2D030440AB54137CD499 /* galeri_floor.ktx2 */,
+				3555EDF084F92B4BE079E97A /* galeri_ibl.ktx */,
+				08B0041847C02CA5215DA773 /* galeri_mesh.bin */,
+				EA25BAB5F7FC75F54187D816 /* galeri_probes.bin */,
+				50A381006E6CABC3ADE04654 /* galeri_props_cover.ktx2 */,
+				7B804DEFC0EAA715140A66E1 /* galeri_props_surface.ktx2 */,
+				6CB03E11C9B920DBBD0C057C /* galeri_props.ktx2 */,
+				83EC6E32FA3A9E4478E4AA01 /* galeri_shine.ktx */,
+				B4274E3B9981EE0D0709F113 /* galeri_thumb.jpg */,
+				290CE56319B6B858276074AB /* galeri.place */,
+				9213D59C69497E2C1BD66543 /* galeri.scene */,
+				7C9B1AC0A1D62FB740FE1495 /* iskele_dome.ktx2 */,
+				F02C38E1865AAC370583E158 /* iskele_floor_cover.ktx2 */,
+				0E3D968E90359F8C9ECC07AC /* iskele_floor_surface.ktx2 */,
+				3A1DDBE85D925D82F09DCA49 /* iskele_floor.ktx2 */,
+				01B6330C832A35C2D1BB92A6 /* iskele_ibl.ktx */,
+				117886914C7D48017F7AF509 /* iskele_mesh.bin */,
+				9E082E8A978485915557BDE4 /* iskele_probes.bin */,
+				BEFB1855B5532960104F652F /* iskele_props_cover.ktx2 */,
+				5FD309088F2D48ECC818F70B /* iskele_props_surface.ktx2 */,
+				23A81E9F268E79E57A8AA493 /* iskele_props.ktx2 */,
+				3F4BBC26DE1674238E13936D /* iskele_shine.ktx */,
+				1881F15635BB7B5FEEBABC6E /* iskele_thumb.jpg */,
+				33233AC1618A5E9085EEEFC6 /* iskele.place */,
+				4B3A3F527CBBE177D2F29ABC /* iskele.scene */,
+				9EDDEA51BB2D99FAECFC7827 /* kafe_dome.ktx2 */,
+				B0BA56EDD714E1E676ABFA92 /* kafe_floor_cover.ktx2 */,
+				3B99B84B181E058FA4DB3067 /* kafe_floor_surface.ktx2 */,
+				A36A9D48A1CE8551445DBFC3 /* kafe_floor.ktx2 */,
+				079FE01DA0D21381659F4C22 /* kafe_ibl.ktx */,
+				A2E61D3EE5F9764BE2D6D113 /* kafe_mesh.bin */,
+				DFB440655604C98FBA465FF8 /* kafe_probes.bin */,
+				360E34A0915C0C66BF02D14E /* kafe_props_cover.ktx2 */,
+				52C4DC5416DFF4A1960765BC /* kafe_props_surface.ktx2 */,
+				1E0B3CC1D2F0387A270BE5EC /* kafe_props.ktx2 */,
+				1E6D735B678F6DF902B013AC /* kafe_shine.ktx */,
+				341BFCE5284A0E17D2E415E1 /* kafe_thumb.jpg */,
+				27605286C40C8756525EDF01 /* kafe.place */,
+				17FDA6C90F7FDE193378A7EB /* kafe.scene */,
+				FD472046B41BC6FAAB110BB0 /* loft_dome.ktx2 */,
+				528790870681BD087223E7F6 /* loft_floor_cover.ktx2 */,
+				04C896E042BF2002EC503629 /* loft_floor_surface.ktx2 */,
+				9038D93DE8771755E25FD997 /* loft_floor.ktx2 */,
+				3E7FA58D51B4EC41DFACA7BE /* loft_ibl.ktx */,
+				1B45923B7339443AD52D8503 /* loft_mesh.bin */,
+				AA807B5B300BDB5264D76A01 /* loft_probes.bin */,
+				568A740550E8711EEE2C7A5D /* loft_props_cover.ktx2 */,
+				7FD9999EBBD17F26C03EB7E9 /* loft_props_surface.ktx2 */,
+				13961F48966772363BEA2E78 /* loft_props.ktx2 */,
+				DFD8C184A2E21D3015EABD33 /* loft_shine.ktx */,
+				ABDD8F56E77C09B27CDC86B5 /* loft_thumb.jpg */,
+				0789CF57764CB399D5AFDDA0 /* loft.place */,
+				AC4DD61073C4DD7D5C6C5005 /* loft.scene */,
+				323488B17B92364AD145F069 /* ofis_thumb.jpg */,
+				A9AEC1E3F0B6C7A0B9066CBA /* sokak_dome.ktx2 */,
+				C1B4A9C97FE004D708207F9D /* sokak_floor_cover.ktx2 */,
+				B3E3A7448CF69088C563A88F /* sokak_floor_surface.ktx2 */,
+				C4718CF3B86418FA5ED56F30 /* sokak_floor.ktx2 */,
+				FE1F0F665E9D2F7650FF9ED8 /* sokak_ibl.ktx */,
+				547E0F899023EB13E6B7CF55 /* sokak_mesh.bin */,
+				670E7F23A3923BD5D058E68A /* sokak_probes.bin */,
+				4582C1A9298A82B7BA2E7DE7 /* sokak_props_cover.ktx2 */,
+				EFC7000C7F19D6935D72D176 /* sokak_props_surface.ktx2 */,
+				CC35EE4B2F828CB80AF52AED /* sokak_props.ktx2 */,
+				C27337C44FF4760C94289E24 /* sokak_shine.ktx */,
+				DC01F2CA28807D291E3FEC86 /* sokak_thumb.jpg */,
+				FAF0414085CC48782503747D /* sokak.place */,
+				3865BCE3DEBED198AF9F7CB2 /* sokak.scene */,
+				3166F045513353633EF8085E /* studyo_thumb.jpg */,
+			);
+			name = places;
+			path = ../assets/core/places;
 			sourceTree = "<group>";
 		};
 		DEBEF095CB77CE74DF0BA8BC /* Resources */ = {
@@ -663,36 +960,124 @@
 				0E47CE21FE28547F4515FEEE /* ao.u8 in Resources */,
 				54E9D6D171ABA98F7C67FA06 /* blendshape_names.json in Resources */,
 				CF3A880BEC7C0AF7A6FF7464 /* blendshapes.txt in Resources */,
+				13F01A4088E60A2A087B701E /* body.filamat in Resources */,
+				1594E48EAEDC84B28890EC93 /* body.txt in Resources */,
+				64EC3BF2D09B09DFDE35ED88 /* body.u8 in Resources */,
+				C4240D17BFF25CC8CF976831 /* body_color.ktx2 in Resources */,
+				ABFC2C891F7F71B7ED1D9060 /* body_folds.u8 in Resources */,
+				D4A1F144C1B6A049BD2AEDB6 /* body_jersey.ktx2 in Resources */,
+				9A96EC12CE6126210168B8FA /* body_normal.ktx2 in Resources */,
+				2D638C7A28669FE6B7BA38D4 /* body_twill.ktx2 in Resources */,
 				EB31992766D3C0C3216A19DF /* deltas.f32 in Resources */,
 				EDF278522BE2CB071A91A039 /* dis.scene in Resources */,
 				92FD1257886256D272FF553D /* dis_ibl.ktx in Resources */,
 				491ECDB630DAFFC130D9321F /* dis_sky.ktx in Resources */,
+				7C9B9B74C2014A67EBCFC8C5 /* dis_thumb.jpg in Resources */,
 				29A65E57282DA8D6E0CA0C3A /* ev.scene in Resources */,
 				25C6E16194FC23CCCE6A85AC /* ev_ibl.ktx in Resources */,
 				93597BB62785891398CABA20 /* ev_sky.ktx in Resources */,
+				367585EA9DAB858E7D6017EF /* ev_thumb.jpg in Resources */,
 				3D7D5FDFE046B908FFC0D8FE /* eye.filamat in Resources */,
+				6CDD07D7030A0254DFC52EBD /* galeri.place in Resources */,
+				42AF756040AF4BF2BC8111D7 /* galeri.scene in Resources */,
+				5A0F0E6D29E9B232599E28BF /* galeri_floor.ktx2 in Resources */,
+				3C5D4298CAB3A5CA67BF5DA6 /* galeri_floor_cover.ktx2 in Resources */,
+				54865ED869E4035FD4990E77 /* galeri_floor_surface.ktx2 in Resources */,
+				2A88089E47908446AF0B237C /* galeri_ibl.ktx in Resources */,
+				E265081E3BAD8F632BC8509E /* galeri_mesh.bin in Resources */,
+				E1BA6E9BEDCF8561235E245F /* galeri_probes.bin in Resources */,
+				5CFAF42C55BCE74653EE906C /* galeri_props.ktx2 in Resources */,
+				BEBFEAB29DE3D6B6C0BDF046 /* galeri_props_cover.ktx2 in Resources */,
+				8035CD7B0C02617AF23644B9 /* galeri_props_surface.ktx2 in Resources */,
+				EB5EBB7388BF87A5C03B3320 /* galeri_shine.ktx in Resources */,
+				DA12D28D78CE56DAA0686FE7 /* galeri_thumb.jpg in Resources */,
+				811CF6FEE09FFD3F5614DA8A /* ground.filamat in Resources */,
 				31436F1FC7E99C4D88C2BBD4 /* hair.filamat in Resources */,
 				D1169F067E7DD3F0EA62CF1F /* hairscan.filamat in Resources */,
 				1F48AF81B84B5F256C239140 /* indices.u32 in Resources */,
+				C1E5F12D7335337D3F54537C /* iskele.place in Resources */,
+				64C2DB21F0D83CA0C40062FA /* iskele.scene in Resources */,
+				8C3AFD04D4777C3A101D5482 /* iskele_dome.ktx2 in Resources */,
+				C094366B73F5AAA47BE3DB18 /* iskele_floor.ktx2 in Resources */,
+				E00482D11E08710DA35DAD14 /* iskele_floor_cover.ktx2 in Resources */,
+				F01AD34EDCDF033BECC93E52 /* iskele_floor_surface.ktx2 in Resources */,
+				B913E63413EDE796424508C2 /* iskele_ibl.ktx in Resources */,
+				8786BB651D560BD5556A3E45 /* iskele_mesh.bin in Resources */,
+				0266F85C6921FFB3283DA3F8 /* iskele_probes.bin in Resources */,
+				864CCC3E26278E936623DC20 /* iskele_props.ktx2 in Resources */,
+				BEC281B484D81B3A2A624E05 /* iskele_props_cover.ktx2 in Resources */,
+				C82CA2AD96511770A2504554 /* iskele_props_surface.ktx2 in Resources */,
+				18A482211A7E263E117E86F7 /* iskele_shine.ktx in Resources */,
+				3EC0AAA0BDDCC6140C415111 /* iskele_thumb.jpg in Resources */,
+				DF41C845E4734C05F23358D0 /* kafe.place in Resources */,
+				DCA650DB65187B0C1CCC607E /* kafe.scene in Resources */,
+				B47566858C0699F61F5F9BC2 /* kafe_dome.ktx2 in Resources */,
+				96D4275FE14035D76AD6D357 /* kafe_floor.ktx2 in Resources */,
+				936FC94A5EE8F52AF09A4D28 /* kafe_floor_cover.ktx2 in Resources */,
+				154C1BE7D4FF67F544C19100 /* kafe_floor_surface.ktx2 in Resources */,
+				7BC3E550D515D500C531BC30 /* kafe_ibl.ktx in Resources */,
+				71D9BB70883479B92CA083F7 /* kafe_mesh.bin in Resources */,
+				AB8F861EF4A17DD0B970104B /* kafe_probes.bin in Resources */,
+				07E9BCA5D8A3EA730155BB13 /* kafe_props.ktx2 in Resources */,
+				3BF4CDF4428652E4711B68E3 /* kafe_props_cover.ktx2 in Resources */,
+				1748B7F72A21C670099C7753 /* kafe_props_surface.ktx2 in Resources */,
+				E96532A1F326BE232EC2E030 /* kafe_shine.ktx in Resources */,
+				F5C362345801E1AF804B6E2F /* kafe_thumb.jpg in Resources */,
 				F9B032A0479E9D5E92483CA2 /* lash.filamat in Resources */,
 				85E8A86A98560ABA8A9C6EF4 /* lashes.txt in Resources */,
 				9AF271106B09BB18DC9E14C4 /* lashes.u8 in Resources */,
 				89D159B655ABB78BB1FE58E7 /* lidback.filamat in Resources */,
 				1D07756E8AD926F9BA0EB29C /* lidshade.filamat in Resources */,
+				8CA8FFC2F0EC039CA5F1B55D /* loft.place in Resources */,
+				D64503B54EDAC08016A92034 /* loft.scene in Resources */,
+				3CF7CB6EE6A510B27EA22921 /* loft_dome.ktx2 in Resources */,
+				DED22059AC28293126DB159A /* loft_floor.ktx2 in Resources */,
+				641A7CC6C99D39E25BFC5741 /* loft_floor_cover.ktx2 in Resources */,
+				7DCD7D7BF6323E906FF69E2A /* loft_floor_surface.ktx2 in Resources */,
+				305FE5B5DD5741C22C47251B /* loft_ibl.ktx in Resources */,
+				38040C4DD2FBA88EBA8AF3E2 /* loft_mesh.bin in Resources */,
+				26E3DFD992094CD0F473F367 /* loft_probes.bin in Resources */,
+				B6F1F1984B2CC842AFB30ADB /* loft_props.ktx2 in Resources */,
+				90DD6315BA40DB528130C297 /* loft_props_cover.ktx2 in Resources */,
+				162F8A334F3FCCCC92E83EC0 /* loft_props_surface.ktx2 in Resources */,
+				CBE3B3B1BB3EFAF595ECFECE /* loft_shine.ktx in Resources */,
+				89C30BCFA32671FEC67654E5 /* loft_thumb.jpg in Resources */,
 				97A0A5F6B2BFFD897216D7D6 /* mesh.filamat in Resources */,
 				53D9EBD6B444791ABAC7B4D5 /* mesh.txt in Resources */,
 				C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */,
+				92E0C56E4C6E76466BD38D3D /* moves.txt in Resources */,
+				4760EA2277566095C13658A7 /* moves.u8 in Resources */,
 				623083D56C985DC02E13AE66 /* ofis.scene in Resources */,
 				CEE2661E8D762A2B6C509681 /* ofis_ibl.ktx in Resources */,
 				28A045554E3DDE20116368A9 /* ofis_sky.ktx in Resources */,
+				E688DEFF48E0337214CD774B /* ofis_thumb.jpg in Resources */,
 				5CBEC8E853C203C3DCA18268 /* parts.txt in Resources */,
+				AA9A05E1E6B0686EEFE3B74F /* place.filamat in Resources */,
+				87BBD6F8B0733BDA2FD6FB44 /* placeleaf.filamat in Resources */,
 				0E1415A6DE682AF4A62375A2 /* rig.txt in Resources */,
 				233CD306705B73CA721AA7F1 /* skin.filamat in Resources */,
+				8BAE93A37F7F5E19DAA063DA /* sokak.place in Resources */,
+				CC7E37FECEBD6CADD881B835 /* sokak.scene in Resources */,
+				55CB215031D78D74425C7CFF /* sokak_dome.ktx2 in Resources */,
+				94982CBD0D309316EA9D65D2 /* sokak_floor.ktx2 in Resources */,
+				45ED2D6610BAC874AC70C080 /* sokak_floor_cover.ktx2 in Resources */,
+				4D69046342682D9120831C93 /* sokak_floor_surface.ktx2 in Resources */,
+				61F4AE7B006AFB2FE01EEAD4 /* sokak_ibl.ktx in Resources */,
+				0AEA89451211FC03AC9CE365 /* sokak_mesh.bin in Resources */,
+				546FFB5DC6D9BE0D0CA53DBD /* sokak_probes.bin in Resources */,
+				D42332DCE61802F7C88138BE /* sokak_props.ktx2 in Resources */,
+				9954E2451554562656FB309E /* sokak_props_cover.ktx2 in Resources */,
+				E6E1DA15DE25027CE532407A /* sokak_props_surface.ktx2 in Resources */,
+				60DDA92620FB5D7396F42CAA /* sokak_shine.ktx in Resources */,
+				C4F82572D1B3FBD1A72798F5 /* sokak_thumb.jpg in Resources */,
 				04241FEC8E3BEDE65005A415 /* speech_model.pack in Resources */,
 				20AF2765E3B68EFF1268EA9F /* speech_model.txt in Resources */,
 				76F83C613FB4CE7CBDB26B3A /* speech_model_v1.pack in Resources */,
 				96B127D187869B909199FA76 /* speech_model_v1.txt in Resources */,
+				FE1A9FF9B65AF6BDE0697EA4 /* speech_model_v2.pack in Resources */,
+				A6487655A3807302E402BEE2 /* speech_model_v2.txt in Resources */,
 				8A061A3E590C4921A1C3830B /* studyo.scene in Resources */,
+				738187EB22054EDD116696BB /* studyo_thumb.jpg in Resources */,
 				26DAD0FB831EB13AC1C0B1E7 /* tear.filamat in Resources */,
 				65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */,
 				CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */,
@@ -714,10 +1099,12 @@
 				672B0890CEC5DB7952C7A56F /* AvatarScene.swift in Sources */,
 				9480DA0133B5FACE962D9FB5 /* AvatarStudioApp.swift in Sources */,
 				A24EC3663A205944C0B0C594 /* AvatarStudioView.swift in Sources */,
+				FC505F918699F45FD32C895F /* BodyCard.swift in Sources */,
 				7A758B6BDABC79BD4836898C /* ContentView.swift in Sources */,
 				221DFFA9274994A3165B760F /* FaceController.swift in Sources */,
 				445479BB42D2D51B7C4AAAC3 /* FaceInputs.swift in Sources */,
 				B3E0AB8CFFEA6C916A9AB22B /* FilamentBridge.mm in Sources */,
+				B0BE6420D0DD2CD85E17BBAF /* GameKeys.swift in Sources */,
 				4E4E6DB8746B55240B404977 /* HeadMotionCard.swift in Sources */,
 				98D1DCCD78FED9A5D0B13FDD /* LiveBrows.swift in Sources */,
 				42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */,

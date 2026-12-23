@@ -12,6 +12,7 @@ struct AvatarStudioView: View {
     @StateObject private var live = LiveCamera()
     @StateObject private var export = ExportModel()
     @StateObject private var performance = PerformanceModel()
+    @StateObject private var keys = GameKeys()
     @State private var videoHead = true
     @State private var problem: String?
     @State private var choosingSound = false
@@ -33,10 +34,11 @@ struct AvatarStudioView: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
-                    // Each card is in ios-capture/Sources/Studio, where the iPhone app shows it too, in the same order.
+                    // Each card is in ios-capture/Sources/Studio, where the iPhone app shows it too.
+                    SceneCard(studio: studio)
+                    BodyCard(studio: studio)                  // (the Mac's only, so far)
                     MoodCard(inputs: studio.inputs)
                     HeadMotionCard(inputs: studio.inputs, style: $studio.headStyle)
-                    SceneCard(studio: studio)
                     PerformanceCard(performance: performance, speech: speech, liveRate: live.state == .running ? live.rate : nil)
                     LightCard(studio: studio)
                     HeadCard(studio: studio)
@@ -52,11 +54,17 @@ struct AvatarStudioView: View {
             .frame(width: Self.panelWidth)
             .background(.background)
         }
+        .background(WindowReader { window in
+            guard let window else { return }
+            DispatchQueue.main.async { keys.start(studio, in: window); keys.works = studio.bodyView != .off }
+        })
+        .onChange(of: studio.bodyView) { keys.works = studio.bodyView != .off }
         .onAppear { startMeasuring() }
         .onChange(of: live.state) { studio.inputs.live = live.state == .running ? live : nil }
         .navigationTitle(item.name)
         .navigationSubtitle(item.created.map { Format.day.string(from: $0) } ?? "")
         .onDisappear {
+            keys.stop()
             speech.stop()
             live.stop()
             performance.stop()
@@ -71,7 +79,7 @@ struct AvatarStudioView: View {
     private var canvas: some View {
         ZStack(alignment: .topLeading) {
             Theme.canvas
-            AvatarCanvas(avatarFolder: item.avatarFolder, scene: studio.scene, framing: studio.framing, inputs: studio.inputs, onProblem: { message in
+            AvatarCanvas(avatarFolder: item.avatarFolder, scene: studio.scene, framing: studio.framing, body: studio.bodyView, inputs: studio.inputs, onProblem: { message in
                 DispatchQueue.main.async { problem = message }
             }, onLighting: { own in
                 DispatchQueue.main.async { studio.sceneLoaded(own) }
@@ -108,6 +116,12 @@ struct AvatarStudioView: View {
             cameraCorner
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            if studio.bodyView != .off {
+                GameKeysView(keys: keys)
+                    .padding(14)
+                    .padding(.bottom, speech.playing != nil ? 44 : 0)     // over the sound's bar
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
             if speech.playing != nil, let clip = speech.clips.first(where: { $0.id == speech.playing }) {
                 HStack(spacing: 10) {
                     Button { speech.stop() } label: { Image(systemName: "stop.fill") }.buttonStyle(.plain)
