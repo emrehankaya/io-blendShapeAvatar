@@ -1,4 +1,7 @@
 #include "avatar_renderer.h"
+#include "skin_surface.h"
+#include "body.h"
+#include "body_motion.h"
 #include "../core/src/caught.h"
 
 #include <filament/Camera.h>
@@ -10,6 +13,7 @@
 #include <filament/LightManager.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
+#include <filament/MorphTargetBuffer.h>
 #include <filament/Options.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
@@ -26,6 +30,7 @@
 #include <geometry/SurfaceOrientation.h>
 #include <image/Ktx1Bundle.h>
 #include <ktxreader/Ktx1Reader.h>
+#include <ktxreader/Ktx2Reader.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/quat.h>
@@ -39,6 +44,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <deque>
 #include <map>
 #include <memory>
@@ -46,6 +52,7 @@
 #include <tuple>
 #include <type_traits>
 #include <stdexcept>
+#include <thread>
 
 using namespace filament;
 using namespace filament::math;
@@ -65,6 +72,10 @@ bool Job::parse(const std::string& text, std::string& error) {
     std::istringstream job(text);
     std::string line;
     float turn[3] = {0, 0, 0};          // the head's pose for the frames that follow (`turn` lines)
+    std::vector<std::pair<std::string, float>> bodyPose;        // the body's (`pose` lines)
+    BodyMotion motion;                                          // what it does by itself (`move` lines)
+    std::string gesture;
+    float seconds = 0;
     while (std::getline(job, line)) {
         std::istringstream in(line);
         std::string key;
@@ -101,6 +112,23 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "clay") { int on = 1; in >> on; clay = on != 0; }
         else if (key == "showhair") { int on = 1; in >> on; showHair = on != 0; }
         else if (key == "export") in >> exportDir;
+        else if (key == "body") in >> bodyDir;
+        else if (key == "place") in >> place;
+        else if (key == "probes") { int on = 1; in >> on; probes = on != 0; }
+        else if (key == "relief") in >> relief;
+        else if (key == "shine") { int on = 1; in >> on; shine = on != 0; }
+        else if (key == "bodylens") in >> bodyFocal;
+        else if (key == "shot") { in >> shot; float times = 1; if (in >> times && times > 0) shotTimes = times; }
+        else if (key == "move") { int walk = 0; in >> walk >> motion.speed >> motion.step >> motion.jumps >> motion.jumpHeight >> motion.home >> seconds; motion.walk = walk != 0;
+            int alive = 1;
+            motion.steer[0] = motion.steer[1] = 0;
+            if (in >> alive >> motion.talk >> gesture >> motion.gestures) motion.alive = alive != 0;
+            if (float right, ahead; in >> right >> ahead) { motion.steer[0] = right; motion.steer[1] = ahead; } }
+        else if (key == "pose") {
+            bodyPose.clear();
+            std::string name; float w;
+            while (in >> name >> w) bodyPose.emplace_back(name, w);
+        }
         else if (key == "hair" || key == "scan") {
             Hair h;
             h.scanned = key == "scan";
@@ -116,6 +144,10 @@ bool Job::parse(const std::string& text, std::string& error) {
             Frame f; float w;
             in >> f.yaw;
             for (int i = 0; i < 3; i++) f.head[i] = turn[i];
+            f.body = bodyPose;
+            f.motion = motion;
+            f.gesture = gesture;
+            f.seconds = seconds;
             while (in >> w) f.weights.push_back(w);
             frames.push_back(f);
         }
@@ -725,6 +757,8 @@ struct Renderer::Impl {
     // The lights and the room's light, kept for setLighting.
     std::vector<utils::Entity> lightEntities;
     IndirectLight* indirect = nullptr;
+    Texture* iblTexture = nullptr;
+    float3 iblMiddle{1};                            // the scene's light from all round, over all directions
     std::vector<quatf> quats;
     std::vector<std::vector<uint8_t>> pixels;
     std::map<std::string, std::vector<uint8_t>> packages;
@@ -1110,14 +1144,672 @@ struct Renderer::Impl {
         }
     }
 
+    // ---- the body (body.h; Renderer::setBodyWeights) -----------------------------------------------------------------
+    // A mesh of its own, bent by the graphics chip (Filament's skinning): its bones' places are handed over when the
+    // weights change. The head's meshes, which reach down over the shoulders, go with the chest as a whole.
+    std::unique_ptr<Body> body;
+    std::unique_ptr<BodyMover> mover;
+    float followed[4] = {0, 0, 0, 0};          // where on the ground the camera looks, and the room it leaves above him
+    utils::Entity bodyEntity, groundEntity;
+    MorphTargetBuffer* bodyFolds = nullptr;
+    std::vector<quatf> bodyFrames;
+    std::vector<float> bodyWeights;
+    float3 stood{0};                        // where the hips are over the ground, from the middle
+    Body::Placed chest;                     // how the chest, and so the head, stands now
+    float highest = 0;                      // the top of the head with its hair, at rest
+
+    // Before the head's own vertices are used for anything: the skin under the shirt is moved (Body::fit).
+    void readBody() {
+        if (job.bodyDir.empty() || !std::ifstream(job.bodyDir + "/body.txt") || !std::ifstream(job.materials + "/body.filamat")) return;
+        auto made = std::make_unique<Body>();
+        made->read(job.bodyDir);
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const float3* p = (const float3*) positions.data();
+        std::vector<uint32_t> skin;
+        double eyes = 0; size_t count = 0;
+        for (const Part& part : job.parts)
+            for (size_t i = part.offset; i < part.offset + part.count && i < indices.size() / 4; i++) {
+                if (part.material == "skin") skin.push_back(index[i]);
+                else if (part.material == "eye") { eyes += p[index[i]].y; count++; }
+            }
+        if (!count) return;
+        made->fit((float3*) positions.data(), (const float3*) normals.data(), (size_t) job.vertexCount, skin, (float) (eyes / (double) count));
+        body = std::move(made);
+        mover = std::make_unique<BodyMover>(*body, job.bodyDir);
+        bodyWeights.assign(body->controls.size(), 0.0f);
+    }
+
+    // The usual colour of this person's skin, linear: what the hands are to look like. pictures: each skin part's texture.
+    // Over the whole head, not the neck alone, which is redder than the face in the avatars; and a little paler than
+    // that: a face has more blood under its skin than the back of a hand.
+    float3 skinColour(const std::map<const Part*, const std::vector<uint8_t>*>& pictures) const {
+        const uint32_t* index = (const uint32_t*) indices.data();
+        const float* uv = (const float*) uvs.data();
+        std::vector<float> found[3];
+        for (const auto& [part, picture] : pictures)
+            for (size_t i = part->offset; i < part->offset + part->count; i++) {
+                const uint32_t v = index[i];
+                const int x = std::min(std::max((int) (uv[2 * v] * part->texW), 0), part->texW - 1);
+                const int y = std::min(std::max((int) ((1 - uv[2 * v + 1]) * part->texH), 0), part->texH - 1);
+                const uint8_t* at = picture->data() + ((size_t) y * part->texW + x) * 4;
+                if (at[3] < 250) continue;                       // hair painted on the skin
+                for (int c = 0; c < 3; c++) found[c].push_back(at[c] / 255.0f);
+            }
+        if (found[0].size() < 20) return float3{-1};
+        float3 middle;
+        for (int c = 0; c < 3; c++) {
+            std::nth_element(found[c].begin(), found[c].begin() + (long) found[c].size() / 2, found[c].end());
+            middle[c] = found[c][found[c].size() / 2];
+        }
+        const float3 linear = Color::toLinear<ACCURATE>(sRGBColor(middle));
+        return mix(linear, float3{dot(linear, float3{0.2126f, 0.7152f, 0.0722f})}, 0.12f);
+    }
+
+    // The body's pictures: packed for the graphics chip (.ktx2, unpacked side by side), or as they are (.rgba).
+    std::map<std::string, std::vector<uint8_t>> bodyPictures;
+    std::map<std::string, Texture*> loadBodyPictures(const std::vector<std::tuple<std::string, uint32_t, bool>>& wanted) {
+        struct Loading { std::unique_ptr<ktxreader::Ktx2Reader> reader; ktxreader::Ktx2Reader::Async* async = nullptr; std::thread thread; bool good = false; };
+        std::map<std::string, Loading> packed;
+        std::map<std::string, Texture*> out;
+        for (const auto& [name, side, colour] : wanted) {
+            std::vector<uint8_t>& data = bodyPictures[name] = readFile(job.bodyDir + "/" + name);
+            if (name.size() > 5 && name.substr(name.size() - 5) == ".ktx2") {
+                Loading& l = packed[name];
+                l.reader = std::make_unique<ktxreader::Ktx2Reader>(*engine, true);
+                using Format = Texture::InternalFormat;
+                for (Format f : colour ? std::vector<Format>{Format::SRGB8_ALPHA8_ASTC_4x4, Format::SRGB_ALPHA_BPTC_UNORM, Format::SRGB8_A8}
+                                       : std::vector<Format>{Format::RGBA_ASTC_4x4, Format::RGBA_BPTC_UNORM, Format::RGBA8}) l.reader->requestFormat(f);
+                l.async = l.reader->asyncCreate(data.data(), data.size(), colour ? ktxreader::Ktx2Reader::TransferFunction::sRGB : ktxreader::Ktx2Reader::TransferFunction::LINEAR);
+                if (l.async) l.thread = std::thread([&l] { l.good = l.async->doTranscoding() == ktxreader::Ktx2Reader::Result::SUCCESS; });
+                continue;
+            }
+            if (data.size() != (size_t) side * side * 4) throw std::runtime_error("the body's pictures do not match body.txt");
+            Texture* t = Texture::Builder().width(side).height(side).levels(0xff).sampler(Texture::Sampler::SAMPLER_2D)
+                    .format(colour ? Texture::InternalFormat::SRGB8_A8 : Texture::InternalFormat::RGBA8)
+                    .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
+            t->setImage(*engine, 0, Texture::PixelBufferDescriptor(data.data(), data.size(), Texture::Format::RGBA, Texture::Type::UBYTE));
+            t->generateMipmaps(*engine);
+            out[name] = t;
+        }
+        bool good = true;
+        for (auto& entry : packed) { if (entry.second.thread.joinable()) entry.second.thread.join(); good = good && entry.second.good; }
+        for (auto& [name, l] : packed) {
+            if (!l.async) continue;
+            if (l.good) l.async->uploadImages();
+            out[name] = l.async->getTexture();
+            l.reader->asyncDestroy(&l.async);
+        }
+        if (!good) throw std::runtime_error("the body's pictures could not be read");
+        return out;
+    }
+
+    void buildBody(const float3& tone) {
+        if (!body) return;
+        auto material = [&](const char* name) {
+            packages[name] = readFile(job.materials + "/" + name + ".filamat");
+            Material* m = Material::Builder().package(packages[name].data(), packages[name].size()).build(*engine);
+            if (!m) throw std::runtime_error(std::string("material '") + name + "' was not built for this platform");
+            materialList.push_back(m);
+            return m;
+        };
+        Body& b = *body;
+        const size_t n = b.points.size();
+        bodyFrames.resize(n);
+        auto* orientation = geometry::SurfaceOrientation::Builder().vertexCount(n).normals(b.normals.data()).uvs((const float2*) b.uvs.data())
+                .positions(b.points.data()).triangleCount(b.indices.size() / 3).triangles((const uint3*) b.indices.data()).build();
+        orientation->getQuats(bodyFrames.data(), n);
+        delete orientation;
+        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) n).bufferCount(6)
+                .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
+                .attribute(VertexAttribute::TANGENTS, 1, VertexBuffer::AttributeType::FLOAT4)
+                .attribute(VertexAttribute::UV0, 2, VertexBuffer::AttributeType::FLOAT2)
+                .attribute(VertexAttribute::BONE_INDICES, 3, VertexBuffer::AttributeType::USHORT4)
+                .attribute(VertexAttribute::BONE_WEIGHTS, 4, VertexBuffer::AttributeType::FLOAT4)
+                .attribute(VertexAttribute::COLOR, 5, VertexBuffer::AttributeType::UBYTE4).normalized(VertexAttribute::COLOR)
+                .build(*engine);
+        vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(b.points.data(), n * 12));
+        vb->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(bodyFrames.data(), n * sizeof(quatf)));
+        vb->setBufferAt(*engine, 2, VertexBuffer::BufferDescriptor(b.uvs.data(), n * 8));
+        vb->setBufferAt(*engine, 3, VertexBuffer::BufferDescriptor(b.boneOf.data(), n * 8));
+        vb->setBufferAt(*engine, 4, VertexBuffer::BufferDescriptor(b.weightOf.data(), n * 16));
+        vb->setBufferAt(*engine, 5, VertexBuffer::BufferDescriptor(b.open.data(), n * 4));
+        IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) b.indices.size()).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(b.indices.data(), b.indices.size() * 4));
+        const auto pictures = loadBodyPictures({{b.colourFile, b.pictureSide, true}, {b.bumpFile, b.pictureSide, false},
+                                                {b.weaveFiles[0], b.weaveSide, false}, {b.weaveFiles[1], b.weaveSide, false}});
+        MaterialInstance* mi = material("body")->createInstance("body");
+        TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::REPEAT);
+        sampler.setAnisotropy(8);
+        mi->setParameter("albedo", pictures.at(b.colourFile), sampler);
+        mi->setParameter("bumps", pictures.at(b.bumpFile), sampler);
+        mi->setParameter("jersey", pictures.at(b.weaveFiles[0]), sampler);
+        mi->setParameter("twill", pictures.at(b.weaveFiles[1]), sampler);
+        mi->setParameter("times", float2{b.weaveTimes[0], b.weaveTimes[1]});
+        const float3 usual = Color::toLinear<ACCURATE>(sRGBColor(b.skin));
+        mi->setParameter("skinGain", tone.x < 0 ? float3{1} : clamp(tone / usual, float3{0.05f}, float3{2.5f}));
+        instances.push_back(mi);
+        const std::vector<RenderableManager::Bone> still(b.bones.size());
+        bodyEntity = utils::EntityManager::get().create();
+        // The clothes' folds, moved in as the joints bend (Body::folded).
+        bodyFolds = nullptr;
+        if (!b.shapes.empty()) {
+            bodyFolds = MorphTargetBuffer::Builder().vertexCount(n).count(b.shapes.size()).build(*engine);
+            std::vector<float3> moved(n, float3{0}), facing(b.normals);
+            std::vector<short4> frames(n);
+            for (size_t k = 0; k < b.shapes.size(); k++) {
+                const int16_t* from = b.folds.data() + k * b.foldPoints * 6;
+                for (size_t i = 0; i < b.foldPoints; i++, from += 6) {
+                    moved[i] = float3{from[0], from[1], from[2]} * (b.foldMost / 32767.0f);
+                    facing[i] = normalize(float3{from[3], from[4], from[5]});
+                }
+                auto* o = geometry::SurfaceOrientation::Builder().vertexCount(n).normals(facing.data()).uvs((const float2*) b.uvs.data())
+                        .positions(b.points.data()).triangleCount(b.indices.size() / 3).triangles((const uint3*) b.indices.data()).build();
+                o->getQuats(frames.data(), n);
+                delete o;
+                bodyFolds->setPositionsAt(*engine, k, moved.data(), n);
+                bodyFolds->setTangentsAt(*engine, k, frames.data(), n);
+            }
+        }
+        RenderableManager::Builder shape(1);
+        if (bodyFolds) shape.morphing(bodyFolds);
+        shape.boundingBox(bodyReach()).culling(false).castShadows(true).receiveShadows(true)
+                .skinning(still.size(), still.data())
+                .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, b.indices.size()).material(0, mi)
+                .build(*engine, bodyEntity);
+        scene->addEntity(bodyEntity);
+
+        // The ground, where the feet are in the picture. A place has a floor of its own.
+        if (job.shot == "whole" && job.place.empty() && std::ifstream(job.materials + "/ground.filamat")) {
+            constexpr float SIDE = 1.5f;
+            const float y = b.ground - 0.001f;
+            static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
+            auto* plane = new std::vector<float>{-SIDE, y, SIDE, -SIDE, SIDE, SIDE, y, SIDE, SIDE, SIDE, -SIDE, y, -SIDE, -SIDE, -SIDE, SIDE, y, -SIDE, SIDE, -SIDE};
+            VertexBuffer* gv = VertexBuffer::Builder().vertexCount(4).bufferCount(1)
+                    .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, 20)
+                    .attribute(VertexAttribute::UV0, 0, VertexBuffer::AttributeType::FLOAT2, 12, 20).build(*engine);
+            gv->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(plane->data(), plane->size() * 4, [](void*, size_t, void* user) { delete (std::vector<float>*) user; }, plane));
+            IndexBuffer* gi = IndexBuffer::Builder().indexCount(6).bufferType(IndexBuffer::IndexType::USHORT).build(*engine);
+            gi->setBuffer(*engine, IndexBuffer::BufferDescriptor(corners, sizeof corners));
+            MaterialInstance* look = material("ground")->createInstance("ground");
+            look->setParameter("strength", 0.6f);
+            instances.push_back(look);
+            groundEntity = utils::EntityManager::get().create();
+            RenderableManager::Builder(1).boundingBox({{0, y, 0}, {SIDE, 0.01f, SIDE}}).culling(false).castShadows(false).receiveShadows(true)
+                    .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, gv, gi, 0, 6).material(0, look).build(*engine, groundEntity);
+            scene->addEntity(groundEntity);
+        }
+        // The head's meshes go with the chest.
+        for (utils::Entity e : headEntities()) engine->getTransformManager().create(e);
+    }
+
+    // ---- the place he stands in (Job::place) --------------------------------------------------------------------------
+    // Its light is in its pictures (tools/places.py bakes them): how bright each point is, and which share of that is the
+    // key light's own, which his shadow takes away (materials/place.mat). So a room costs a few triangles and one lookup a
+    // pixel, and looks as Blender drew it.
+    std::vector<utils::Entity> placePieces;
+    std::vector<MaterialInstance*> placeLooks, floorLooks;
+    std::vector<uint8_t> placeMesh;
+    float placeRoom[5] = {0, 0, 0, 0, 0};           // where the camera may stand: x from, to, z from, to, up to (over the floor)
+    float lightSize = 0.02f;                        // the key light's radius over its distance: how fast a shadow grows soft
+    float placeGround = 0;                          // the floor's height in the avatar's axes
+    float ownKey = 0, ownRoom = 0, ownSoftness = 0;                  // the light the pictures were made with
+    float3 ownColor{1};
+    Texture* placeMirror = nullptr;                 // the room as its shining things show it
+
+    // The shine of what a place is made of (materials/place.mat): `<place>_shine.ktx` and each picture's surface maps.
+    struct Shine { bool on = false, box = false; float3 key{0}, low{0}, high{0}; std::vector<float4> lamps; };
+
+    // The light on him where he stands (tools/bake_probes.py): the light from all round, kept for points over the ground at
+    // two heights, and how much of the key light reaches where. Without them in the .place file he is lit as in the
+    // middle everywhere.
+    struct Probes {
+        int side = 0, heights = 0, keySide = 0, keyLevels = 0;
+        float reach = 1, from = 0, to = 1, keyFrom = 0, keyTo = 1;
+        bool lamp = false;                          // the key light is a lamp in the place, at `at`, not the sun
+        float3 at{0};
+        std::vector<float> light;                   // [z][height][x][9][3], as IndirectLight takes an irradiance
+        std::vector<uint8_t> seen;                  // [z][height][x]
+
+        // The light from all round over the point: his whole body has one, the upper of the two heights (the face's) the most.
+        void around(float x, float z, float3 sh[9]) const {
+            for (int k = 0; k < 9; k++) sh[k] = float3{0};
+            const float u = std::clamp((x / reach + 1) * 0.5f, 0.0f, 1.0f) * float(side - 1), v = std::clamp((z / reach + 1) * 0.5f, 0.0f, 1.0f) * float(side - 1);
+            const int i = std::min(int(u), side - 2), j = std::min(int(v), side - 2);
+            for (int h = 0; h < heights; h++) {
+                const float share = heights == 1 ? 1.0f : h == heights - 1 ? 0.65f : 0.35f / float(heights - 1);
+                for (int c = 0; c < 4; c++) {
+                    const float w = share * (c & 1 ? u - float(i) : 1 - (u - float(i))) * (c & 2 ? v - float(j) : 1 - (v - float(j)));
+                    const float* p = light.data() + (((j + (c >> 1)) * heights + h) * side + i + (c & 1)) * 27;
+                    for (int k = 0; k < 9; k++) sh[k] += w * float3{p[3 * k], p[3 * k + 1], p[3 * k + 2]};
+                }
+            }
+        }
+
+        // How much of the key light falls on him there, 0..1: over his breadth and height, the face and chest counting most.
+        float key(float x, float z) const {
+            const float step = 2 * reach / float(keySide - 1);
+            float sum = 0, all = 0;
+            for (int j = 0; j < keySide; j++) {
+                const float dz = -reach + float(j) * step - z;
+                if (std::fabs(dz) > 0.4f) continue;
+                for (int i = 0; i < keySide; i++) {
+                    const float dx = -reach + float(i) * step - x;
+                    if (std::fabs(dx) > 0.4f) continue;
+                    const float near = std::exp(-(dx * dx + dz * dz) / (2 * 0.15f * 0.15f));
+                    for (int h = 0; h < keyLevels; h++) {
+                        const float y = keyFrom + (keyTo - keyFrom) * float(h) / float(std::max(keyLevels - 1, 1)), up = (y - 1.45f) / 0.5f, w = near * std::exp(-up * up);
+                        sum += w * float(seen[size_t((j * keyLevels + h) * keySide + i)]) / 255.0f;
+                        all += w;
+                    }
+                }
+            }
+            return all > 0 ? sum / all : 1;
+        }
+    } probes;
+    float3 keyMade{0};                              // the scene's key light's direction, as the probes were made with
+    float3 litAt{1e9f};                             // where he stood when his light was last worked out
+    float litKey = 1;                               // how much of the key light he has there
+    float3 litDir{0, -1, 0};                        // and the way it comes
+
+    void readProbes(const std::vector<std::string>& lines) {
+        Probes p;
+        for (const std::string& line : lines) {
+            std::istringstream in(line);
+            std::string key;
+            in >> key;
+            if (key == "probes") in >> p.side >> p.heights >> p.reach >> p.from >> p.to;
+            else if (key == "keyseen") in >> p.keySide >> p.keyLevels >> p.keyFrom >> p.keyTo;
+            else if (key == "keyat") p.lamp = bool(in >> p.at.x >> p.at.y >> p.at.z);
+        }
+        if (!job.probes || p.side < 2 || p.heights < 1 || p.keySide < 2 || p.keyLevels < 1 || !(p.reach > 0)) return;
+        if (!std::ifstream(job.place + "_probes.bin")) { std::cerr << "no " << job.place << "_probes.bin: lit as in the middle everywhere\n"; return; }
+        const std::vector<uint8_t> file = readFile(job.place + "_probes.bin");
+        const size_t numbers = size_t(p.side) * p.side * p.heights * 27, points = size_t(p.keySide) * p.keySide * p.keyLevels;
+        if (file.size() != numbers * 4 + points) throw std::runtime_error("the place's light does not match " + job.place + ".place");
+        p.light.resize(numbers);
+        std::memcpy(p.light.data(), file.data(), numbers * 4);
+        p.seen.assign(file.begin() + long(numbers * 4), file.end());
+        probes = std::move(p);
+        if (!job.lights.empty()) keyMade = normalize(float3{job.lights[0].dir[0], job.lights[0].dir[1], job.lights[0].dir[2]});
+    }
+
+    // His light, for where he stands now: again when he has moved, or the light panel changed (`again`).
+    void lightHim(bool again = false) {
+        if (probes.light.empty() || !indirect) return;
+        if (!again && std::fabs(stood.x - litAt.x) + std::fabs(stood.z - litAt.z) < 0.01f) return;
+        litAt = stood;
+        float3 here[9];
+        probes.around(stood.x, stood.z, here);
+        // The reflections are the middle's, as bright as the light here is beside it.
+        const float3 weigh{0.2126f, 0.7152f, 0.0722f};
+        const float times = std::max(dot(here[0], weigh) / std::max(dot(iblMiddle, weigh), 1e-5f), 1e-3f);
+        for (float3& v : here) v /= times;
+        IndirectLight* now = IndirectLight::Builder().reflections(iblTexture).irradiance(3, here).intensity(job.iblIntensity * times)
+                .rotation(mat3f::rotation(job.iblRotation * (float) M_PI / 180.0f, float3{0, 1, 0})).build(*engine);
+        scene->setIndirectLight(now);
+        engine->destroy(indirect);
+        indirect = now;
+        if (lightEntities.empty() || job.lights.empty()) return;
+        // The key light: as much of it as reaches him; a lamp's from where it hangs, stronger the nearer he is. Turned by hand
+        // to another side it is no longer the one the probes know, and is the same everywhere.
+        const Light& key = job.lights[0];
+        litDir = normalize(float3{key.dir[0], key.dir[1], key.dir[2]});
+        litKey = 1;
+        if (dot(litDir, keyMade) > 0.9999f) {
+            litKey = probes.key(stood.x, stood.z);
+            if (probes.lamp) {
+                const float3 middle = float3{0, 1.3f, 0} - probes.at, to = float3{stood.x, 1.3f, stood.z} - probes.at;
+                const float far = std::max(length(to), 0.8f);
+                litKey *= dot(middle, middle) / (far * far);
+                litDir = normalize(to);
+            }
+        }
+        auto& lights = engine->getLightManager();
+        const auto i = lights.getInstance(lightEntities[0]);
+        lights.setDirection(i, litDir);
+        lights.setIntensity(i, key.intensity * litKey);
+        if (probes.lamp)
+            for (MaterialInstance* mi : placeLooks)
+                if (mi->getMaterial()->hasParameter("toLight")) {
+                    mi->setParameter("toLight", -litDir);
+                    const bool asMade = dot(normalize(float3{key.dir[0], key.dir[1], key.dir[2]}), keyMade) > 0.9999f;
+                    mi->setParameter("lampAt", float4{probes.at + float3{0, placeGround, 0}, asMade ? 1.0f : 0.0f});
+                }
+    }
+
+    void buildPlace() {
+        std::ifstream about(job.place + ".place");
+        if (!about) throw std::runtime_error("the place's files are missing: " + job.place + ".place");
+        struct Piece { std::string picture, kind; size_t start, count; };
+        std::vector<Piece> pieces;
+        float range = 1;
+        size_t vertices = 0, corners = 0;
+        std::vector<std::string> lightLines;
+        Shine shine;
+        for (std::string line; std::getline(about, line);) {
+            std::istringstream in(line);
+            std::string key;
+            in >> key;
+            if (key == "range") in >> range;
+            else if (key == "room") for (float& v : placeRoom) in >> v;
+            else if (key == "light") in >> lightSize;
+            else if (key == "made") { float3 c; if (in >> ownRoom >> ownKey >> c.x >> c.y >> c.z >> ownSoftness) ownColor = Color::toLinear<ACCURATE>(sRGBColor(c)); }
+            else if (key == "probes" || key == "keyseen" || key == "keyat") lightLines.push_back(line);
+            else if (key == "shine") {
+                shine.on = bool(in >> shine.key.x >> shine.key.y >> shine.key.z);
+                shine.box = bool(in >> shine.low.x >> shine.low.y >> shine.low.z >> shine.high.x >> shine.high.y >> shine.high.z);
+            }
+            else if (key == "lamp") {
+                float4 at, much, way;
+                if (in >> at.x >> at.y >> at.z >> at.w >> much.x >> much.y >> much.z >> way.x >> way.y >> way.z >> much.w >> way.w && shine.lamps.size() < 36) shine.lamps.insert(shine.lamps.end(), {at, much, way});
+            }
+            else if (key == "mesh") in >> vertices >> corners;
+            else if (key == "piece") { Piece p; if (in >> p.picture >> p.kind >> p.start >> p.count && p.count) pieces.push_back(p); }
+        }
+        constexpr size_t STRIDE = 28;
+        placeMesh = readFile(job.place + "_mesh.bin");
+        if (pieces.empty() || placeMesh.size() != vertices * STRIDE + corners * 4) throw std::runtime_error("the place's mesh does not match " + job.place + ".place");
+
+        // The pictures: unpacked for this graphics chip side by side, they take most of the loading time.
+        // With them, for what shines, its surface maps: numbers, not colours.
+        struct Loading { std::vector<uint8_t> file; std::unique_ptr<ktxreader::Ktx2Reader> reader; ktxreader::Ktx2Reader::Async* async = nullptr; std::thread thread; bool good = false, numbers = false; };
+        std::map<std::string, Loading> pictures;
+        for (const Piece& p : pieces) pictures[p.picture];
+        shine.on = shine.on && job.shine && std::ifstream(job.place + "_shine.ktx");
+        auto shines = [&](const Piece& p) { return shine.on && p.picture != "dome" && p.kind != "leaf"; };
+        for (const Piece& p : pieces) if (shines(p)) pictures[p.picture + "_surface"].numbers = pictures[p.picture + "_cover"].numbers = true;
+        for (auto& [name, l] : pictures) {
+            l.file = readFile(job.place + "_" + name + ".ktx2");
+            l.reader = std::make_unique<ktxreader::Ktx2Reader>(*engine, true);
+            if (l.numbers) for (auto format : {Texture::InternalFormat::RGBA_ASTC_4x4, Texture::InternalFormat::RGBA_BPTC_UNORM, Texture::InternalFormat::RGBA8}) l.reader->requestFormat(format);
+            else for (auto format : {Texture::InternalFormat::SRGB8_ALPHA8_ASTC_4x4, Texture::InternalFormat::SRGB_ALPHA_BPTC_UNORM, Texture::InternalFormat::SRGB8_A8}) l.reader->requestFormat(format);
+            l.async = l.reader->asyncCreate(l.file.data(), l.file.size(), l.numbers ? ktxreader::Ktx2Reader::TransferFunction::LINEAR : ktxreader::Ktx2Reader::TransferFunction::sRGB);
+        }
+        for (auto& entry : pictures) { Loading* l = &entry.second; if (l->async) l->thread = std::thread([l] { l->good = l->async->doTranscoding() == ktxreader::Ktx2Reader::Result::SUCCESS; }); }
+        bool good = true;
+        for (auto& entry : pictures) { if (entry.second.thread.joinable()) entry.second.thread.join(); good = good && entry.second.good; }
+        std::map<std::string, Texture*> textures;
+        for (auto& [name, l] : pictures) {
+            if (!l.async) continue;
+            if (l.good) l.async->uploadImages();
+            textures[name] = l.async->getTexture();
+            l.reader->asyncDestroy(&l.async);
+        }
+        if (!good) throw std::runtime_error("the place's pictures could not be read: " + job.place);
+        // (a room without surface maps, and the sky round it, are handed something all the same)
+        Texture* nothing = textures.begin()->second;
+        const std::vector<uint8_t> mirrorFile = readFile(shine.on ? job.place + "_shine.ktx" : job.ibl);
+        placeMirror = ktxreader::Ktx1Reader::createTexture(engine, new image::Ktx1Bundle(mirrorFile.data(), (uint32_t) mirrorFile.size()), false);
+
+        auto material = [&](const char* name) {
+            packages[name] = readFile(job.materials + "/" + name + ".filamat");
+            Material* m = Material::Builder().package(packages[name].data(), packages[name].size()).build(*engine);
+            if (!m) throw std::runtime_error(std::string("material '") + name + "' was not built for this platform");
+            materialList.push_back(m);
+            return m;
+        };
+        Material* solid = material("place");
+        Material* leaf = material("placeleaf");
+        VertexBuffer* vb = VertexBuffer::Builder().vertexCount((uint32_t) vertices).bufferCount(1)
+                .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, STRIDE)
+                .attribute(VertexAttribute::UV0, 0, VertexBuffer::AttributeType::FLOAT2, 12, STRIDE)
+                .attribute(VertexAttribute::TANGENTS, 0, VertexBuffer::AttributeType::SHORT4, 20, STRIDE).normalized(VertexAttribute::TANGENTS)
+                .build(*engine);
+        vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(placeMesh.data(), vertices * STRIDE));
+        IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) corners).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
+        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(placeMesh.data() + vertices * STRIDE, corners * 4));
+        TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR);
+        sampler.setAnisotropy(8);
+        const auto* at = (const uint8_t*) placeMesh.data();
+        const auto* index = (const uint32_t*) (placeMesh.data() + vertices * STRIDE);
+        placeGround = body ? body->ground : -1.66f;             // without a body: as high as most stand
+        if (mover) {
+            std::vector<uint32_t> floorOf, thingsOf;
+            for (const Piece& p : pieces)
+                if (p.picture != "dome" && p.start + p.count <= corners) { auto& to = p.kind == "floor" ? floorOf : thingsOf; to.insert(to.end(), index + p.start, index + p.start + p.count); }
+            const std::function<void(const std::vector<uint32_t>&, size_t, float*)> corner = [&](const std::vector<uint32_t>& of, size_t i, float* p) {
+                if (of[i] >= vertices) throw std::runtime_error("the place's mesh is broken: " + job.place);
+                std::memcpy(p, at + (size_t) of[i] * STRIDE, 12);
+            };
+            const std::function<void(size_t, float*)> floorCorner = [&](size_t i, float* p) { corner(floorOf, i, p); }, thingCorner = [&](size_t i, float* p) { corner(thingsOf, i, p); };
+            mover->ground = Ground(floorOf.size(), floorCorner, thingsOf.size(), thingCorner);
+        }
+        auto& transforms = engine->getTransformManager();
+        Box ground;
+        for (const Piece& p : pieces) {
+            if (p.start + p.count > corners) throw std::runtime_error("the place's mesh does not match " + job.place + ".place");
+            float3 lo{1e9f}, hi{-1e9f};
+            for (size_t i = p.start; i < p.start + p.count; i++) {
+                if (index[i] >= vertices) throw std::runtime_error("the place's mesh is broken: " + job.place);
+                float3 v;
+                std::memcpy(&v, at + (size_t) index[i] * STRIDE, 12);
+                lo = min(lo, v); hi = max(hi, v);
+            }
+            const bool isLeaf = p.kind == "leaf", isFloor = p.kind == "floor", isDome = p.picture == "dome";
+            MaterialInstance* mi = (isLeaf ? leaf : solid)->createInstance(p.picture.c_str());
+            mi->setParameter("picture", textures[p.picture], sampler);
+            mi->setParameter("range", range);
+            mi->setParameter("room", 1.0f);
+            if (!isLeaf) {
+                mi->setParameter("key", float3{1});
+                mi->setParameter("isGround", isFloor ? 1.0f : 0.0f);
+                const float4 none[4] = {float4{0, 0, 1, 0}, float4{0, 0, 1, 0}, float4{0, 0, 1, 0}, float4{0, 0, 1, 0}};
+                mi->setParameter("feet", none, 4);
+                mi->setParameter("rods", 0);
+                mi->setParameter("lightSize", lightSize);
+                const float3 up{0, placeGround, 0};
+                mi->setParameter("shines", shines(p) ? 1.0f : 0.0f);
+                mi->setParameter("surface", shines(p) ? textures[p.picture + "_surface"] : nothing, sampler);
+                mi->setParameter("cover", shines(p) ? textures[p.picture + "_cover"] : nothing, sampler);
+                mi->setParameter("mirror", placeMirror, TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR));
+                mi->setParameter("mirrorLevels", (float) placeMirror->getLevels() - 1.0f);
+                mi->setParameter("boxLow", shine.box ? shine.low + up : float3{0});
+                mi->setParameter("boxHigh", shine.box ? shine.high + up : float3{0});
+                mi->setParameter("boxEye", float3{0, 1.35f, 0} + up);
+                mi->setParameter("keyShine", shine.key);
+                mi->setParameter("lampAt", float4{0});
+                mi->setParameter("hisColor", float3{0.55f, 0.5f, 0.5f});
+                mi->setParameter("lamps", (int) shine.lamps.size() / 3);
+                std::vector<float4> lamps = shine.lamps;
+                for (size_t k = 0; k < lamps.size(); k += 3) lamps[k].y += placeGround;
+                lamps.resize(36);
+                mi->setParameter("lamp", lamps.data(), lamps.size());
+                if (isDome) mi->setCullingMode(MaterialInstance::CullingMode::NONE);
+            }
+            if (isFloor) floorLooks.push_back(mi);
+            placeLooks.push_back(mi);
+            instances.push_back(mi);
+            utils::Entity e = utils::EntityManager::get().create();
+            if (isFloor) ground = Box{(lo + hi) * 0.5f, (hi - lo) * 0.5f + 0.01f};
+            // None of it is shadowed by Filament (see place.mat); but only with a floor to fall on, in the box Filament fits the
+            // shadow map to, does he have the shadows on himself (without one they went missing, 22 Dec 2026).
+            // That box is only the ground about him, or the map's texels lie centimetres apart (steps along every shadow's edge).
+            RenderableManager::Builder(1).boundingBox(isFloor ? underHim() : Box{(lo + hi) * 0.5f, (hi - lo) * 0.5f + 0.01f}).castShadows(false).receiveShadows(isFloor && job.shot != "face").culling(!isFloor)
+                    .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, p.start, p.count).material(0, mi).build(*engine, e);
+            transforms.create(e);
+            transforms.setTransform(transforms.getInstance(e), mat4f::translation(float3{0, placeGround, 0}));
+            scene->addEntity(e);
+            placePieces.push_back(e);
+            if (isFloor) floors.push_back(e);
+        }
+        if (ownKey <= 0 && !job.lights.empty()) {                    // a .place without a `made` line: the scene's light as it comes
+            ownRoom = job.iblIntensity;
+            ownSoftness = job.shadowSoftness;
+            const Light& key = job.lights[0];
+            ownKey = key.intensity;
+            ownColor = Color::toLinear<ACCURATE>(sRGBColor(key.color[0], key.color[1], key.color[2]));
+        }
+        readProbes(lightLines);
+        lightPlace();
+        lightHim(true);
+    }
+
+    // The light panel's changes, on the place: the room's light and the key light each stronger, weaker or of another colour.
+    void lightPlace() {
+        const float room = ownRoom > 0 ? job.iblIntensity / ownRoom : 1;
+        float3 key{1};
+        if (ownKey > 0 && !job.lights.empty()) {
+            const Light& now = job.lights[0];
+            key = Color::toLinear<ACCURATE>(sRGBColor(now.color[0], now.color[1], now.color[2])) / max(ownColor, float3{0.01f}) * (now.intensity / ownKey);
+        }
+        for (MaterialInstance* mi : placeLooks) {
+            mi->setParameter("room", room);
+            if (!mi->getMaterial()->hasParameter("key")) continue;
+            mi->setParameter("key", key);
+            if (job.lights.empty()) continue;
+            const Light& now = job.lights[0];
+            mi->setParameter("toLight", -normalize(float3{now.dir[0], now.dir[1], now.dir[2]}));
+            mi->setParameter("lightSize", ownSoftness > 0 ? lightSize * job.shadowSoftness / ownSoftness : lightSize);
+        }
+    }
+
+    // Where he is, for what he does to the light of the place (place.mat): his body as rods for its shadow, and his feet,
+    // under and beside which the ground is darker as long as they stand there.
+    void shadePlace(const std::vector<Body::Placed>& placed) {
+        if (placeLooks.empty()) return;
+        auto bone = [&](const char* name) {
+            for (size_t i = 0; i < body->bones.size(); i++) if (body->bones[i].name == name) return i;
+            throw std::runtime_error(std::string("the body has no bone ") + name);
+        };
+        auto at = [&](size_t i, const float3& p) { return placed[i].turn * p + placed[i].move; };
+        float4 feet[4];
+        int n = 0;
+        for (const char* name : {"LFoot", "LToe0", "RFoot", "RToe0"}) {
+            const size_t i = bone(name);
+            const float3 p = at(i, body->bones[i].joint);
+            const float up = std::fmax(p.y - body->bones[i].joint.y, 0.0f) / 0.07f;
+            feet[n++] = float4{p.x, p.z, 0.085f, std::exp(-up * up)};
+        }
+        std::vector<float4> rods;
+        const float s = body->size;
+        auto rod = [&](const float3& a, float ra, const float3& b, float rb) { rods.push_back({a, ra * s}); rods.push_back({b, rb * s}); };
+        auto limb = [&](const std::string& a, float ra, const std::string& b, float rb) {
+            const size_t i = bone(a.c_str()), k = bone(b.c_str());
+            rod(at(i, body->bones[i].joint), ra, at(k, body->bones[k].joint), rb);
+        };
+        const size_t pelvis = bone("Pelvis"), back = bone("Spine2"), head = bone("Head");
+        const float3 low = body->bones[pelvis].joint, high = body->bones[back].joint, neck = body->bones[head].joint;
+        for (float side : {-1.0f, 1.0f})
+            rod(at(pelvis, low + float3{side * 0.07f, -0.05f, 0} * s), 0.115f, at(back, high + float3{side * 0.075f, 0.06f, 0} * s), 0.115f);
+        limb("LUpperArm", 0.065f, "RUpperArm", 0.065f);
+        limb("Neck", 0.065f, "Head", 0.06f);
+        rod(at(head, float3{neck.x, neck.y + 0.03f * s, neck.z + 0.02f * s}), 0.075f, at(head, float3{neck.x, highest - 0.095f * s, neck.z}), 0.095f);
+        for (const std::string side : {"L", "R"}) {
+            limb(side + "UpperArm", 0.06f, side + "Forearm", 0.048f);
+            limb(side + "Forearm", 0.048f, side + "Hand", 0.032f);
+            limb(side + "Hand", 0.036f, side + "Finger22", 0.022f);
+            limb(side + "Thigh", 0.092f, side + "Calf", 0.066f);
+            limb(side + "Calf", 0.066f, side + "Foot", 0.058f);
+            const size_t ball = bone((side + "Toe0").c_str());
+            limb(side + "Foot", 0.045f, side + "Toe0", 0.036f);
+            rod(at(ball, body->bones[ball].joint), 0.036f, at(ball, body->bones[ball].joint + float3{0, 0.01f, 0.06f} * s), 0.03f);
+        }
+        float3 lo{1e9f}, hi{-1e9f};
+        for (const float4& p : rods) { lo = min(lo, p.xyz - p.w); hi = max(hi, p.xyz + p.w); }
+        const float4 around{(lo + hi) * 0.5f, length(hi - lo) * 0.5f};
+        const bool on = !job.lights.empty() && job.lights[0].shadows;
+        for (MaterialInstance* mi : floorLooks) mi->setParameter("feet", feet, 4);
+        for (MaterialInstance* mi : placeLooks) {
+            if (!mi->getMaterial()->hasParameter("rod")) continue;
+            mi->setParameter("rod", rods.data(), rods.size());
+            mi->setParameter("rods", on ? (int) rods.size() / 2 : 0);
+            mi->setParameter("around", around);
+        }
+    }
+
+    // How much skin a texel of a part's picture covers, in millimetres: over most of it.
+    float skinPerTexel(const Part& p) const {
+        const auto* at = (const float3*) positions.data();
+        const auto* uv = (const float2*) uvs.data();
+        const auto* index = (const uint32_t*) indices.data();
+        std::vector<float> all;
+        for (size_t i = p.offset; i + 2 < p.offset + p.count; i += 3) {
+            const uint32_t a = index[i], b = index[i + 1], c = index[i + 2];
+            const float2 e = uv[b] - uv[a], f = uv[c] - uv[a];
+            const float area = std::fabs(e.x * f.y - e.y * f.x) * (float) p.texW * (float) p.texH;
+            if (area > 1e-3f) all.push_back(length(cross(at[b] - at[a], at[c] - at[a])) / area);
+        }
+        if (all.empty()) return 0.15f;
+        std::nth_element(all.begin(), all.begin() + (long) all.size() / 2, all.end());
+        return std::clamp(std::sqrt(all[all.size() / 2]) * 1000.0f, 0.03f, 2.0f);
+    }
+
+    float focalNow() const { return body && job.shot != "face" && job.bodyFocal > 0 ? job.bodyFocal : job.focal; }
+
+    std::vector<utils::Entity> headEntities() const {
+        std::vector<utils::Entity> all{avatarEntity};
+        if (hasLashes) all.push_back(lashEntity);
+        for (const auto& piece : hairPieces) { all.push_back(piece->entity); if (piece->hasSoft) all.push_back(piece->soft); }
+        if (meshBuilt) for (utils::Entity e : {meshFill, meshLines, meshPoints}) all.push_back(e);
+        return all;
+    }
+
+    // The box the light's shadow map is fitted to, for the body: only what of it is in the picture (and may throw a shadow
+    // into it), so that the shadows on a face seen from near stay as fine as they were without a body.
+    Box bodyReach() const {
+        if (job.shot == "face") return Box{reach.center - float3{0, 0.05f, 0}, reach.halfExtent + float3{0.1f, 0.05f, 0}};
+        const float from = job.shot == "whole" ? body->ground : highest - 1.15f;
+        return Box{{0, (from + highest) / 2, 0}, {0.75f, (highest - from) / 2 + 0.15f, 0.6f}};
+    }
+
+    std::vector<utils::Entity> floors;                                   // the place's, among its pieces
+    Box underHim() const { return Box{{stood.x, 0.0f, stood.z}, {0.8f, 0.01f, 0.8f}}; }       // (a place's heights are from its floor)
+
+    void poseBody() {
+        if (!body) return;
+        const std::vector<Body::Placed> placed = body->pose(bodyWeights);
+        std::vector<RenderableManager::Bone> now(placed.size());
+        for (size_t i = 0; i < placed.size(); i++) { now[i].unitQuaternion = placed[i].turn; now[i].translation = placed[i].move; }
+        auto& manager = engine->getRenderableManager();
+        manager.setBones(manager.getInstance(bodyEntity), now.data(), now.size());
+        if (bodyFolds) {
+            const std::vector<float> folds = body->folded(placed);
+            manager.setMorphWeights(manager.getInstance(bodyEntity), folds.data(), folds.size());
+        }
+        chest = placed[(size_t) body->chest];
+        placeHead();
+        shadePlace(placed);
+        // The light's shadows and the ground they fall on go where he goes.
+        const Body::Bone& hips = body->bones[(size_t) mover->hips()];
+        const float3 at = placed[(size_t) mover->hips()].turn * hips.joint + placed[(size_t) mover->hips()].move;
+        const float3 gone{at.x - hips.joint.x, 0, at.z - hips.joint.z};
+        if (gone != stood) {
+            stood = gone;
+            Box box = bodyReach();
+            box.center += gone;
+            manager.setAxisAlignedBoundingBox(manager.getInstance(bodyEntity), box);
+            for (utils::Entity e : floors) manager.setAxisAlignedBoundingBox(manager.getInstance(e), underHim());
+            if (groundEntity) {
+                auto& transforms = engine->getTransformManager();
+                if (!transforms.hasComponent(groundEntity)) transforms.create(groundEntity);
+                transforms.setTransform(transforms.getInstance(groundEntity), mat4f::translation(gone));
+            }
+            lightHim();
+        }
+    }
+
+    void placeHead() {
+        if (!body) return;
+        auto& transforms = engine->getTransformManager();
+        const mat4f at(mat3f(chest.turn), chest.move);
+        for (utils::Entity e : headEntities()) {
+            if (!transforms.hasComponent(e)) transforms.create(e);
+            transforms.setTransform(transforms.getInstance(e), at);
+        }
+    }
+
     // How much of the outside light reaches each vertex of the mouth's inside, written into its colour's green
     // (red is ambient occlusion): 1 for the front teeth, which stand right behind the lips and are lit as soon as
     // the lips part, falling to 0 at the back teeth and the throat, which stay dark until the mouth is wide open.
     // By how far a vertex is behind the frontmost point of the mouth's inside at rest: all within 12 mm
-    // (incisors and canines), none beyond 40 mm (molars).
+    // (incisors and canines), none beyond 40 mm (molars). The teeth sooner: from the canines (8 mm) on they stand in the cheek's
+    // shade, and at 25 mm (the first molar) all of it is on them. Lit as far back as the gums, a lower molar showed in the
+    // mouth's corner as a crumpled greenish lump as bright as the front teeth (23 Dec 2026).
     void mouthDepth() {
         const float* rest = (const float*) positions.data();
         const uint32_t* index = (const uint32_t*) indices.data();
+        const size_t n = (size_t) job.vertexCount;
+        const float* jaw = job.jawIndex >= 0 && (size_t) job.jawIndex < shapeCount ? (const float*) deltas.data() + (size_t) job.jawIndex * n * 3 : nullptr;
         float front = -1e30f;
         for (const Part& p : job.parts)
             if (p.material == "mouth")
@@ -1126,7 +1818,11 @@ struct Renderer::Impl {
             if (p.material == "mouth")
                 for (size_t i = p.offset; i < p.offset + p.count && i < indices.size() / 4; i++) {
                     uint32_t v = index[i];
-                    float t = std::fmin(std::fmax(((front - rest[3 * v + 2]) * 1000.0f - 12.0f) / 28.0f, 0.0f), 1.0f);
+                    const bool tooth = p.name.find("Teeth") != std::string::npos;
+                    // The lower teeth (they go down with the jaw) sooner than the upper ones: they stand behind the lower lip, and one
+                    // bright tip was left of the row beside the tongue.
+                    const bool lower = tooth && jaw && jaw[3 * v + 1] < -0.004f;
+                    float t = std::fmin(std::fmax(((front - rest[3 * v + 2]) * 1000.0f - (tooth ? 8.0f : 12.0f)) / (lower ? 10.0f : tooth ? 17.0f : 28.0f), 0.0f), 1.0f);
                     colors[4 * v + 1] = (uint8_t) std::lround(255 * (1 - t * t * (3 - 2 * t)));
                 }
     }
@@ -1608,6 +2304,9 @@ struct Renderer::Impl {
         drop(normals); drop(uvs); drop(indices); drop(deltas); drop(colors); drop(iblData); drop(skyData);
         drop(pixels); drop(lashData);
         for (auto& piece : hairPieces) { drop(piece->data); drop(piece->pixels); }
+        for (auto& entry : bodyPictures) drop(entry.second);
+        drop(bodyFrames);
+        if (body) { drop(body->normals); drop(body->uvs); drop(body->boneOf); drop(body->weightOf); drop(body->indices); }
     }
 
     // ---- the mesh itself (Renderer::setMeshView) -----------------------------------------------------------------------
@@ -1745,6 +2444,8 @@ struct Renderer::Impl {
             rb.geometry(i, Kind::POINTS, mesh[i].vertices, indexBuffer(std::move(v))).material(i, drawn({c[0], c[1], c[2]}, 0.0006f));
         });
         for (MeshPiece& piece : counted) mesh.push_back(std::move(piece));
+        meshBuilt = true;
+        placeHead();
         for (MeshPiece& piece : mesh) std::vector<uint32_t>().swap(piece.triangles);      // the GPU has its copy
         meshBuilt = true;
         return true;
@@ -1756,6 +2457,7 @@ struct Renderer::Impl {
         auto show = [&](utils::Entity e, bool on) { if (on) scene->addEntity(e); else scene->remove(e); };
         const bool avatar = view == MeshView::Off || view == MeshView::Over;
         show(avatarEntity, avatar);
+        if (body) show(bodyEntity, avatar);
         if (hasLashes) show(lashEntity, avatar);
         for (auto& piece : hairPieces) { show(piece->entity, avatar); if (piece->hasSoft) show(piece->soft, avatar); }
         for (MaterialInstance* mi : lineLooks) mi->setParameter("alpha", view == MeshView::Over ? 0.38f : 1.0f);
@@ -1767,10 +2469,52 @@ struct Renderer::Impl {
     }
 
     void placeCamera() {
+        float3 target{job.target[0], job.target[1], job.target[2]};
+        float distance = job.distance;
+        if (body && job.shot != "face") {
+            // The whole person, or down to the hips, with a little air; as wide as the arms hang (the lens: 24 mm high).
+            const float from = job.shot == "whole" ? body->ground - 0.09f : highest - 0.98f * body->size;
+            const float to = highest + (job.shot == "whole" ? 0.10f : 0.07f);
+            const float wide = job.shot == "whole" ? 0.85f : 0.72f;
+            target = float3{0, (from + to) / 2, 0};
+            distance = std::fmax(to - from, wide * (float) height / (float) std::max(width, 1)) * focalNow() / 24.0f * job.shotTimes;
+        }
+        // The camera follows him about the room. For the whole person it stands still and turns after him, so that the room
+        // goes by behind; nearer views go along with him.
+        // For a jump it draws back and looks up a little.
+        const float3 him{followed[0], 0, followed[1]};
+        if (body && job.shot != "face") {
+            const float tall = job.shot == "whole" ? highest - body->ground : 0.98f * body->size;
+            distance *= 1 + followed[2] / tall;
+            target.y += followed[2] / 2;
+        } else target.y += followed[2] * 0.8f;
+        // Led about by the user he is followed in every view, or he would come too near or go too far off.
+        const float along = job.shot == "whole" ? (mover ? mover->led * mover->led * (3 - 2 * mover->led) : 0) : 1;
+        const float3 base = target + him * along;
+        target += him * (0.8f + 0.2f * along);
         float y = yaw * (float) M_PI / 180.0f, pit = job.pitch * (float) M_PI / 180.0f;
-        double3 eye{job.target[0] + job.distance * std::sin(y) * std::cos(pit), job.target[1] + job.distance * std::sin(pit),
-                    job.target[2] + job.distance * std::cos(y) * std::cos(pit)};
-        camera->lookAt(eye, double3{job.target[0], job.target[1], job.target[2]}, double3{0, 1, 0});
+        double3 eye{base.x + distance * std::sin(y) * std::cos(pit), base.y + distance * std::sin(pit),
+                    base.z + distance * std::cos(y) * std::cos(pit)};
+        double focal = focalNow();
+        if (!job.place.empty()) {
+            // Inside a room the camera stops at its walls, with a wider lens to keep him as large.
+            const double3 way = eye - double3{base};
+            double t = 1;
+            auto stop = [&](double from, double by, double low, double high) {
+                if (from + by > high) t = std::min(t, (high - from) / by);
+                if (from + by < low) t = std::min(t, (low - from) / by);
+            };
+            if (placeRoom[1] > placeRoom[0]) {
+                stop(base.x, way.x, placeRoom[0], placeRoom[1]);
+                stop(base.z, way.z, placeRoom[2], placeRoom[3]);
+                stop(base.y, way.y, placeGround + 0.08, placeGround + placeRoom[4]);
+            }
+            t = std::clamp(t, 0.3, 1.0);
+            eye = double3{base} + way * t;
+            focal *= t;
+        }
+        camera->setLensProjection(focal, (double) width / height, 0.05, job.place.empty() ? 50.0 : 150.0);
+        camera->lookAt(eye, double3{target}, double3{0, 1, 0});
     }
 };
 
@@ -1815,6 +2559,9 @@ Renderer::~Renderer() {
             s.engine->destroy(piece->entity);
             if (piece->hasSoft) { s.scene->remove(piece->soft); s.engine->destroy(piece->soft); }
         }
+        for (utils::Entity e : s.placePieces) { s.scene->remove(e); s.engine->destroy(e); }
+        for (utils::Entity e : {s.bodyEntity, s.groundEntity})
+            if (!e.isNull()) { s.scene->remove(e); s.engine->destroy(e); }
         if (s.meshBuilt)
             for (utils::Entity e : {s.meshFill, s.meshLines, s.meshPoints}) { s.scene->remove(e); s.engine->destroy(e); }
         for (Fence* fence : s.onTheirWay) s.engine->destroy(fence);
@@ -1846,7 +2593,10 @@ void Renderer::resize(int width, int height) {
     impl->width = width;
     impl->height = height;
     impl->view->setViewport({0, 0, (uint32_t) width, (uint32_t) height});
-    if (impl->loaded) impl->camera->setLensProjection(impl->job.focal, (double) width / height, 0.05, 50.0);
+    if (impl->loaded) {
+        impl->camera->setLensProjection(impl->job.focal, (double) width / height, 0.05, 50.0);
+        impl->placeCamera();                    // a shot of the body depends on the picture's shape
+    }
 }
 
 bool Renderer::load(const Job& jobIn, std::string& error) {
@@ -1888,6 +2638,8 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             b.reflections(iblTex).intensity(job.iblIntensity)
              .rotation(mat3f::rotation(job.iblRotation * (float) M_PI / 180.0f, float3{0, 1, 0}));
             if (hasSh) b.irradiance(3, sh);
+            s.iblTexture = iblTex;
+            if (hasSh) s.iblMiddle = sh[0];
             s.indirect = b.build(*engine);
             s.scene->setIndirectLight(s.indirect);
         }
@@ -1907,7 +2659,9 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             // camera saw up to shadowFar ("stable"), they lay some 2.5 mm apart, and a shadow's edge (the jaw's on the
             // neck, the nose's on the cheek) came out in steps. No LiSPSM, which changes with the camera's direction
             // and would make the edges crawl as the camera turns.
-            LightManager::ShadowOptions so; so.mapSize = 2048; so.stable = false; so.lispsm = false; so.shadowFar = job.shadowFar;
+            LightManager::ShadowOptions so; so.mapSize = job.place.empty() || job.shot == "face" ? 2048 : 4096; so.stable = false; so.lispsm = false;
+            if (!job.place.empty() && job.shot != "face") so.normalBias = 3.0f;                            // light that grazes the chest speckled it
+            so.shadowFar = job.shot == "face" ? job.shadowFar : std::fmax(job.shadowFar, 14.0f);       // the camera stands further off
             LightManager::Builder(LightManager::Type::DIRECTIONAL)
                     .color(Color::toLinear<ACCURATE>(sRGBColor(l.color[0], l.color[1], l.color[2])))
                     .intensity(l.intensity).direction(normalize(float3{l.dir[0], l.dir[1], l.dir[2]})).castShadows(l.shadows).shadowOptions(so)
@@ -1958,6 +2712,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.shapeCount = (size_t) job.shapeCount;
         if (s.positions.size() != n * 12 || s.normals.size() != n * 12 || s.uvs.size() != n * 8 || s.deltas.size() != s.shapeCount * n * 12)
             throw std::runtime_error("array sizes do not match the job");
+        s.readBody();
         s.retractGums();
         s.teethWithLips();
         s.nostrilsWithWings(ao);
@@ -2013,6 +2768,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         float3 sssColor{job.sssColor[0], job.sssColor[1], job.sssColor[2]};
         Texture* irisTexture = nullptr;
         float3 scleraColor{0.8f, 0.78f, 0.76f};
+        std::map<const Part*, size_t> skinPictures;             // which of `pixels` each part of the skin has
         for (auto const& p : job.parts) {
             if (!mats.count(p.material)) throw std::runtime_error("unknown material " + p.material);
             MaterialInstance* mi = mats[p.material]->createInstance(p.name.c_str());
@@ -2024,6 +2780,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                     s.pixels.push_back(readFile(p.texture));
                     if (s.pixels.back().size() != (size_t) p.texW * p.texH * 4) throw std::runtime_error("texture size does not match the job: " + p.texture);
                     lips = s.lipColor(p, s.pixels.back());
+                    skinPictures[&p] = s.pixels.size() - 1;
                     tex = Texture::Builder().width((uint32_t) p.texW).height((uint32_t) p.texH).levels(0xff)
                             .sampler(Texture::Sampler::SAMPLER_2D).format(Texture::InternalFormat::SRGB8_A8)
                             .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
@@ -2037,6 +2794,17 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                     tex->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), 4, Texture::Format::RGBA, Texture::Type::UBYTE));
                 }
                 mi->setParameter("albedo", tex, sampler);
+                // Its relief and roughness, from the same picture.
+                const bool relief = job.relief > 0 && p.texture != "-";
+                const float mm = relief ? s.skinPerTexel(p) : 1;
+                const int fineW = relief ? p.texW : 1, fineH = relief ? p.texH : 1;
+                s.pixels.push_back(relief ? skinsurface::make(s.pixels.back().data(), p.texW, p.texH, mm, p.name == "M_Face") : std::vector<uint8_t>{128, 128, 128, 255});
+                Texture* fine = Texture::Builder().width((uint32_t) fineW).height((uint32_t) fineH).levels(relief ? 0xff : 1).sampler(Texture::Sampler::SAMPLER_2D)
+                        .format(Texture::InternalFormat::RGBA8).usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build(*engine);
+                fine->setImage(*engine, 0, Texture::PixelBufferDescriptor(s.pixels.back().data(), s.pixels.back().size(), Texture::Format::RGBA, Texture::Type::UBYTE));
+                if (relief) fine->generateMipmaps(*engine);
+                mi->setParameter("surface", fine, sampler);
+                mi->setParameter("relief", float2{skinsurface::SLOPE * mm * (float) fineW, relief ? job.relief : 0.0f});
                 mi->setParameter("lipColor", lips);
                 mi->setParameter("roughness", job.skinRoughness);
                 mi->setParameter("thickness", job.thickness);
@@ -2098,6 +2866,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
                 const bool teeth = p.name.find("Teeth") != std::string::npos || p.name.find("teeth") != std::string::npos;
                 // The film of saliva (mouth.mat, 16 Dec 2026): smooth and full over the enamel, which mirrors small sharp
                 // lights; rougher and less over the gums and the tongue, whose surface is soft and, on the tongue, furred.
+                if (mats["mouth"]->hasParameter("bounce")) mi->setParameter("bounce", teeth ? float3{1.0f, 0.38f, 0.34f} : float3{1.0f});      // the gums and the tongue are red already
                 if (mats["mouth"]->hasParameter("wet")) {
                     mi->setParameter("wet", teeth ? 1.0f : 0.7f);
                     mi->setParameter("film", teeth ? 0.06f : 0.2f);
@@ -2119,11 +2888,20 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         s.scene->addEntity(s.avatarEntity);
         if (job.lashes) s.lashes(shared, job.materials);
         s.hair(job.materials);
+        s.highest = s.reach.center.y + s.reach.halfExtent.y - 0.2f;
+        for (const auto& piece : s.hairPieces) for (size_t i = 1; i < piece->rest.size(); i += 3) s.highest = std::fmax(s.highest, piece->rest[i]);
+        if (s.body) {
+            std::map<const Part*, const std::vector<uint8_t>*> pictures;
+            for (const auto& [part, k] : skinPictures) pictures[part] = &s.pixels[k];
+            s.buildBody(s.skinColour(pictures));
+        }
+        if (!job.place.empty()) s.buildPlace();
         s.prepareTurn();
         s.letGo();
         s.moved = false;
         s.loaded = true;
         s.placeCamera();
+        s.poseBody();
         std::vector<float> zero(s.shapeCount, 0.0f);
         setWeights(zero.data(), zero.size());
         if (job.meshView > 0 && job.meshView <= 3 && !s.showMesh((MeshView) job.meshView)) throw std::runtime_error("the mesh cannot be drawn: mesh.filamat is missing");
@@ -2170,8 +2948,9 @@ void Renderer::setWeights(const float* weights, size_t count) {
     float teeth = std::fmax(deep, dark + (lit - dark) * rise(apart, 0.5f, 4.0f));
     float gums = std::fmax(deep, dark + (inside - dark) * rise(apart, 2.0f, 12.0f));
     for (size_t i = 0; i < s.mouthInstances.size(); i++) {
-        s.mouthInstances[i]->setParameter("shade", deep);
-        s.mouthInstances[i]->setParameter("front", i < s.mouthIsTeeth.size() && s.mouthIsTeeth[i] ? teeth : gums);
+        const bool tooth = i < s.mouthIsTeeth.size() && s.mouthIsTeeth[i];
+        s.mouthInstances[i]->setParameter("shade", tooth ? 0.14f * deep : deep);        // the back teeth: in the cheek's shade (mouthDepth)
+        s.mouthInstances[i]->setParameter("front", tooth ? teeth : gums);
     }
 }
 
@@ -2187,6 +2966,50 @@ void Renderer::setHeadPose(float yaw, float pitch, float roll) {
     s.posed();
     if (s.loaded && s.moved) s.upload(s.lastWeights);
 }
+
+void Renderer::setBodyWeights(const float* weights, size_t count) {
+    Impl& s = *impl;
+    if (!s.loaded || !s.body) return;
+    std::vector<float> w(s.bodyWeights.size(), 0.0f);
+    for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
+    if (w == s.bodyWeights) return;
+    s.bodyWeights = w;
+    s.poseBody();
+}
+
+void Renderer::moveBody(const BodyMotion& wanted, const float* weights, size_t count, float seconds, float head[3]) {
+    Impl& s = *impl;
+    for (int k = 0; k < 3; k++) head[k] = 0;
+    if (!s.loaded || !s.body) return;
+    // The way he is led is the picture's: right, and into it.
+    BodyMotion here = wanted;
+    const float y = s.yaw * (float) M_PI / 180.0f, c = std::cos(y), n = std::sin(y);
+    here.steer[0] = wanted.steer[0] * c - wanted.steer[1] * n;
+    here.steer[1] = -wanted.steer[0] * n - wanted.steer[1] * c;
+    const std::vector<float> now = s.mover->advance(here, std::vector<float>(weights, weights + count), seconds);
+    setBodyWeights(now.data(), now.size());
+    for (int k = 0; k < 3; k++) head[k] = s.mover->head[k];
+    const float follow[4] = {s.mover->focus[0], s.mover->focus[1], s.mover->room, s.mover->led};
+    if (!std::equal(follow, follow + 4, s.followed)) {
+        std::copy(follow, follow + 4, s.followed);
+        s.placeCamera();
+    }
+}
+
+void Renderer::setDistance(float metres, float shotTimes) {
+    impl->job.distance = metres;
+    impl->job.shotTimes = shotTimes;
+    if (impl->loaded) impl->placeCamera();
+}
+
+void Renderer::bodyPlace(float place[3]) const {
+    const BodyMover* m = impl->mover.get();
+    place[0] = m ? m->x() : 0; place[1] = m ? m->z() : 0; place[2] = m ? m->heading() : 0;
+}
+
+void Renderer::setBodyPlace(const float place[3]) { if (impl->mover) impl->mover->place(place[0], place[1], place[2]); }
+
+bool Renderer::hasBody() const { return impl->loaded && impl->body != nullptr; }
 
 Lighting Renderer::lighting() const {
     const Job& job = impl->job;
@@ -2230,6 +3053,9 @@ void Renderer::setLighting(const Lighting& l) {
     }
     if (job.shadowType != "pcf") s.view->setSoftShadowOptions({.penumbraScale = l.softness, .penumbraRatioScale = 1.0f});
     if (s.indirect) s.indirect->setIntensity(l.room);
+    s.lightPlace();
+    s.lightHim(true);
+    if (s.body) s.poseBody();                   // the shadow on or off
 }
 
 void Renderer::lipSeal(float& gapMM, float& dose) const {
@@ -2272,13 +3098,14 @@ size_t Renderer::anchors(float* out, size_t shapes) const {
             const float* d = s.anchorDeltas.data() + (k * s.shapeCount + j) * 3;
             p += math::double3{d[0], d[1], d[2]} * (double) w;
         }
+        float3 facing{s.anchorNormal[3 * k], s.anchorNormal[3 * k + 1], s.anchorNormal[3 * k + 2]};
+        if (s.body) { p = math::double3{s.chest.turn * float3{p} + s.chest.move}; facing = s.chest.turn * facing; }
         math::double4 c = clip * math::double4{p.x, p.y, p.z, 1.0};
         if (c.w <= 1e-9) continue;
         out[3 * k] = (float) (c.x / c.w * 0.5 + 0.5);
         out[3 * k + 1] = (float) (0.5 - c.y / c.w * 0.5);
         math::double3 towards = eye - p;
-        const float* normal = s.anchorNormal.data() + 3 * k;
-        out[3 * k + 2] = normal[0] * towards.x + normal[1] * towards.y + normal[2] * towards.z > 0 ? 1.0f : 0.0f;
+        out[3 * k + 2] = facing.x * towards.x + facing.y * towards.y + facing.z * towards.z > 0 ? 1.0f : 0.0f;
     }
     return count;
 }
@@ -2442,6 +3269,16 @@ std::vector<std::string> blendshapeNames(const std::string& resources) {
     std::ifstream f(resources + "/blendshapes.txt");
     for (std::string name; f >> name;) names.push_back(name);
     return names;
+}
+
+std::vector<std::string> bodyControlNames(const std::string& folder) { return Body::controlNames(folder); }
+
+std::vector<std::string> bodyGestureNames(const std::string& folder) {
+    try {
+        BodyMoves moves;
+        moves.read(folder, Body::controlNames(folder));
+        return moves.gestures;
+    } catch (const std::exception&) { return {}; }
 }
 
 bool renderTestSheet(const std::string& avatarFolder, const std::string& resources, const std::string& scene, int side,

@@ -39,11 +39,33 @@ struct Hair {
     bool scanned = false;
 };
 
+// What the body is asked to do of itself (Renderer::moveBody).
+struct BodyMotion {
+    bool walk = false;                       // he walks about the room; false: he stops and turns to us
+    float speed = 1.1f;                      // metres a second
+    float step = 1;                          // the length of a step beside the usual one at that speed
+    int jumps = 0;                           // counted up: he jumps once (standing still for it)
+    float jumpHeight = 0.25f;                // metres
+    int home = 0;                            // counted up: he walks back to the middle (unless walk is on)
+    bool alive = true;                       // standing he breathes, shifts his weight, looks about; false: stands still
+    float talk = 0;                          // 0 to 1: he talks with his hands
+    int gesture = -1;                        // which of bodyGestureNames ...
+    int gestures = 0;                        // ... counted up: he makes it once
+    float steer[2] = {0, 0};                 // led by the user: to the picture's right and into it, together 0 to 1. He goes that
+                                             // way at `speed`, round what stands there, and jumps on the move; `walk` waits
+};
+
 struct Frame {
     float yaw = 0;                           // camera angle around the head, degrees
     float head[3] = {0, 0, 0};               // the head turned on the neck (Renderer::setHeadPose): from the job's last
                                              // `turn <yaw> <pitch> <roll>` line before this frame
     std::vector<float> weights;              // blendshape weights, in the avatar's order
+    std::vector<std::pair<std::string, float>> body;    // the body's controls that are not at rest (Renderer::setBodyWeights):
+                                             // from the job's last `pose <control> <weight> ...` line before this frame
+    float seconds = 0;                       // above 0: the body moves by itself (Renderer::moveBody), so long after the frame
+    BodyMotion motion;                       // before, as the job's last `move <walk 0|1> <speed> <step> <jumps> <height>
+                                             // <home> <seconds> [<alive 0|1> <talk> <gesture|-> <gestures> [<right> <ahead>]]` line says
+    std::string gesture;                     // (its name in the job)
 };
 
 struct Job {
@@ -75,6 +97,24 @@ struct Job {
     // positions, normals and every shape's moves after the gums, teeth and nostrils were fitted to it, and the doses it
     // adds to every pose), for tools/export_avatar_glb.py. Nothing is drawn differently.
     std::string exportDir;
+    // `body <folder>`: the default body under the head (body.h), from the folder that holds its files (body.txt); empty: the
+    // head alone, as before. Left out too when the folder has none, or the materials no body.filamat.
+    std::string bodyDir;
+    // `shot face|half|whole [times]`: how much of the person is in the picture. face: the job's own camera. half and whole
+    // (only with a body): down to the hips, or to the ground; the camera's height and distance are worked out from this
+    // person and the picture's shape, and stand `times` as far as it takes.
+    std::string shot = "face";
+    float shotTimes = 1;
+    // `bodylens <mm>`: the lens for the shots of the body, where the scene wants another than for the face (a room is seen
+    // from inside, so from near). 0: the same.
+    float bodyFocal = 0;
+    // `place <path without ending>`: a real place round him instead of a picture behind (tools/make_places.py; its files are
+    // <path>.place, <path>_mesh.bin and <path>_*.ktx2). He stands on its floor, and throws his shadow on it.
+    std::string place;
+    // `probes 0`: the light on him as it is in the place's middle, wherever he stands (for looking at the difference).
+    bool shine = true;                 // the places' shine worked out from their surface maps
+    float relief = 1;                  // how much of the skin's normal and roughness map shows (skin_surface.h); 0: neither
+    bool probes = true;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
     // "rest <shape> <dose>": a shape the avatar holds at rest. The shapes are the template's, the same for every
     // person, and so is how far open they leave the eyes; a person whose lids rest lower than the template's is given
@@ -108,6 +148,11 @@ std::string composeJob(const std::string& avatarFolder, const std::string& resou
 
 // Blendshape names in the order of the avatar's morph targets (resources/blendshapes.txt).
 std::vector<std::string> blendshapeNames(const std::string& resources);
+
+// The names of the body's controls, in the order of Renderer::setBodyWeights (body.txt in the folder of the body's files).
+std::vector<std::string> bodyControlNames(const std::string& folder);
+// The names of the gestures he can make (moves.txt in the same folder), in the order of BodyMotion::gesture.
+std::vector<std::string> bodyGestureNames(const std::string& folder);
 
 // Three test frames side by side (neutral; talking smile from the left; blink from the right) as
 // RGBA8, top row first, 3*side wide and side high. The same picture on every platform.
@@ -158,6 +203,25 @@ public:
     // length instead of at one fold. The hair, the eyes, the teeth and the lashes go with the head. Works on any
     // avatar of the shared topology; the joints are placed from the eyes (see Impl::prepareTurn).
     void setHeadPose(float yaw, float pitch, float roll);
+
+    // The body's joints, moved as the face is: a weight for each of its controls (bodyControlNames), 0 at rest (standing at
+    // ease, the arms hanging), 1 as far as the control goes one way ("elbowBendLeft": the elbow bent; "armOutLeft": the arm
+    // raised to its side), -1 the other way, where it has one. Any pose is a set of weights, and any movement (a walk, a
+    // jump) weights that change over time. The body stands on the ground whatever its legs do; "moveUp" lifts it off, in
+    // metres. The head goes with the chest, and turns on it by setHeadPose. Nothing happens without a body.
+    void setBodyWeights(const float* weights, size_t count);
+    bool hasBody() const;
+    // The body walking about and jumping (body_motion.h), instead of setBodyWeights: `seconds` on from the last call, with
+    // the weights set by hand added to the movement's own. head: what the head should be turned by, degrees, on top of what
+    // it does itself (setHeadPose). The camera follows him.
+    void moveBody(const BodyMotion& wanted, const float* weights, size_t count, float seconds, float head[3]);
+    // Where he stands: metres to his left and forward from the middle, and his heading in radians. To go on from there when
+    // the avatar is loaded again.
+    void bodyPlace(float place[3]) const;
+    // The camera's distance, without loading anything again: from the face, metres (the job's `lens`), and for the shots of
+    // the body (`shot`'s times).
+    void setDistance(float metres, float shotTimes);
+    void setBodyPlace(const float place[3]);
 
     // The light, changed while the avatar is shown: the key light's place, intensity, colour and shadows, the
     // room's light (and with it the backdrop). lighting() gives it as the job set it, or as last changed. Nothing is rebuilt;

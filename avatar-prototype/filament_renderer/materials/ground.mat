@@ -1,0 +1,20 @@
+// The ground under the feet (avatar_renderer.cpp, `body`): not seen itself, only the shadow the body throws on it, faded
+// out away from the feet. Without it a body in front of a photographed room seems to hang in the air.
+material {
+    name : ground,
+    shadingModel : unlit,
+    blending : transparent,
+    shadowMultiplier : true,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float, name : strength }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float away = length(getUV0());              // metres from under the body
+        material.baseColor = vec4(0.0, 0.0, 0.0, materialParams.strength * (1.0 - smoothstep(0.7, 1.4, away)));
+    }
+}

@@ -26,7 +26,7 @@ vertex {
         float width = material.color.g * 0.0001;
         float pixel = 2.0 * away / (getClipFromViewMatrix()[1][1] * getResolution().y);
         float drawn = max(width, 0.75 * pixel);
-        vec3 across = cross(getCustom0().xyz, sight / away);
+        vec3 across = cross((mat3(getWorldFromModelMatrix()) * getCustom0().xyz), sight / away);
         float square = length(across);
         if (square > 1e-4) material.worldPosition.xyz += across / square * (drawn * material.uv0.x);
         // A little nearer the camera, along the line of sight, from the root on: on a shut eye the hairs lie along the cheek

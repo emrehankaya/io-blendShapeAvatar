@@ -1,0 +1,168 @@
+// What a place is made of (avatar_renderer.cpp, `place`; tools/make_places.py). Its matt light is in its picture already;
+// worked out here is what he changes about it (where he stands in the key light's way, the part of the light that is the
+// key's (alpha) is taken off, and round his feet the ground is a little darker), and its shine, which moves with the eye.
+//
+// The shine: `surface` says which way each point faces (red, green), how rough it is (blue) and how much of the key light
+// it has (alpha, half); `cover` how open it is (red) and how much of its shine is worked out here (green: metal and glass keep
+// the one in the picture). What shows in it is the room as seen from its middle (`mirror`, blurrier the rougher), put where
+// the walls are (boxLow, boxHigh), the key light itself, and he: where he stands in the way of what would show, he shows.
+//
+// His shadow is worked out from his body, taken as tapered rods along the bones, not looked up in Filament's shadow map:
+// spread over a room the map's soft shadows went missing or covered whole walls (22 Dec 2026). A rod's shadow is as soft
+// as the light is large and the rod far, which is what a lamp does.
+material {
+    name : place,
+    shadingModel : unlit,
+    blending : opaque,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : picture },
+        { type : float, name : range },
+        { type : float, name : room },
+        { type : float3, name : key },
+        { type : float, name : isGround },
+        { type : float4[4], name : feet },
+        { type : float3, name : toLight },
+        { type : float, name : lightSize },
+        { type : float4, name : around },
+        { type : int, name : rods },
+        { type : float4[40], name : rod },
+        { type : sampler2d, name : surface },
+        { type : sampler2d, name : cover },
+        { type : samplerCubemap, name : mirror },
+        { type : float, name : shines },
+        { type : float, name : mirrorLevels },
+        { type : float3, name : boxLow },
+        { type : float3, name : boxHigh },
+        { type : float3, name : boxEye },
+        { type : float3, name : keyShine },
+        { type : float4, name : lampAt },
+        { type : float3, name : hisColor },
+        { type : int, name : lamps },
+        { type : float4[36], name : lamp }
+    ]
+}
+fragment {
+    // How much of what comes to p from l reaches it past him; size: how wide it is, its radius over its distance.
+    float past(vec3 p, vec3 l, float size) {
+        // The sphere round him, first: most of a room is nowhere near his shadow.
+        vec3 c = materialParams.around.xyz - p;
+        float along = dot(c, l);
+        float r = materialParams.around.w;
+        float reach = r + size * max(along, 0.0);
+        if (along < -r || dot(c, c) - along * along > reach * reach) return 1.0;
+        float light = 1.0;
+        for (int i = 0; i < materialParams.rods; i++) {
+            vec4 a = materialParams.rod[2 * i];
+            vec4 b = materialParams.rod[2 * i + 1];
+            vec3 ab = b.xyz - a.xyz;
+            vec3 pa = a.xyz - p;
+            // The nearest the way to the light comes to the rod: seen along the light both are flat.
+            vec3 abAcross = ab - l * dot(ab, l);
+            vec3 paAcross = pa - l * dot(pa, l);
+            float u = clamp(-dot(paAcross, abAcross) / max(dot(abAcross, abAcross), 1e-6), 0.0, 1.0);
+            float t = dot(pa + ab * u, l);
+            float thick = mix(a.w, b.w, u);
+            if (t < -thick) continue;
+            float away = t > 0.0 ? length(paAcross + abAcross * u) : length(pa + ab * u);
+            float soft = size * max(t, 0.0) + 0.006;
+            light *= smoothstep(-soft, soft, away - thick);
+        }
+        return light;
+    }
+
+    // How much of a light from l, `size` wide (its radius over its distance), a surface of roughness a (squared) gives back to v.
+    float gleam(vec3 n, vec3 v, vec3 l, float nv, float a, float size) {
+        float nl = dot(n, l);
+        if (nl <= 0.0) return 0.0;
+        vec3 h = normalize(v + l);
+        float nh = clamp(dot(n, h), 0.0, 1.0), vh = clamp(dot(v, h), 0.0, 1.0);
+        float wide = clamp(a + 0.5 * size, 0.0, 1.0);                       // a lamp is no point: its shine is as wide
+        float d = (nh * nh) * (wide * wide - 1.0) + 1.0;
+        float many = wide * wide / (3.14159 * d * d);
+        float seen = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a * a) + a * a) + nv * sqrt(nl * nl * (1.0 - a * a) + a * a), 1e-4);
+        return min(many * seen * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * nl, 4.0);
+    }
+
+    vec3 shine(vec3 p, vec2 uv, float shade) {
+        vec4 s = texture(materialParams_surface, uv);
+        vec2 cover = texture(materialParams_cover, uv).rg;
+        if (cover.g < 0.02) return vec3(0.0);
+        vec2 o = s.xy * 2.0 - 1.0;
+        vec3 n = vec3(o.x, 1.0 - abs(o.x) - abs(o.y), o.y);
+        float under = max(-n.y, 0.0);
+        n.x += n.x >= 0.0 ? -under : under;
+        n.z += n.z >= 0.0 ? -under : under;
+        n = normalize(n);
+        vec3 v = normalize(mat3(getUserWorldFromWorldMatrix()) * getWorldViewVector());
+        float nv = dot(n, v);
+        if (nv < 0.0) { n = normalize(n - v * (nv - 0.02)); nv = 0.02; }       // a bump turned away from the eye is not seen
+        nv = max(nv, 0.02);
+        // Bumps too fine for the pixel make it rougher instead of glitter.
+        vec3 dx = dFdx(n), dy = dFdy(n);
+        float rough = max(s.b, 0.03);
+        rough = clamp(sqrt(sqrt(rough * rough * rough * rough + min(0.35 * (dot(dx, dx) + dot(dy, dy)), 0.2))), 0.03, 1.0);
+        float a = rough * rough;
+
+        // The room in it.
+        vec3 r = reflect(-v, n);
+        vec3 look = r;
+        if (materialParams.boxHigh.x > materialParams.boxLow.x) {
+            vec3 inside = clamp(p, materialParams.boxLow + 0.02, materialParams.boxHigh - 0.02);
+            vec3 way = mix((materialParams.boxLow - inside) / min(r, vec3(-1e-4)), (materialParams.boxHigh - inside) / max(r, vec3(1e-4)), step(0.0, r));
+            look = inside + r * min(way.x, min(way.y, way.z)) - materialParams.boxEye;
+        }
+        vec3 room = textureLod(materialParams_mirror, vec3(-look.x, look.y, -look.z), materialParams.mirrorLevels * rough * (2.0 - rough)).rgb;
+        if (materialParams.rods > 0) {
+            float him = 1.0 - past(p, r, 0.03 + 0.9 * a);
+            room = mix(room, materialParams.hisColor * dot(room, vec3(0.2126, 0.7152, 0.0722)), him);
+        }
+        // How much of it a surface gives back (Karis' fit), and how much of the room a covered point has before it.
+        vec4 k = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+        float e = min(k.x * k.x, exp2(-9.28 * nv)) * k.x + k.y;
+        vec2 ab = vec2(-1.04, 1.04) * e + k.zw;
+        float back = 0.04 * ab.x + ab.y;
+        float open = clamp(pow(nv + cover.r, exp2(-16.0 * a - 1.0)) - 1.0 + cover.r, 0.0, 1.0);
+        vec3 light = room * (materialParams.room * back * open);
+
+        // The key light in it.
+        vec3 l = materialParams.lampAt.w > 0.0 ? normalize(materialParams.lampAt.xyz - p) : materialParams.toLight;
+        if (s.a > 0.004) light += materialParams.keyShine * (materialParams.key * gleam(n, v, l, nv, a, materialParams.lightSize) * s.a * 2.0 * shade);
+
+        // The lamps the panorama does not show: [where, size], [their light a metre away, cosine at a spot's edge], [its way, how
+        // softly it ends]. What stands between is not asked, only he.
+        for (int i = 0; i < materialParams.lamps; i++) {
+            vec4 at = materialParams.lamp[3 * i], much = materialParams.lamp[3 * i + 1], way = materialParams.lamp[3 * i + 2];
+            vec3 to = at.xyz - p;
+            float far = max(length(to), 0.1);
+            to /= far;
+            float reach = much.w < -1.5 ? 1.0 : smoothstep(0.0, 1.0, (dot(-to, way.xyz) - much.w) / way.w);
+            reach *= smoothstep(0.35, 0.8, far);                            // not on its own holder: the bulb is inside that
+            vec3 more = much.rgb * (reach * gleam(n, v, to, nv, a, at.w / far) * open * materialParams.room / (far * far));
+            if (max(more.r, max(more.g, more.b)) < 0.002) continue;
+            light += more * (materialParams.rods > 0 ? past(p, to, at.w / far) : 1.0);
+        }
+        return light * cover.g;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = texture(materialParams_picture, getUV0());
+        vec3 seen = c.rgb * materialParams.range;
+        vec3 p = getUserWorldPosition();
+        if (materialParams.isGround > 0.0) {
+            float open = 1.0;
+            for (int i = 0; i < 4; i++) {                       // the heel and the ball of each foot: where, and how near the ground
+                vec4 f = materialParams.feet[i];
+                vec2 d = p.xz - f.xy;
+                open *= 1.0 - f.w * (0.34 * exp(-dot(d, d) / (f.z * f.z)) + 0.10 * exp(-dot(d, d) / (16.0 * f.z * f.z)));
+            }
+            seen *= open;
+        }
+        float key = c.a > 0.004 && materialParams.rods > 0 ? past(p, materialParams.toLight, materialParams.lightSize) : 1.0;
+        seen *= (1.0 - c.a) * materialParams.room + c.a * key * materialParams.key;
+        if (materialParams.shines > 0.0) seen += shine(p, getUV0(), key);
+        material.baseColor = vec4(seen, 1.0);
+    }
+}

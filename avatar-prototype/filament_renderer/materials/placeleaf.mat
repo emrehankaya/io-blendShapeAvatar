@@ -1,0 +1,25 @@
+// The leaves of a place (avatar_renderer.cpp, `place`; tools/make_places.py). Its light is in its picture already; all that
+// is worked out here is what he changes about it: nothing, for leaves. Alpha is where the leaf is.
+material {
+    name : placeleaf,
+    shadingModel : unlit,
+    blending : masked,
+    maskThreshold : 0.5,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : picture },
+        { type : float, name : range },
+        { type : float, name : room }
+    ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = texture(materialParams_picture, getUV0());
+        // A leaf's edge as sharp from far as from near: the smaller copies of the picture blur it.
+        float edge = clamp((c.a - 0.5) / max(fwidth(c.a), 0.001) + 0.5, 0.0, 1.0);
+        material.baseColor = vec4(c.rgb * materialParams.range * materialParams.room, edge);
+    }
+}

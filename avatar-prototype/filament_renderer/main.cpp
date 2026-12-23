@@ -36,10 +36,24 @@ int main(int argc, char** argv) {
     FILE* out = std::fopen(argv[2], "wb");
     if (!out) { std::cerr << "cannot write " << argv[2] << "\n"; return 1; }
     std::vector<uint8_t> pixels;
+    const std::vector<std::string> controls = job.bodyDir.empty() ? std::vector<std::string>() : avatar::bodyControlNames(job.bodyDir);
+    const std::vector<std::string> gestures = job.bodyDir.empty() ? std::vector<std::string>() : avatar::bodyGestureNames(job.bodyDir);
     for (size_t f = 0; f < job.frames.size(); f++) {
+        avatar::BodyMotion& motion = job.frames[f].motion;
+        for (size_t k = 0; k < gestures.size(); k++) if (gestures[k] == job.frames[f].gesture) motion.gesture = (int) k;
         renderer.setWeights(job.frames[f].weights.data(), job.frames[f].weights.size());
         renderer.setYaw(job.frames[f].yaw);
-        renderer.setHeadPose(job.frames[f].head[0], job.frames[f].head[1], job.frames[f].head[2]);
+        std::vector<float> body(controls.size(), 0.0f);
+        for (const auto& [name, weight] : job.frames[f].body) {
+            size_t k = 0;
+            while (k < controls.size() && controls[k] != name) k++;
+            if (k == controls.size()) { std::cerr << "the body has no control " << name << "\n"; return 1; }
+            body[k] = weight;
+        }
+        float head[3] = {0, 0, 0};
+        if (job.frames[f].seconds > 0) renderer.moveBody(motion, body.data(), body.size(), job.frames[f].seconds, head);
+        else renderer.setBodyWeights(body.data(), body.size());
+        renderer.setHeadPose(job.frames[f].head[0] + head[0], job.frames[f].head[1] + head[1], job.frames[f].head[2] + head[2]);
         if (!renderer.drawAndRead(pixels)) { std::cerr << "frame " << f << ": read-back timed out\n"; return 1; }
         std::fwrite(pixels.data(), 1, pixels.size(), out);
     }

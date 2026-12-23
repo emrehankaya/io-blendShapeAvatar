@@ -1,0 +1,58 @@
+// The body under the head (avatar_renderer.cpp, `body`): clothes, hands and shoes in one picture. The picture's alpha is
+// how much of a texel is skin; there its colour is taken to the person's own by skinGain (the tone of the
+// person's skin over the picture's usual skin colour), so that the hands are of the same person as the face. bumps: the
+// surface's normal (x and y), in its blue which weave the place has (0.5 the T-shirt's jersey, 1 the jeans' twill), in its
+// alpha how rough it is. The weaves are tiles repeated `times` over the picture: normal, how bright. Rows are stored top first
+// and the texture coordinates count down the picture.
+//
+// The vertices' colour (red) is how much of the room's light reaches them: little in the armpits (body.h, `open`).
+//
+// Their green is how much a point of the jeans is held back from the eye, up to 5 cm along the line of sight, where it stays
+// in the same place of the picture: a thigh that is raised comes to lie under the shirt's hem instead of through it.
+//
+// Cloth has a soft edge light that skin has not (fibres standing off it): a weak sheen, faded out on skin.
+material {
+    name : body,
+    shadingModel : lit,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0, tangents, color ],
+    specularAmbientOcclusion : simple,
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : sampler2d, name : bumps },
+        { type : sampler2d, name : jersey },
+        { type : sampler2d, name : twill },
+        { type : float2, name : times },
+        { type : float3, name : skinGain }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 from = material.worldPosition.xyz - getWorldCameraPosition();
+        material.worldPosition.xyz += normalize(from) * (0.05 * material.color.g);
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        vec4 bump = texture(materialParams_bumps, getUV0());
+        float isTwill = smoothstep(0.7, 0.8, bump.z);
+        float isJersey = smoothstep(0.2, 0.3, bump.z) * (1.0 - isTwill);
+        vec3 knit = texture(materialParams_jersey, getUV0() * materialParams.times.x).xyz;
+        vec3 denim = texture(materialParams_twill, getUV0() * materialParams.times.y).xyz;
+        vec2 tilt = bump.xy * 2.0 - 1.0 + (knit.xy * 2.0 - 1.0) * isJersey + (denim.xy * 2.0 - 1.0) * isTwill;
+        material.normal = normalize(vec3(tilt, 1.0));
+        prepareMaterial(material);
+        vec4 picture = texture(materialParams_albedo, getUV0());
+        picture.rgb *= mix(1.0, knit.z * 2.0, isJersey) * mix(1.0, denim.z * 2.0, isTwill);
+        material.baseColor.rgb = min(picture.rgb * mix(vec3(1.0), materialParams.skinGain, picture.a), vec3(0.9));
+        material.roughness = bump.a;
+        // In the deepest fold the bones carry a normal round until it points away from the eye; such a place is inside the
+        // fold, and dark.
+        float toEye = dot(getWorldGeometricNormalVector(), getWorldViewVector());
+        material.ambientOcclusion = getColor().r * mix(0.45, 1.0, smoothstep(-0.25, 0.02, toEye));
+        material.reflectance = mix(0.32, 0.42, picture.a);
+        material.sheenColor = vec3(0.035) * (1.0 - picture.a);
+        material.sheenRoughness = 0.6;
+    }
+}

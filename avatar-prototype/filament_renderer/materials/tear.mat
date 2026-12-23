@@ -23,7 +23,7 @@ material {
 }
 vertex {
     void materialVertex(inout MaterialVertexInputs material) {
-        material.faces = vec4(getCustom0().xyz, 0.0);
+        material.faces = vec4((mat3(getWorldFromModelMatrix()) * getCustom0().xyz), 0.0);
         vec3 eye = getWorldFromViewMatrix()[3].xyz;
         material.worldPosition.xyz += normalize(eye - material.worldPosition.xyz) * (0.0007 + materialParams.lift * material.color.g);
     }
