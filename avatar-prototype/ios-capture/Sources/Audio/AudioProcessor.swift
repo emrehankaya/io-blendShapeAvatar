@@ -1,5 +1,6 @@
 // Copied from the main app (BlendShapeAvatarVideo/AudioProcessor.swift) on 3 Dec 2026; the main app is not
-// modified. One change, marked below: which compiled model ModelRunner loads.
+// modified. Two changes, marked below: which compiled model ModelRunner loads, and (23 Dec 2026) windows as long as the
+// model's input asks for, not only 16 mel frames.
 //
 //  AudioProcessor.swift
 //  Lipsyncher
@@ -63,6 +64,38 @@ final class ModelRunner {
             return nil
         }
         return nil
+    }
+
+    // Added to the main app's copy: how many mel frames the model looks at (16 until 17 Dec 2026, 125 in tcb3).
+    var timeColumns: Int { inputShape.filter { $0 != 80 && $0 != 1 }.first ?? 16 }
+
+    /// Added to the main app's copy: a causal model's values for every video frame. Frame i is read at mel frame
+    /// floor(i * 80 / fps) + `ahead`, the last of its window; outside the clip there is silence (the model's own
+    /// KULLANIM.md, 3.2; the same as Causal in core/src/speech.cpp).
+    func predict(mel: [[Double]], fps: Double, ahead: Int = 2, silence: Float = -7.5) throws -> [[Double]] {
+        guard mel.count == 80, let total = mel.first?.count, total > 0, inputShape.count == 4, inputShape[1] == 80 else {
+            throw NSError(domain: "ModelRunner", code: -4, userInfo: [NSLocalizedDescriptionKey: "Unexpected mel or model input \(inputShape)"])
+        }
+        let window = timeColumns
+        let rows = mel.map { $0.map(Float.init) }
+        let frames = Int(Double((total - 1) * 200) / 16000 * fps)
+        return try (0..<frames).map { i in
+            let last = Int(Double(i) * 80 / fps) + ahead
+            let input = try MLMultiArray(shape: inputShape.map { NSNumber(value: $0) }, dataType: .float32)
+            let values = input.dataPointer.bindMemory(to: Float.self, capacity: input.count)
+            let band = input.strides[1].intValue, time = input.strides[2].intValue
+            for m in 0..<80 {
+                for t in 0..<window {
+                    let column = last - (window - 1) + t
+                    values[m * band + t * time] = column >= 0 && column < total ? rows[m][column] : silence
+                }
+            }
+            let provider = try MLDictionaryFeatureProvider(dictionary: [inputName: MLFeatureValue(multiArray: input)])
+            guard let out = try model.prediction(from: provider).featureValue(for: outputName)?.multiArrayValue else {
+                throw NSError(domain: "ModelRunner", code: -10, userInfo: [NSLocalizedDescriptionKey: "Missing output feature \(outputName)"])
+            }
+            return Self.flatten(out)
+        }
     }
 
     private func makeInputMultiArray(from chunk: [[Double]]) throws -> MLMultiArray {

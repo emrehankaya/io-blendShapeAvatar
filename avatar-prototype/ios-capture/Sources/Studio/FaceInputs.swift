@@ -22,6 +22,13 @@ final class FaceInputs {
     /// The head turned on the neck by hand (yaw, pitch, roll in degrees; AvatarFilament setHeadYaw), added to the
     /// person's own head pose while the camera follows their face.
     var manualHead: [Float] = [0, 0, 0]
+    /// The body's controls that are not at rest (BodyGuide's names → weight, -1 to 1), as the face's shapes are weights.
+    var body: [String: Float] = [:]
+    /// What the body does by itself: it walks about the room or not, and how (BodyCard, "Hareket").
+    var bodyMotion = BodyMotionInputs()
+    /// The body led about by hand (the Mac's W A S D): to the picture's right and into it, together at most 1; and at a brisk pace.
+    var steer = SIMD2<Float>(0, 0)
+    var steerFast = false
     var followHead = true             // the person's head turns the avatar's head (not the camera)
     /// The head moves with the speech while a sound file plays, in this style (the shared controller's head pose: nods on
     /// the stresses, turns and tilts, livelier from calm to super excited), times `headMotionAmount`; nil for a still head.

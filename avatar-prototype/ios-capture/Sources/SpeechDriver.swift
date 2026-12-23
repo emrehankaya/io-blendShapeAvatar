@@ -49,7 +49,7 @@ enum SpeechDriver {
     }
 
     /// `model`: the name of the network's pack and settings in the bundle (<model>.pack, <model>.txt). The apps use
-    /// "speech_model"; the Mac and iPhone apps also carry the one it replaced, "speech_model_v1", for comparing them (shared code only).
+    /// "speech_model"; they also carry the ones before it, "speech_model_v2" and "speech_model_v1", for comparing them (shared code only).
     static func prepare(wav: URL, closures closureURL: URL? = nil, engine: Engine = .shared,
                         model: String = "speech_model") async throws -> Take {
         switch engine {
@@ -103,11 +103,11 @@ enum SpeechDriver {
         var clock = CFAbsoluteTimeGetCurrent()
         let processor = AudioProcessor()
         guard let mel = await processor.computeMelFromWavURL(wav) else { throw Failure("Ses dosyası okunamadı ya da mel çıkarılamadı.") }
-        let chunks = processor.chunkMelForFPS(mel: mel, fps: fps, melStepSize: 16)
         let secondsMel = CFAbsoluteTimeGetCurrent() - clock
         clock = CFAbsoluteTimeGetCurrent()
         guard let runner = ModelRunner() else { throw Failure("Ses modeli yüklenemedi.") }
-        let raw = try runner.predict(chunks: chunks)
+        let raw = runner.timeColumns == 16 ? try runner.predict(chunks: processor.chunkMelForFPS(mel: mel, fps: fps, melStepSize: 16))
+                                           : try runner.predict(mel: mel, fps: fps)
         let secondsModel = CFAbsoluteTimeGetCurrent() - clock
         guard let width = raw.first?.count, width > 0, names.count >= width else { throw Failure("Model çıktı vermedi.") }
 
@@ -139,7 +139,7 @@ enum SpeechDriver {
         let n = avatarNames.count
         let frames = (0..<raw.count).map { f in Array(shaped[f * n..<(f + 1) * n]) }
         return Take(fps: fps, frames: frames, modelNames: outputs, modelScores: raw, shapedScores: [],
-                    jawGain: options.jaw_opening_mm / (0.1 * rig.jawMMPerUnit), closureCount: t0.count,
+                    jawGain: 1, closureCount: t0.count,
                     secondsMel: secondsMel, secondsModel: secondsModel)
     }
 

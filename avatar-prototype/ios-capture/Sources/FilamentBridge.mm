@@ -45,6 +45,57 @@
     _renderer->setHeadPose(yaw, pitch, roll);
 }
 
++ (NSArray<NSString *> *)bodyControlNamesIn:(NSString *)folder {
+    NSMutableArray *names = [NSMutableArray array];
+    for (const std::string &name : avatar::bodyControlNames(folder.UTF8String)) [names addObject:@(name.c_str())];
+    return names;
+}
+
++ (NSArray<NSString *> *)bodyGestureNamesIn:(NSString *)folder {
+    NSMutableArray *names = [NSMutableArray array];
+    for (const std::string &name : avatar::bodyGestureNames(folder.UTF8String)) [names addObject:@(name.c_str())];
+    return names;
+}
+
+- (BOOL)hasBody {
+    return _renderer->hasBody();
+}
+
+- (void)setBodyWeights:(const float *)weights count:(int)count {
+    _renderer->setBodyWeights(weights, (size_t)count);
+}
+
+- (void)moveBodyWalking:(BOOL)walks speed:(float)speed step:(float)step jumps:(int)jumps jumpHeight:(float)height home:(int)home
+             steerRight:(float)right ahead:(float)ahead alive:(BOOL)alive talk:(float)talk gesture:(int)gesture gestures:(int)gestures
+                weights:(const float *)weights count:(int)count seconds:(float)seconds head:(float *)head {
+    avatar::BodyMotion motion;
+    motion.walk = walks;
+    motion.speed = speed;
+    motion.step = step;
+    motion.jumps = jumps;
+    motion.jumpHeight = height;
+    motion.home = home;
+    motion.steer[0] = right;
+    motion.steer[1] = ahead;
+    motion.alive = alive;
+    motion.talk = talk;
+    motion.gesture = gesture;
+    motion.gestures = gestures;
+    _renderer->moveBody(motion, weights, (size_t)count, seconds, head);
+}
+
+- (void)bodyPlaceInto:(float *)place {
+    _renderer->bodyPlace(place);
+}
+
+- (void)setBodyPlace:(const float *)place {
+    _renderer->setBodyPlace(place);
+}
+
+- (void)setDistance:(float)metres shotTimes:(float)times {
+    _renderer->setDistance(metres, times);
+}
+
 - (void)lightingInto:(float *)values {
     avatar::Lighting l = _renderer->lighting();
     const float all[9] = {l.azimuth, l.elevation, l.lux, l.color[0], l.color[1], l.color[2], l.shadows ? 1.0f : 0.0f, l.softness, l.room};

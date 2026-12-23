@@ -34,10 +34,11 @@ class SpeechModel(
         val closures: File? get() = File(wav.parentFile, "$id.closures.json").takeIf { it.exists() }
     }
 
-    /** Which network: the apps' own, or the one it replaced on 17 Dec 2026, kept to hear and see the two on the same clip and avatar. */
+    /** Which network: the apps' own (README, "Yeni konuşma modeli: tcb3"), or one of the two before it, kept to hear and see them on the same clip and avatar. */
     enum class Network(val title: String, val file: String, val note: String) {
-        CURRENT("Yeni ağ", "speech_model", "17 Aralık 2026'dan beri uygulamaların ağı"),
-        PREVIOUS("Eski ağ (v1)", "speech_model_v1", "17 Aralık'a dek kullanılan ağ"),
+        CURRENT("Yeni ağ (tcb3)", "speech_model", "23 Aralık 2026'dan beri uygulamaların ağı; dudakları kendisi kapatır, 50 ms ileriyi duyar"),
+        DECEMBER("17 Aralık ağı", "speech_model_v2", "17–23 Aralık arasındaki ağ"),
+        PREVIOUS("İlk ağ (v1)", "speech_model_v1", "17 Aralık'a dek kullanılan ağ"),
     }
 
     companion object {

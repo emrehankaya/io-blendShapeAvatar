@@ -13,6 +13,12 @@ final class AvatarDriver {
     private var lightingShown = -1
     private var meshShown = MeshView.off
     private var moodShown = -1
+    // The body's weights as drawn: they follow the ones asked for in about a tenth of a second, so that a pose picked from
+    // the card is a movement and not a jump.
+    private var bodyNames: [String] = [], bodyShown: [Float] = []
+    private var bodyAt = -1.0
+    private var bodyPlace: [Float] = [0, 0, 0]       // where in the room he stands, kept for the next renderer
+    private var bodyHead: [Float] = [0, 0, 0]        // what the walk turns the head by
     #if os(iOS)
     private var streamShown: StreamPlayback?
     private var streamTaken = 0                      // values of the stream's frames already given to the controller
@@ -38,6 +44,10 @@ final class AvatarDriver {
         #endif
         restStamp = -1
         meshShown = .off
+        bodyNames = renderer.hasBody() ? BodyGuide.names : []
+        bodyAt = -1
+        bodyHead = [0, 0, 0]
+        if bodyNames.isEmpty { bodyPlace = [0, 0, 0] } else { renderer.setBodyPlace(bodyPlace) }
         lightingShown = -1                              // the light set by hand, if any, again on the new renderer
     }
 
@@ -67,6 +77,23 @@ final class AvatarDriver {
         }
         inputs.note(w)
         renderer.setWeights(w, count: Int32(w.count))
+        if !bodyNames.isEmpty {
+            let wanted = bodyNames.map { inputs.body[$0] ?? 0 }
+            if bodyShown.count != wanted.count { bodyShown = wanted }
+            let near = bodyAt < 0 ? 0 : Float(1 - exp(-min(max(t - bodyAt, 0), 0.1) / 0.09))
+            let since = bodyAt < 0 ? 0 : t - bodyAt
+            bodyAt = t
+            for k in wanted.indices {
+                bodyShown[k] += near * (wanted[k] - bodyShown[k])
+                if abs(wanted[k] - bodyShown[k]) < 0.0005 { bodyShown[k] = wanted[k] }
+            }
+            let m = inputs.bodyMotion
+            let steers = inputs.steer != SIMD2(0, 0), speed = steers && inputs.steerFast ? max(m.speed * 1.5, 1.75) : m.speed
+            renderer.moveBodyWalking(m.walks, speed: Float(speed), step: Float(m.step), jumps: Int32(m.jumps), jumpHeight: Float(m.jumpHeight),
+                                     home: Int32(m.homes), steerRight: inputs.steer.x, ahead: inputs.steer.y, alive: m.alive, talk: m.handsTalk && inputs.talking ? 0.8 : 0,
+                                     gesture: Int32(m.gesture), gestures: Int32(m.gestures), weights: bodyShown, count: Int32(bodyShown.count), seconds: Float(since), head: &bodyHead)
+            renderer.bodyPlace(into: &bodyPlace)
+        }
         // The waiting: where it is, and its round's plan when another feeling or round begins.
         let clock = controller.idleTime()
         inputs.idleClock = clock
@@ -101,7 +128,7 @@ final class AvatarDriver {
             ownShown[k] += 0.3 * (wantedOwn[k] - ownShown[k])
             own[k] = (ownShown[k] + waiting[k]) * (1 - followed)
         }
-        let hand = inputs.manualHead
+        let hand = (0..<3).map { inputs.manualHead[$0] + bodyHead[$0] }
         if inputs.followHead {
             renderer.setYaw(sway * (1 - followed) + inputs.manualYaw)
             renderer.setHeadYaw(person[0] + own[0] + hand[0], pitch: person[1] + own[1] + hand[1], roll: person[2] + own[2] + hand[2])

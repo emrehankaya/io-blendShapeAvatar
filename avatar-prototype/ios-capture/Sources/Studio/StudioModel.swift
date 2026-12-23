@@ -10,9 +10,24 @@ import UIKit
 final class StudioModel: ObservableObject {
     let inputs = FaceInputs()
 
-    @Published var scene = "ofis"
+    @Published var scene = UserDefaults.standard.string(forKey: "scene").flatMap { key in (AvatarScene.scenes + AvatarScene.places).contains { $0.key == key } ? key : nil } ?? "ofis" {
+        didSet {
+            UserDefaults.standard.set(scene, forKey: "scene")
+            if AvatarScene.isPlace(scene) && bodyView == .off { bodyView = .whole }      // a head alone would hang in the room
+        }
+    }
     /// The camera's distance from the head; 1 is the scene's own, close view.
     @Published var framing = 1.25
+    /// The body under the head: how much of the person is in the picture (kept for the next time), and its joints' weights.
+    @Published var bodyView: BodyView = {
+        let kept = BodyView(rawValue: UserDefaults.standard.string(forKey: "bodyView") ?? "") ?? .whole
+        return kept == .off && AvatarScene.isPlace(UserDefaults.standard.string(forKey: "scene") ?? "") ? .whole : kept
+    }() {
+        didSet { UserDefaults.standard.set(bodyView.rawValue, forKey: "bodyView") }
+    }
+    @Published var body: [String: Double] = [:] { didSet { inputs.body = body.mapValues { Float($0) } } }
+    /// Walking about and jumping.
+    @Published var bodyMotion = BodyMotionInputs() { didSet { inputs.bodyMotion = bodyMotion } }
     @Published var sway = true { didSet { inputs.sway = sway } }
     @Published var turn = 0.0 { didSet { inputs.manualYaw = Float(turn) } }
 
@@ -41,7 +56,7 @@ final class StudioModel: ObservableObject {
 
     private func headTurned() { inputs.manualHead = [Float(headYaw), Float(headPitch), Float(headRoll)] }
 
-    var sceneLabel: String { AvatarScene.scenes.first { $0.key == scene }?.label ?? scene }
+    var sceneLabel: String { AvatarScene.label(scene) }
 
     // MARK: the light
 

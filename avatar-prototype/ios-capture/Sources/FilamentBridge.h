@@ -19,6 +19,24 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setYaw:(float)degrees;
 /// The head turned on the neck, degrees (avatar::Renderer::setHeadPose): yaw to the avatar's left, pitch down, roll to its right shoulder.
 - (void)setHeadYaw:(float)yaw pitch:(float)pitch roll:(float)roll;
+/// The body's controls (avatar::bodyControlNames) in the folder that holds its files, in the order of -setBodyWeights:count:.
++ (NSArray<NSString *> *)bodyControlNamesIn:(NSString *)folder;
+/// The gestures he can make (avatar::bodyGestureNames), in the order of -moveBody…'s gesture.
++ (NSArray<NSString *> *)bodyGestureNamesIn:(NSString *)folder;
+/// Whether the job drawn has a body (`body <folder>`).
+- (BOOL)hasBody;
+/// The body's joints, as -setWeights:count: is for the face: a weight for each control, -1 to 1, 0 at rest.
+- (void)setBodyWeights:(const float *)weights count:(int)count;
+/// The body living, walking about, jumping, talking with its hands (avatar::BodyMotion, Renderer::moveBody), `seconds` on from the last call, with the
+/// weights set by hand added; in place of -setBodyWeights:count:. head: 3 numbers, what to turn the head by on top of its own.
+- (void)moveBodyWalking:(BOOL)walks speed:(float)speed step:(float)step jumps:(int)jumps jumpHeight:(float)height home:(int)home
+             steerRight:(float)right ahead:(float)ahead alive:(BOOL)alive talk:(float)talk gesture:(int)gesture gestures:(int)gestures
+                weights:(const float *)weights count:(int)count seconds:(float)seconds head:(float *)head;
+/// Where he stands (3 numbers, Renderer::bodyPlace), to go on from there on another renderer.
+- (void)bodyPlaceInto:(float *)place;
+- (void)setBodyPlace:(const float *)place;
+/// The camera's distance without loading the avatar again (avatar::Renderer::setDistance).
+- (void)setDistance:(float)metres shotTimes:(float)times;
 /// The scene's light (avatar::Lighting), 9 numbers: the key light's azimuth and elevation (degrees; azimuth 0 in front,
 /// +90 at the picture's right), lux, colour (3, sRGB), shadows (0/1), shadow softness, and the room's light (which
 /// also sets the backdrop's brightness).

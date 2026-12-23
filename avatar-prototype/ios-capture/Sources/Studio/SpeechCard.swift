@@ -15,7 +15,7 @@ struct SpeechCard: View {
                 ForEach(SpeechModel.Engine.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            .disabled(speech.network == .previous)
+            .disabled(speech.network != .current)
             Text(speech.network.note + " · " + speech.engine.note).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 2) {

@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 /// Builds render jobs for the shared Filament renderer and shows the avatar, off screen or live.
 enum AvatarScene {
     static let scenes: [(key: String, label: String)] = [("ofis", "Ofis"), ("ev", "Ev"), ("dis", "Dış mekân"), ("studyo", "Stüdyo")]
+    /// The Mac's 3D places (tools/make_places.py) are not on the phones yet.
+    static let places: [(key: String, label: String)] = []
+    static func label(_ scene: String) -> String { scenes.first { $0.key == scene }?.label ?? scene }
+    static func isPlace(_ scene: String) -> Bool { false }
 
     /// Blendshape names in the order the avatar's morph targets are stored.
     static let blendshapeNames: [String] = {

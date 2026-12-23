@@ -14,15 +14,18 @@ final class SpeechModel: ObservableObject {
         }
     }
 
-    /// Which network: the apps' own, or the one it replaced on 17 Dec 2026 (README, "İki ses modelinin
-    /// karşılaştırması"), kept in the Mac app and the iPhone app to hear and see the two on the same clip and avatar.
+    /// Which network: the apps' own (README, "Yeni konuşma modeli: tcb3"), or one of the two before it, kept to hear and
+    /// see them on the same clip and avatar.
     enum Network: String, CaseIterable, Identifiable {
-        case current = "Yeni ağ", previous = "Eski ağ (v1)"
+        case current = "Yeni ağ (tcb3)", december = "17 Aralık ağı", previous = "İlk ağ (v1)"
         var id: String { rawValue }
-        var resource: String { self == .current ? "speech_model" : "speech_model_v1" }
+        var resource: String { switch self { case .current: "speech_model"; case .december: "speech_model_v2"; case .previous: "speech_model_v1" } }
         var note: String {
-            self == .current ? "17 Aralık 2026'dan beri uygulamaların ağı"
-                             : "17 Aralık'a dek kullanılan ağ; yalnızca ortak C++ koduyla"
+            switch self {
+            case .current: "23 Aralık 2026'dan beri uygulamaların ağı; dudakları kendisi kapatır, 50 ms ileriyi duyar"
+            case .december: "17–23 Aralık arasındaki ağ; yalnızca ortak C++ koduyla"
+            case .previous: "17 Aralık'a dek kullanılan ağ; yalnızca ortak C++ koduyla"
+            }
         }
     }
 
@@ -34,7 +37,7 @@ final class SpeechModel: ObservableObject {
     @Published var network = Network.current {
         didSet {
             takes.removeAll()
-            if network == .previous { engine = .shared }
+            if network != .current { engine = .shared }
         }
     }
     @Published private(set) var clips: [Clip] = []
