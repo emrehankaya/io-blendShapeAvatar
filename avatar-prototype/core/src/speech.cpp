@@ -3,11 +3,13 @@
 // Each part follows the code it stands in for, so the two can be compared number by number:
 //   mel spectrogram   the main app's MelSpectromConverter.swift (copied to ios-capture/Sources/Audio)
 //   framing           AudioProcessor.chunkMelForFPS
-//   the network       the Core ML model, step by step (tools/export_speech_model.py)
+//   the network       the Core ML model, step by step (tools/export_speech_model.py); a causal one (Causal, below)
+//                     follows its maker's numpy code (tcn_numpy.py, stream_numpy.py; README, "Yeni konuşma modeli: tcb3")
 //   shaping           ios-capture/Sources/SpeechDriver.swift as it was before it called this code
 #include "avatar_core_speech.h"
 
 #include <algorithm>
+#include <climits>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -292,12 +294,29 @@ struct Tensor {
     vector<float> v;        // [c][h][w]
 };
 
+// One step of a causal network: it looks at the mel frame that has just come and at what it kept of the ones before.
+struct CausalStep {
+    enum Kind { Conv, Gelu, Keep, Add, Scale, AtMost, Limit } kind = Gelu;
+    int out = 0, in = 0, reach = 1, apart = 1;      // Conv: how many frames it looks at, and how far apart they are
+    int a = 0, b = 0;                               // AtMost: value a is at most value b
+    vector<float> w, bias;                          // Conv: [out][reach, the oldest first][in]
+};
+
 } // namespace
 
 struct avc_speech_model {
     vector<Step> steps;
     vector<string> names;
     int width = 0;
+
+    // A causal network ("causal" in its pack) instead of `steps`: each mel frame goes through it once, and a video frame's
+    // values are what comes out at one of them, `ahead` mel frames past its own moment. It hears `window` mel frames
+    // back; before the clip and after it, silence.
+    vector<CausalStep> causal;
+    int window = 16, ahead = 0;
+    float silence = -7.5f;
+    bool is_causal() const { return !causal.empty(); }
+    int heard_by(int frame, double fps) const { return int(double(frame) * 80.0 / fps) + ahead; }     // the last mel frame of a video frame
 
     // One 80 x 16 window (mel[band][time]) -> width values. `a`, `b` and `cols` are scratch space.
     void run(const float* window, float* out, Tensor& a, Tensor& b, vector<float>& cols) const {
@@ -377,6 +396,74 @@ struct avc_speech_model {
 
 namespace {
 
+// A causal network at work: one mel frame in, one row of values out. What comes out depends on the last `window` mel
+// frames alone, so after `warm` it is the same numbers wherever in a clip it was started.
+struct Causal {
+    const avc_speech_model* model;
+    vector<vector<float>> past;     // for each Conv that looks back: its last inputs, a ring of (reach - 1) * apart of them
+    vector<size_t> at;              // where the oldest of them is
+    vector<float> x, y, kept, seen;
+
+    explicit Causal(const avc_speech_model* m) : model(m), past(m->causal.size()), at(m->causal.size(), 0) {
+        for (size_t i = 0; i < m->causal.size(); ++i) {
+            const CausalStep& s = m->causal[i];
+            if (s.kind == CausalStep::Conv) past[i].assign(size_t(s.in) * size_t((s.reach - 1) * s.apart), 0.0f);
+        }
+    }
+
+    // Has heard nothing but silence for as long as it can hear back.
+    void hush() { const vector<float> none(80, model->silence); for (int i = 1; i < model->window; ++i) push(none.data()); }
+
+    const vector<float>& push(const float* mel) {
+        x.assign(mel, mel + 80);
+        for (size_t i = 0; i < model->causal.size(); ++i) {
+            const CausalStep& s = model->causal[i];
+            switch (s.kind) {
+            case CausalStep::Conv: {
+                const size_t in = size_t(s.in), slots = size_t((s.reach - 1) * s.apart);
+                const float* from = x.data();
+                if (slots) {
+                    vector<float>& ring = past[i];
+                    seen.resize(in * size_t(s.reach));
+                    for (int k = 0; k + 1 < s.reach; ++k) {
+                        const float* slot = ring.data() + ((at[i] + size_t(k * s.apart)) % slots) * in;
+                        std::copy(slot, slot + in, seen.data() + size_t(k) * in);
+                    }
+                    std::copy(x.begin(), x.end(), seen.begin() + long(size_t(s.reach - 1) * in));
+                    std::copy(x.begin(), x.end(), ring.begin() + long(at[i] * in));
+                    at[i] = (at[i] + 1) % slots;
+                    from = seen.data();
+                }
+                const int n = s.in * s.reach;
+                y.resize(size_t(s.out));
+                for (int o = 0; o < s.out; ++o) y[size_t(o)] = s.bias[size_t(o)] + dot(s.w.data() + size_t(o) * size_t(n), from, n);
+                std::swap(x, y);
+                break;
+            }
+            case CausalStep::Gelu:
+                for (float& v : x) v = 0.5f * v * (1.0f + std::erf(v * 0.70710678f));
+                break;
+            case CausalStep::Keep:
+                kept = x;
+                break;
+            case CausalStep::Add:
+                for (size_t k = 0; k < x.size(); ++k) x[k] += kept[k];
+                break;
+            case CausalStep::Scale:
+                for (size_t k = 0; k < x.size(); ++k) x[k] *= s.w[k];
+                break;
+            case CausalStep::AtMost:
+                x[size_t(s.a)] = std::min(x[size_t(s.a)], x[size_t(s.b)]);
+                break;
+            case CausalStep::Limit:
+                for (float& v : x) v = std::min(std::max(v, 0.0f), 1.0f);
+                break;
+            }
+        }
+        return x;
+    }
+};
+
 vector<string> lines_of(const string& text) {
     vector<string> out;
     std::stringstream s(text);
@@ -389,11 +476,68 @@ vector<string> lines_of(const string& text) {
 
 string text_of(const avc::Array& a) { return string(reinterpret_cast<const char*>(a.u8()), a.count()); }
 
+// "causal": how many mel frames the network hears back, how many past a video frame it is read, the mel value of silence.
+void load_causal(const avc::Pack& pack, const vector<string>& program, avc_speech_model& model) {
+    const avc::Array& about = pack.at("causal");
+    if (about.count() != 3) throw std::runtime_error("speech model: 'causal' must have three values");
+    model.window = int(about.f32()[0]);
+    model.ahead = int(about.f32()[1]);
+    model.silence = about.f32()[2];
+    int channels = 80, kept = -1, back = 1;
+    for (size_t i = 0; i < program.size(); ++i) {
+        std::stringstream line(program[i]);
+        const string id = "s" + std::to_string(i), bad = "speech model: step " + id + " does not fit";
+        string kind;
+        line >> kind;
+        CausalStep s;
+        auto weights = [&](const string& name) { const avc::Array& a = pack.at(name); return vector<float>(a.f32(), a.f32() + a.count()); };
+        if (kind == "conv1d") {
+            const avc::Array& w = pack.at(id + "_w");           // [out, reach, in]
+            if (!(line >> s.apart) || s.apart < 1 || w.shape.size() != 3 || int(w.shape[2]) != channels || w.shape[1] < 1) throw std::runtime_error(bad);
+            s.kind = CausalStep::Conv;
+            s.out = int(w.shape[0]); s.reach = int(w.shape[1]); s.in = channels;
+            s.w = weights(id + "_w");
+            s.bias = weights(id + "_b");
+            if (int(s.bias.size()) != s.out) throw std::runtime_error(bad);
+            back += (s.reach - 1) * s.apart;
+            channels = s.out;
+        } else if (kind == "gelu") {
+            s.kind = CausalStep::Gelu;
+        } else if (kind == "keep") {
+            s.kind = CausalStep::Keep;
+            kept = channels;
+        } else if (kind == "add") {
+            s.kind = CausalStep::Add;
+            if (kept != channels) throw std::runtime_error(bad);
+        } else if (kind == "scale") {
+            s.kind = CausalStep::Scale;
+            s.w = weights(id + "_w");
+            if (int(s.w.size()) != channels) throw std::runtime_error(bad);
+        } else if (kind == "at_most") {
+            s.kind = CausalStep::AtMost;
+            if (!(line >> s.a >> s.b) || s.a < 0 || s.b < 0 || s.a >= channels || s.b >= channels) throw std::runtime_error(bad);
+        } else if (kind == "limit") {
+            s.kind = CausalStep::Limit;
+        } else {
+            throw std::runtime_error("speech model: unknown step '" + kind + "'");
+        }
+        model.causal.push_back(std::move(s));
+    }
+    if (model.causal.empty() || model.window < back || model.ahead < 0) throw std::runtime_error("speech model: 'causal' does not fit its steps");
+    model.width = channels;
+    if (int(model.names.size()) < channels) throw std::runtime_error("speech model: fewer names than outputs");
+    model.names.resize(size_t(channels));
+}
+
 avc_speech_model* load_model(const string& path) {
     avc::Pack pack = avc::read_pack(path);
     auto model = std::make_unique<avc_speech_model>();
     model->names = lines_of(text_of(pack.at("names")));
     vector<string> program = lines_of(text_of(pack.at("program")));
+    if (pack.count("causal")) {
+        load_causal(pack, program, *model);
+        return model.release();
+    }
     int channels = 1, height = 80, width = 16;      // the shape going into each step, to catch a pack that does not fit
     bool flat = false;
     for (size_t i = 0; i < program.size(); ++i) {
@@ -482,7 +626,14 @@ void read_closures(const string& path, vector<double>& t0, vector<double>& t1) {
 struct Config {
     std::map<string, vector<std::pair<string, double>>> maps;      // model output -> (avatar shape or "-", gain)
     vector<std::pair<string, double>> offsets;                      // avatar shape -> added to it after the map
+    bool closures = true;                                           // shut the lips where the clip's M/B/P timings say
+    double teeth[3] = {0, 0, 0};                                    // "teeth": bare at rest, left alone up to, at most (mm); most 0: no limit
+    struct Bares { string shape; double mm; int turn; double lowers; };
+    vector<Bares> bares;                                            // "bares": see TeethLimit
 };
+
+// How many times the network's jawOpen goes to the avatar; jaw_opening_mm 0: as it is.
+double jaw_gain(const avc_speech_options& o) { return o.jaw_opening_mm > 0 ? o.jaw_opening_mm / (0.1 * o.jaw_mm_per_unit) : 1.0; }
 
 Config read_config(const string& path, avc_speech_options& o) {
     Config config;
@@ -505,6 +656,15 @@ Config read_config(const string& path, avc_speech_options& o) {
             string to;
             if (!(in >> to >> value)) throw bad();
             config.offsets.emplace_back(to, value);
+        } else if (key == "teeth") {
+            double* t = config.teeth;
+            if (!(in >> t[0] >> t[1] >> t[2]) || !(t[2] > t[1])) throw bad();
+        } else if (key == "bares") {
+            Config::Bares b{"", 0, 0, 0};
+            if (!(in >> b.shape >> b.mm)) throw bad();
+            in >> b.turn >> b.lowers;
+            if (b.turn < 0 || b.turn > 2 || (b.turn > 0 && !(b.mm > 0))) throw bad();
+            config.bares.push_back(b);
         } else if (!(in >> value)) {
             throw bad();
         } else if (key == "fps") {
@@ -515,6 +675,8 @@ Config read_config(const string& path, avc_speech_options& o) {
             o.clamp = value != 0;
         } else if (key == "smooth_ms") {
             o.smooth_ms = value;
+        } else if (key == "closures") {
+            config.closures = value != 0;
         } else {
             throw bad();
         }
@@ -562,6 +724,52 @@ vector<Route> routes_of(const vector<string>& outputs, const Config& config, con
     return routes;
 }
 
+// How much of the upper teeth speech shows. A network taught on other faces raises this rig's upper lip further than a
+// person's: with tcb3 the avatar showed 6.6 mm of its upper incisors on the average and up to 12.8, the whole crown, over a
+// lower lip that hides the lower ones, like a rabbit (the user, 23 Dec 2026); a speaker shows some 2 to 5. So the config says
+// how many millimetres each shape bares, and what is over the limit is taken off the shapes that raise the lip: first off
+// those that only do that (turn 1), then off the rounding (turn 2), which also lowers the lower lip: that opening the jaw
+// gives instead. Up to teeth[1] nothing changes; from there it nears teeth[2] without a corner. Frame by frame: no delay.
+struct TeethLimit {
+    struct Bare { int shape; double mm; int turn; double lowers; };
+    double rest = 0, from = 0, most = 0, jaw_mm = 1;
+    int jaw = -1;
+    vector<Bare> bares;
+
+    TeethLimit() = default;
+    TeethLimit(const Config& config, const std::map<string, int>& shape, const avc_speech_options& o)
+        : rest(config.teeth[0]), from(config.teeth[1]), most(config.teeth[2]), jaw_mm(o.jaw_mm_per_unit) {
+        for (const Config::Bares& b : config.bares) {
+            auto it = shape.find(b.shape);
+            if (it == shape.end()) throw std::runtime_error("speech config: the avatar has no shape '" + b.shape + "'");
+            bares.push_back({it->second, b.mm, b.turn, b.lowers});
+        }
+        if (auto it = shape.find("jawOpen"); it != shape.end()) jaw = it->second;
+    }
+
+    void apply(double* w) const {
+        if (!(most > 0)) return;
+        double shown = rest;
+        for (const Bare& b : bares) shown += b.mm * w[b.shape];
+        if (shown <= from) return;
+        double over = shown - (from + (most - from) * (1 - std::exp(-(shown - from) / (most - from))));
+        double lowered = 0;
+        for (int turn = 1; turn <= 2 && over > 0; ++turn) {
+            double have = 0;
+            for (const Bare& b : bares) if (b.turn == turn) have += b.mm * w[b.shape];
+            if (!(have > 0)) continue;
+            const double off = std::min(over / have, 1.0);
+            for (const Bare& b : bares)
+                if (b.turn == turn) {
+                    lowered += b.lowers * w[b.shape] * off;
+                    w[b.shape] *= 1 - off;
+                }
+            over -= off * have;
+        }
+        if (jaw >= 0 && jaw_mm > 0) w[jaw] = std::min(w[jaw] + lowered / jaw_mm, std::max(w[jaw], 1.0));
+    }
+};
+
 const char* const OPENERS[] = {"mouthFunnel", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthShrugUpper"};
 
 // Steps 4 and 5 of avc_speech_from_samples, for a whole clip: `raw` [frames][outputs.size()] from the network to
@@ -588,18 +796,21 @@ vector<double> shape_clip(const float* raw, int frames, const vector<string>& ou
 
     // 5. Shaping, in the order SpeechDriver.swift did it; from here on only the avatar's names matter.
     int jaw = find("jawOpen");
-    gain = o.jaw_opening_mm / (0.1 * o.jaw_mm_per_unit);
+    gain = jaw_gain(o);
     if (jaw >= 0)
         for (int f = 0; f < frames; ++f) at(f, jaw) *= gain;
     if (o.clamp)
         for (double& v : s) v = std::min(std::max(v, 0.0), 1.0);
+    const TeethLimit teeth(config, shape, o);
+    if (avatar_count > 0)
+        for (int f = 0; f < frames; ++f) teeth.apply(&at(f, 0));
     if (o.smooth_ms > 0) {
         double keep = std::exp(-(1000.0 / o.fps) / o.smooth_ms);
         for (int f = 1; f < frames; ++f)
             for (int a = 0; a < avatar_count; ++a) at(f, a) = keep * at(f - 1, a) + (1 - keep) * at(f, a);
     }
     used_closures = 0;
-    if (closure_count > 0 && closure_t0 && closure_t1 && jaw >= 0) {
+    if (config.closures && closure_count > 0 && closure_t0 && closure_t1 && jaw >= 0) {
         used_closures = closure_count;
         vector<double> env(size_t(frames), 0.0);
         const double attack = 0.07, release = 0.05;
@@ -677,7 +888,7 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         if (o.config_path && o.config_path[0]) config = read_config(o.config_path, o);
         if (!(o.fps > 0) || !(sample_rate > 0)) throw std::runtime_error("speech: frame rate and sample rate must be positive");
         *out = avc_speech_take{};
-        const int width = model->width, window = 16;
+        const int width = model->width, window = model->window;
 
         // 1. Mel spectrogram at 16 kHz.
         auto clock = std::chrono::steady_clock::now();
@@ -685,10 +896,13 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
         MelConfig mel_config;
         int mel_frames = 0;
         vector<double> mel = mel_spectrogram(audio, mel_config, mel_frames);
-        if (mel_frames < window) throw std::runtime_error("speech: the clip is too short (under 0.2 s)");
-        // 2. One window of 16 mel frames per video frame; the last one ends where the clip ends.
+        const int whole = model->is_causal() ? int(double(audio.size()) / 16000.0 * o.fps) : 0;
+        if (model->is_causal() ? whole < 1 : mel_frames < window) throw std::runtime_error("speech: the clip is too short (under 0.2 s)");
+        // 2. One window of 16 mel frames per video frame; the last one ends where the clip ends. (A causal network: the
+        // mel frame each video frame is read at.)
         vector<int> starts;
-        for (int i = 0;; ++i) {
+        for (int i = 0; i < whole; ++i) starts.push_back(model->heard_by(i, o.fps));
+        for (int i = 0; !model->is_causal(); ++i) {
             int start = int(double(i) * (80.0 / o.fps));
             if (start + window > mel_frames) {
                 starts.push_back(std::max(0, mel_frames - window));
@@ -713,14 +927,31 @@ int avc_speech_from_samples(const avc_speech_model* model, const float* samples,
                 model->run(input.data(), raw.data() + size_t(f) * size_t(width), a, b, cols);
             }
         };
+        // A causal network: each thread a stretch of the clip, begun as far back as the network hears.
+        auto work_causal = [&](int part) {
+            const int first = int(long(frames) * part / workers), end = int(long(frames) * (part + 1) / workers);
+            Causal net(model);
+            float one[80];
+            int f = first;
+            for (int c = starts[size_t(first)] - window + 1; f < end; ++c) {
+                for (int m = 0; m < 80; ++m) one[m] = c >= 0 && c < mel_frames ? float(mel[size_t(m) * size_t(mel_frames) + size_t(c)]) : model->silence;
+                const vector<float>& got = net.push(one);
+                for (; f < end && starts[size_t(f)] == c; ++f) std::copy(got.begin(), got.end(), raw.begin() + long(f) * width);
+            }
+        };
+        auto run = [&](int part) { if (model->is_causal()) work_causal(part); else work(part); };
         vector<std::thread> pool;
-        for (int k = 1; k < workers; ++k) pool.emplace_back(work, k);
-        work(0);
+        for (int k = 1; k < workers; ++k) pool.emplace_back(run, k);
+        run(0);
         for (std::thread& t : pool) t.join();
         double seconds_model = since(clock);
 
         // 4. and 5. From the model's outputs to the avatar's shapes, and their shaping (shape_clip).
         vector<string> outputs(model->names.begin(), model->names.begin() + width);
+        // (A stream of a causal network has given its last frame before it knows that it is the last: a closure in what is
+        // left of the clip after it cannot shut the lips in it. So here too.)
+        if (model->is_causal())
+            while (closure_count > 0 && closure_t0 && closure_t1 && (closure_t0[closure_count - 1] + closure_t1[closure_count - 1]) / 2 * o.fps >= frames) --closure_count;
         int used_closures = 0;
         double gain = 1;
         vector<double> s = shape_clip(raw.data(), frames, outputs, config, o, closure_t0, closure_t1, closure_count,
@@ -804,6 +1035,7 @@ struct avc_speech_stream {
     vector<int> openers;
     vector<Route> routes;
     vector<std::pair<int, double>> offsets;
+    TeethLimit teeth;
     double gain = 1, keep = 0;
     MelConfig mel_config;
     std::unique_ptr<MelMaker> maker;
@@ -819,7 +1051,9 @@ struct avc_speech_stream {
     int frames_made = 0;
     vector<double> smooth;      // the frame before, after gain, limit and smoothing (before closures)
     vector<double> t0, t1;
-    bool finished = false;
+    bool finished = false, use_closures = true;
+    std::unique_ptr<Causal> net;    // a causal network, and how many mel frames it has heard
+    int fed = 0;
     Tensor a, b;
     vector<float> cols, input, raw;
     vector<double> row, shut, piece;
@@ -876,7 +1110,28 @@ struct avc_speech_stream {
 
     int start_of(int frame) const { return int(double(frame) * (80.0 / o.fps)); }
 
+    // A causal network: every mel frame goes through it as soon as it is there; at the end, silence for the frames left.
+    void make_causal(bool end) {
+        const int total = end ? int(double(audio_total) / 16000.0 * o.fps) : INT_MAX;
+        if (end && total < 1) throw std::runtime_error("speech: the clip is too short (under 0.2 s)");
+        while (frames_made < total && (end || fed < mel_made)) {
+            for (int m = 0; m < 80; ++m) input[size_t(m)] = fed < mel_made ? float(mel[size_t(fed - mel_base) * 80 + size_t(m)]) : model->silence;
+            const vector<float>& got = net->push(input.data());
+            while (frames_made < total && model->heard_by(frames_made, o.fps) == fed) {
+                std::copy(got.begin(), got.end(), raw.begin());
+                shape(false);
+            }
+            ++fed;
+        }
+        const int needed = std::min(fed, mel_made);
+        if (needed > mel_base + 256) {
+            mel.erase(mel.begin(), mel.begin() + long(needed - mel_base) * mel_config.mels);
+            mel_base = needed;
+        }
+    }
+
     void make_frames(bool end) {
+        if (net) return make_causal(end);
         const int window = 16;
         while (start_of(frames_made) + window <= mel_made) emit(start_of(frames_made), false);
         if (end) {
@@ -892,22 +1147,29 @@ struct avc_speech_stream {
     }
 
     void emit(int start, bool last) {
-        const int window = 16, f = frames_made;
+        const int window = 16;
         for (int m = 0; m < 80; ++m)
             for (int t = 0; t < window; ++t) input[size_t(m * window + t)] = float(mel[size_t(start + t - mel_base) * 80 + size_t(m)]);
         model->run(input.data(), raw.data(), a, b, cols);
+        shape(last);
+    }
+
+    // The network's values in `raw` to the next frame of the avatar's shapes.
+    void shape(bool last) {
+        const int f = frames_made;
         std::fill(row.begin(), row.end(), 0.0);
         for (const Route& r : routes) row[size_t(r.shape)] += r.weight * double(raw[size_t(r.output)]);
         for (const auto& [i, value] : offsets) row[size_t(i)] += value;
         if (jaw >= 0) row[size_t(jaw)] *= gain;
         if (o.clamp)
             for (double& v : row) v = std::min(std::max(v, 0.0), 1.0);
+        teeth.apply(row.data());
         if (o.smooth_ms > 0 && f > 0)
             for (int i = 0; i < avatar_count; ++i) row[size_t(i)] = keep * smooth[size_t(i)] + (1 - keep) * row[size_t(i)];
         smooth = row;
         // M/B/P: how far the lips must be shut in this frame, from the closures known by now.
         double e = 0;
-        if (jaw >= 0) {
+        if (jaw >= 0 && use_closures) {
             const double attack = 0.07, release = 0.05, t = (f + 0.5) / o.fps;
             for (size_t k = 0; k < t0.size(); ++k) {
                 double up = std::min(std::max((t - (t0[k] - attack)) / attack, 0.0), 1.0);
@@ -964,19 +1226,25 @@ avc_speech_stream* avc_speech_stream_create(const avc_speech_model* model, doubl
         };
         s->routes = routes_of(model->names, config, shape);
         s->offsets = offsets_of(config, shape);
+        s->teeth = TeethLimit(config, shape, s->o);
         s->jaw = find("jawOpen");
         s->close = find("mouthClose");
         s->press[0] = find("mouthPressLeft");
         s->press[1] = find("mouthPressRight");
         for (const char* name : OPENERS)
             if (int i = find(name); i >= 0) s->openers.push_back(i);
-        s->gain = s->o.jaw_opening_mm / (0.1 * s->o.jaw_mm_per_unit);
+        s->gain = jaw_gain(s->o);
+        s->use_closures = config.closures;
         s->keep = s->o.smooth_ms > 0 ? std::exp(-(1000.0 / s->o.fps) / s->o.smooth_ms) : 0;
         s->maker = std::make_unique<MelMaker>(s->mel_config);
         s->input.resize(80 * 16);
         s->raw.resize(size_t(model->width));
         s->row.resize(size_t(avatar_count));
         s->smooth.resize(size_t(avatar_count));
+        if (model->is_causal()) {
+            s->net = std::make_unique<Causal>(model);
+            s->net->hush();
+        }
         return s.release();
     } catch (...) {
         const avc::Caught e;
@@ -1055,7 +1323,8 @@ double avc_speech_stream_lookahead(const avc_speech_stream* stream) {
     const MelConfig& c = stream->mel_config;
     // A frame's window is 16 mel frames from (at most one mel frame before) its own moment; the last of
     // them reaches half an FFT window further; resampling needs a few samples more.
-    double seconds = (16.0 * c.hop + c.n_fft / 2.0) / c.sample_rate;
+    // (A causal network's last mel frame is `ahead` of them past the frame's moment.)
+    double seconds = ((stream->net ? stream->model->ahead : 16.0) * c.hop + c.n_fft / 2.0) / c.sample_rate;
     return seconds + (stream->resample ? (stream->half + 1) / stream->rate : 0.0);
 }
 

@@ -2,20 +2,18 @@
 # model and would change with another one is here (and in speech_model.pack, which holds the
 # network and the names of its outputs); the code has none of it.
 #
-# The model (17 Dec 2026): the multi-avatar mel2blendshape, 51 ARKit outputs, trained on sync v3 videos of six
-# avatars labelled with MediaPipe. Its outputs are not MediaPipe values: for each avatar every shape was scaled to
-# its own p1..p99 (0 = rest, 1 = the widest in that avatar's speech). The map lines below turn them back into
-# MediaPipe's scale, gain = the p99 - p1 range averaged over the six avatars (and over the two sides, so the face
-# stays symmetric), and the offsets take away what the network gives for silence (a 2 s silent WAV), so the
-# avatar's mouth rests at 0. The previous model and its settings: config/speech_model_v1.txt,
-# assets/models/speech_v1/. Comparison and numbers: README, "İki ses modelinin karşılaştırması".
+# The model (23 Dec 2026): tcb3_la50, a causal network that hears about 1.5 s back and 50 ms ahead; 51 ARKit outputs, of
+# which it moves the 23 of the jaw and the mouth. Its gains and its limit (mouthClose at most jawOpen) are inside it, and its
+# maker asks for the values as they are: no gain, no offset, no smoothing (assets/models/speech_tcb3/KULLANIM.md, 4;
+# README, "Yeni konuşma modeli: tcb3"). Two exceptions, for the teeth on our rig (see the end of this file). The ones before it: config/speech_model_v2.txt (17 Dec), speech_model_v1.txt.
 #
 # One setting per line; "#" starts a comment.
 
 fps 30                  # video frames per second the weights are made for
-jaw_opening_mm 3.2      # a jawOpen output of 0.1 opens the lips this many millimetres on any avatar (see below)
+jaw_opening_mm 0        # 0: jawOpen as the network gives it (else: a jawOpen output of 0.1 opens the lips this many millimetres)
 clamp 1                 # keep weights within 0..1
-smooth_ms 36            # low-pass time constant; 0 = off
+smooth_ms 0             # low-pass time constant; 0 = off: short lip movements of fast speech would go with the tremble
+closures 0              # 1: also shut the lips where a clip's M/B/P timings say; the network shuts them itself
 
 # map <model output> <avatar shape> [gain]
 #   Outputs that are not listed drive the avatar shape with the same name, if the avatar has one.
@@ -23,69 +21,7 @@ smooth_ms 36            # low-pass time constant; 0 = off
 # offset <avatar shape> <value>
 #   Added to the shape after the map lines, before the clamp (and, for jawOpen, before the jaw's gain).
 
-# The jaw: left at the network's scale; jaw_opening_mm sets the millimetres. Over the app's eleven clips the
-# network's jawOpen in speech is 0.392 above its silence at the 95th percentile (0.126 for the previous model,
-# which opened the lips 12.6 mm there at 10 mm per 0.1): 3.2 mm per 0.1 opens them as wide as before.
-map jawOpen jawOpen 1
-offset jawOpen -0.028
-
-# The lips. gain = MediaPipe range; offset = -(gain x the network's value in silence).
-map mouthFunnel mouthFunnel 0.115
-offset mouthFunnel -0.006
-map mouthPucker mouthPucker 0.49
-offset mouthPucker -0.073
-map mouthLowerDownLeft mouthLowerDownLeft 0.097
-map mouthLowerDownRight mouthLowerDownRight 0.097
-offset mouthLowerDownLeft -0.0015
-offset mouthLowerDownRight -0.0015
-map mouthUpperUpLeft mouthUpperUpLeft 0.326
-map mouthUpperUpRight mouthUpperUpRight 0.326
-offset mouthUpperUpLeft -0.006
-offset mouthUpperUpRight -0.008
-map mouthSmileLeft mouthSmileLeft 0.673
-map mouthSmileRight mouthSmileRight 0.673
-offset mouthSmileLeft -0.151
-offset mouthSmileRight -0.144
-map mouthStretchLeft mouthStretchLeft 0.062
-map mouthStretchRight mouthStretchRight 0.062
-offset mouthStretchLeft -0.011
-offset mouthStretchRight -0.012
-map mouthDimpleLeft mouthDimpleLeft 0.093
-map mouthDimpleRight mouthDimpleRight 0.093
-offset mouthDimpleLeft -0.008
-offset mouthDimpleRight -0.009
-map mouthRollLower mouthRollLower 0.149
-offset mouthRollLower -0.007
-map mouthRollUpper mouthRollUpper 0.129
-offset mouthRollUpper -0.003
-map mouthShrugLower mouthShrugLower 0.223
-offset mouthShrugLower -0.054
-map mouthShrugUpper mouthShrugUpper 0.157
-offset mouthShrugUpper -0.035
-map mouthPressLeft mouthPressLeft 0.229
-map mouthPressRight mouthPressRight 0.229
-offset mouthPressLeft -0.074
-offset mouthPressRight -0.074
-
-# Outputs MediaPipe hardly ever moved on the six avatars (range at the 0.05 floor): what the network gives for them
-# is its noise, so they are left out. mouthClose is made by the M/B/P closures instead.
-map mouthClose -
-map jawForward -
-map jawLeft -
-map jawRight -
-map mouthLeft -
-map mouthRight -
-map mouthFrownLeft -
-map mouthFrownRight -
-map cheekPuff -
-map cheekSquintLeft -
-map cheekSquintRight -
-map noseSneerLeft -
-map noseSneerRight -
-
-# Eyes and brows: the network learnt nothing about them from the sound (its author says so; over the app's clips
-# it holds them near one value), and at rest it turns the eyes to one side (eyeLookOutLeft and eyeLookInRight 0.58)
-# and half lowers the lids. The face controller's blinks, gaze and brows (idle, feelings) are left to do it.
+# Always 0 in this model: left to the face controller (blinks, gaze, brows, feelings), which these zeros must not hold back.
 map eyeBlinkLeft -
 map eyeBlinkRight -
 map eyeLookDownLeft -
@@ -105,3 +41,31 @@ map browDownRight -
 map browInnerUp -
 map browOuterUpLeft -
 map browOuterUpRight -
+map cheekPuff -
+map cheekSquintLeft -
+map cheekSquintRight -
+map noseSneerLeft -
+map noseSneerRight -
+map jawLeft -
+map jawRight -
+map mouthLeft -
+map mouthRight -
+
+# The teeth (23 Dec 2026; README, "Tavşan dişi"). As the network gives them the values showed 6.6 mm of the upper incisors on
+# the average and up to 12.8, where a speaker shows some 2 to 5; and in sh, ch and j they pushed the lower teeth 5 mm in front of the upper ones.
+#
+# teeth <mm bare at rest> <mm up to which nothing changes> <mm at most>
+#   How much of the upper incisors shows below the upper lip.
+# bares <avatar shape> <mm of them it bares per unit> [turn] [mm it lowers the lower lip per unit]
+#   Measured on the avatar (Renderer::upperTeeth). What is over the limit comes off the shapes of turn 1 first, then off those of
+#   turn 2, whose lower lip the jaw lowers instead; without a turn a shape only counts.
+teeth 3.2 3 5
+bares mouthUpperUpLeft 4.2 1
+bares mouthUpperUpRight 3.5 1
+bares mouthShrugUpper 5.3 1
+bares mouthRollUpper 1.6 1
+bares mouthFunnel 5.4 2 8.2
+bares mouthSmileLeft 2.1
+bares mouthSmileRight 1.7
+bares jawOpen -0.6
+map jawForward jawForward 0.35      # 8.9 mm forward per unit on this rig: at most 3, so the lower teeth meet the upper ones' edge

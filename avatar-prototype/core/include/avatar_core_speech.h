@@ -2,8 +2,8 @@
 // other library: the phone-independent twin of the iOS app's Sources/Audio (the main app's mel
 // code and lip-sync model) and Sources/SpeechDriver.swift.
 //
-//   samples -> 16 kHz -> mel spectrogram (80 bands, 12.5 ms hop) -> a window of 16 mel frames per
-//   video frame -> the lip-sync network -> the avatar's own blendshapes (by the model's config)
+//   samples -> 16 kHz -> mel spectrogram (80 bands, 12.5 ms hop) -> a window of mel frames per
+//   video frame (16, or for a causal network every mel frame once) -> the lip-sync network -> the avatar's own blendshapes (by the model's config)
 //   -> jaw gain from the rig, limit, smoothing, M/B/P closures
 //
 // The network comes as a pack written by tools/export_speech_model.py from the Core ML file.
@@ -27,7 +27,7 @@ const char* avc_speech_model_name(const avc_speech_model* model, int i);    // n
 
 typedef struct {
     double fps;                 // video frames per second (30)
-    double jaw_opening_mm;      // how far a model output of 0.1 should open the lips (10)
+    double jaw_opening_mm;      // how far a model output of 0.1 should open the lips (10); 0: jawOpen as the model gives it
     double jaw_mm_per_unit;     // from the rig: mm the lips open per unit of jawOpen (32.758)
     double seal_ratio;          // from the rig: how much mouthClose cancels one unit of jawOpen (0.8412)
     int clamp;                  // limit weights to 0..1 (1)
@@ -81,7 +81,7 @@ void avc_speech_take_free(avc_speech_take* take);
 
 // The same for sound that arrives piece by piece (a voice being generated or sent over a network
 // while the avatar is already speaking): push the samples as they come and read the frames that
-// have become possible. A frame needs the sound up to about 0.21 s after its own moment
+// have become possible. A frame needs the sound up to 0.05 s after its own moment (0.21 s with the networks before tcb3)
 // (avc_speech_stream_lookahead), so the frames trail the sound that has arrived by that much, and
 // playing must start at least that long after the first piece arrived.
 //

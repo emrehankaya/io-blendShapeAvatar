@@ -1,6 +1,10 @@
 """Writes the lip-sync model (Core ML `mel2blendshape.mlpackage`) as a pack the shared C++ core can run.
 
-    .venv-convert/bin/python tools/export_speech_model.py [model.mlpackage] [blendshape_names.json] [out.pack]
+    .venv-convert/bin/python tools/export_speech_model.py [model.mlpackage | model folder] [blendshape_names.json] [out.pack]
+
+Two kinds of network. The ones until 17 Dec 2026 look at 16 mel frames as at a picture, afresh for every video frame, and are
+read from the Core ML file. A causal one (tcb3, 23 Dec 2026; README, "Yeni konuşma modeli: tcb3") comes as a folder with its
+weights (tcn_weights.npz, config.json) beside the Core ML file, and is written as steps that each mel frame goes through once.
 
 The Core ML file is the only form of the model there is, and Core ML does not run on Android.
 The network is small and plain (convolutions, per-channel scale and shift, dense layers), so
@@ -149,12 +153,75 @@ def run_steps(steps, arrays, chunk):
     return x
 
 
+# The steps of a causal network (core/src/speech.cpp, Causal):
+#   conv1d <apart>     weight [out, reach, in], the oldest frame first, bias [out]: a sum over `reach` mel frames `apart` apart
+#   gelu | keep | add  keep: remember the values; add: add the remembered ones
+#   scale              per channel
+#   at_most <a> <b>    value a is at most value b
+#   limit              to 0..1
+# and `causal` [3]: mel frames it hears back, how many past a video frame's own it is read at, the mel value of silence.
+
+
+def causal_program(folder, names):
+    """The network of the maker's tcn_numpy.py (Model.columns and Model.finish) as steps; its outputs in the order of `names`."""
+    about = json.loads((folder / "config.json").read_text())
+    weights = np.load(folder / "tcn_weights.npz")
+    shapes = about["model_shapes"]
+    n = len(shapes)
+    steps, arrays = [], {}
+
+    def step(line, w=None, b=None):
+        if w is not None:
+            arrays[f"s{len(steps)}_w"] = np.ascontiguousarray(w, np.float32)
+        if b is not None:
+            arrays[f"s{len(steps)}_b"] = np.ascontiguousarray(b, np.float32)
+        steps.append(line)
+
+    def conv(name, apart=1, first=None):
+        w, b = weights[name + ".w"].transpose(0, 2, 1), weights[name + ".b"]
+        step(f"conv1d {apart}", w[:first], b[:first])
+
+    conv("inp")
+    for i, apart in enumerate(about["dilations"]):
+        step("keep")
+        conv(f"b{i}.conv1", apart)
+        step("gelu")
+        conv(f"b{i}.conv2")
+        step("add")
+        step("gelu")
+    conv("out", first=n)
+    step("scale", np.array([about["gain"] * about["shape_gain"].get(s, 1.0) for s in shapes]))
+    if about["close_cap"]:
+        step(f"at_most {shapes.index('mouthClose')} {shapes.index('jawOpen')}")
+    step("limit")
+    place = np.zeros((len(names), 1, n))                         # the outputs it does not move stay 0
+    for k, s in enumerate(shapes):
+        place[names.index(s), 0, k] = 1
+    step("conv1d 1", place, np.zeros(len(names)))
+    arrays["causal"] = np.array([about["window"], about["read_offset"], about["silence"]], np.float32)
+    return steps, arrays
+
+
+def main_causal(folder, names_path, out_path):
+    names = json.loads(names_path.read_text())["blendshape_names"]
+    theirs = json.loads((folder / "blendshape_names.json").read_text())["blendshape_names"]
+    if [t[0].lower() + t[1:] for t in theirs] != names:
+        raise SystemExit(f"{names_path.name} is not in the model's order")
+    steps, arrays = causal_program(folder, names)
+    pack = dict(arrays, program=np.frombuffer("\n".join(steps).encode(), np.uint8), names=np.frombuffer("\n".join(names).encode(), np.uint8))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    write_pack(out_path, pack)
+    print(f"{out_path}: causal, {len(steps)} steps, {sum(a.size for a in arrays.values())} weights, {len(names)} outputs, {out_path.stat().st_size / 1e6:.2f} MB")
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     model_path = Path(args[0]) if len(args) > 0 else ROOT / "ios-capture/Resources/mel2blendshape.mlpackage"
     names_path = Path(args[1]) if len(args) > 1 else ROOT / "ios-capture/Resources/blendshape_names.json"
     out_path = Path(args[2]) if len(args) > 2 else ROOT / "assets/core/speech_model.pack"
 
+    if (model_path / "tcn_weights.npz").exists():
+        return main_causal(model_path, names_path, out_path)
     prog, _ = load_program(model_path)
     input_name, steps, arrays = steps_of(prog)
     names = json.loads(names_path.read_text())["blendshape_names"]
