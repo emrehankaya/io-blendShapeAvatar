@@ -646,6 +646,122 @@ double close_round(const avc_maker& m, const vector<int>& order, const vector<ve
     return turned;
 }
 
+// The middle of the head's outline, in pixels across the whole picture, from the rows of its upper part that hold its whole width; -1: too few.
+double outline_middle(const avc_maker& m, int k) {
+    const vector<unsigned char>& mask = m.frames[size_t(k)].mask;
+    if (mask.empty()) return -1;                        // (of the frames in between only the points of detail are kept)
+    const int w = m.hw, h = m.hh;
+    int top = -1, wide = 0, rows = 0;
+    double x = 0;
+    for (int v = 0; v < h && (top < 0 || v < top + 0.8 * wide); ++v) {
+        int left = -1, right = -1;
+        for (int u = 0; u < w; ++u) if (mask[size_t(v) * size_t(w) + size_t(u)] >= 128) { if (left < 0) left = u; right = u; }
+        if (right - left < w / 20) continue;
+        if (top < 0) top = v;
+        wide = std::max(wide, right - left);
+        if (left < 3 || right > w - 4 || v < top + 0.2 * wide) continue;
+        x += (left + right) / 2.0; ++rows;
+    }
+    return rows < h / 16 ? -1 : 2 * (x / rows) + 0.5;
+}
+
+// The upright line whose picture stays in the middle of the head's outline in all these frames.
+V3 upright(const avc_maker& m, double f, double cx, const vector<Camera>& cams, const vector<int>& frames) {
+    const V3 middle = Bend::middle();
+    vector<double> A(9, 0), at(3, 0);
+    int lines = 0;
+    for (int k : frames) {
+        const double x = outline_middle(m, k);
+        if (x < 0) continue;
+        const Camera& c = cams[size_t(k)];
+        const double d = (x - cx) / f, g[3] = {c.R[0] - d * c.R[6], c.R[1] - d * c.R[7], c.R[2] - d * c.R[8]}, to = d * c.t[2] - c.t[0];
+        for (size_t q = 0; q < 3; ++q) { for (size_t r = 0; r < 3; ++r) A[3 * q + r] += g[q] * g[r]; at[q] += g[q] * to; }
+        ++lines;
+    }
+    if (lines < 6) return middle;
+    const double held[3] = {0.05, 0.05, 1000}, there[3] = {middle.x, middle.y, middle.z};
+    for (size_t q = 0; q < 3; ++q) { A[4 * q] += held[q]; at[q] += held[q] * there[q]; }
+    if (!solve_dense(A, at, 3) || length(V3{at[0], at[1], at[2]} - middle) > 0.08) return middle;
+    return {at[0], at[1], at[2]};
+}
+
+// A round that was mended by turning its frames is right in where they look from, not to the millimetre in where the head is in them: shared out
+// evenly the shift left the frames between its ends beside the head. A head is about as wide to the left of its middle as to the right from
+// wherever it is seen: every frame is moved sideways until the line the face's frames have there stands in the middle of its outline.
+void centre_round(const avc_maker& m, double f, double cx, vector<Camera>& cams, const vector<char>& placed, const vector<int>& round) {
+    vector<int> faces;
+    for (size_t k = 0; k < cams.size(); ++k) if (m.frames[k].face && placed[k]) { const V3 e = cams[k].eye() - Bend::middle(); if (e.z < 0.45 * length(e) && e.z > -0.35 * length(e)) faces.push_back(int(k)); }
+    const V3 axis = upright(m, f, cx, cams, faces);
+    vector<std::pair<double, double>> off;              // when, and by how much, metres
+    for (int k : round) {
+        const double x = outline_middle(m, k);
+        if (x < 0) continue;
+        const V3 q = cams[size_t(k)].to(axis);
+        off.push_back({m.frames[size_t(k)].seconds, (x - cx) / f * q.z - q.x});
+    }
+    if (off.size() < 6) return;
+    for (int k : round) {
+        double sum = 0, weight = 1e-9;
+        for (auto& [t, d] : off) { const double a = (t - m.frames[size_t(k)].seconds) / 0.7, g = std::exp(-0.5 * a * a) + 1e-6; sum += g * d; weight += g; }
+        cams[size_t(k)].t[0] += std::clamp(sum / weight, -0.03, 0.03);
+    }
+}
+
+// The same lean hidden in the round's middle. Both ends of the round are held by frames that show the face, and what the steps fall short of
+// has to come up somewhere: where the chain is thinnest, at a moment the frames beside each other share next to nothing, the camera leapt
+// by thirty degrees in a fifth of a second, and all behind it lay beside its place (the hair torn behind the ear). A hand walks round a head
+// evenly: a step several times as quick as those before and after it is cut to their pace, and what it had too much given back
+// to all the others by their length. Returns the degrees taken out, 0 when there was no such step.
+double mend_leap(const avc_maker& m, const vector<int>& order, double f, double cx, vector<Camera>& cams, const vector<char>& placed) {
+    const V3 middle = Bend::middle();
+    const double DEGREE = 57.29578;
+    const auto azimuth = [&](int k) { const V3 e = cams[size_t(k)].eye() - middle; return std::atan2(e.x, -e.y) * DEGREE; };
+    vector<int> run, round;
+    double widest = 100;                                // (less is no walk round the head)
+    const auto end = [&] {
+        double sum = 0;
+        for (size_t i = 1; i < run.size(); ++i) sum += std::remainder(azimuth(run[i]) - azimuth(run[i - 1]), 360.0);
+        if (run.size() >= 20 && std::fabs(sum) > widest) { widest = std::fabs(sum); round = run; }
+        run.clear();
+    };
+    for (int k : order) {
+        if (!placed[size_t(k)]) continue;
+        if (m.frames[size_t(k)].face) { end(); continue; }
+        if (!run.empty() && m.frames[size_t(k)].seconds - m.frames[size_t(run.back())].seconds > 2) end();
+        run.push_back(k);
+    }
+    end();
+    if (round.empty()) return 0;
+    const size_t n = round.size();
+    vector<double> step(n, 0), time(n, 0), way(n, 0);   // from the frame before
+    double sum = 0;
+    for (size_t i = 1; i < n; ++i) { step[i] = std::remainder(azimuth(round[i]) - azimuth(round[i - 1]), 360.0); time[i] = std::max(m.frames[size_t(round[i])].seconds - m.frames[size_t(round[i - 1])].seconds, 0.02); sum += step[i]; }
+    const double sense = sum < 0 ? -1 : 1;
+    size_t at = 0;
+    double extra = 0;
+    for (size_t i = 4; i + 4 < n; ++i) {
+        const auto pace = [&](size_t from, size_t to) { double s = 0, t = 0; for (size_t j = from; j < to; ++j) { s += step[j] * sense; t += time[j]; } return s / t; };
+        size_t a = i, b = i + 1;                        // the second and a half before it and after it
+        for (double t = 0; a > 1 && t < 1.5; --a) t += time[a - 1];
+        for (double t = 0; b < n && t < 1.5; ++b) t += time[b];
+        const double usual = std::max({pace(a, i), pace(i + 1, b), 5.0}), over = step[i] * sense - usual * time[i];
+        if (step[i] * sense > 3 * usual * time[i] && over > extra) { extra = over; at = i; }
+    }
+    if (extra < 10 || extra > 0.35 * (std::fabs(sum) - extra)) return 0;
+    double all = 0;
+    for (size_t i = 1; i < n; ++i) { if (i != at) all += std::max(step[i] * sense, 0.0); way[i] = all; }
+    const V3 axis = upright(m, f, cx, cams, round);      // they turn about the head as they show it
+    for (size_t i = 0; i < n; ++i) {
+        const double a = -sense * (extra * way[i] / all - (i >= at ? extra : 0)) / DEGREE, s = std::sin(a), e = std::cos(a);
+        Camera& c = cams[size_t(round[i])];
+        const V3 to = c.to(axis);
+        for (int r = 0; r < 3; ++r) { const double x = c.R[3 * r], y = c.R[3 * r + 1]; c.R[3 * r] = x * e + y * s; c.R[3 * r + 1] = -x * s + y * e; }
+        const V3 now = {c.R[0] * axis.x + c.R[1] * axis.y + c.R[2] * axis.z, c.R[3] * axis.x + c.R[4] * axis.y + c.R[5] * axis.z, c.R[6] * axis.x + c.R[7] * axis.y + c.R[8] * axis.z};
+        c.t[0] = to.x - now.x; c.t[1] = to.y - now.y; c.t[2] = to.z - now.z;
+    }
+    return extra;
+}
+
 } // namespace
 
 int track_frames(const avc_maker& m, double f, double cx, double cy, vector<Camera>& cams, vector<char>& placed, int threads, double& error) {
@@ -771,11 +887,14 @@ int track_frames(const avc_maker& m, double f, double cx, double cy, vector<Came
     }
     if (!fresh.empty()) error = web.settle(fresh, 15, threads);
     vector<int> round;
-    if (close_round(m, order, spots, f, cx, cy, cams, placed, threads, round) != 0) {
+    const bool mended = close_round(m, order, spots, f, cx, cy, cams, placed, threads, round) != 0;
+    if (mended) {
         // (Not solved together again: the gleam would have its way once more.)
         web.known.assign(web.known.size(), 0);
         side_by_side(int(web.of_track.size()), threads, [&](int a, int b) { for (int t = a; t < b; ++t) web.triangulate(t); });
     }
+    if (mended) centre_round(m, f, cx, cams, placed, round);
+    else mend_leap(m, order, f, cx, cams, placed);
     return int(fresh.size());
 }
 

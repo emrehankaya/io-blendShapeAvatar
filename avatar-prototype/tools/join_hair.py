@@ -48,6 +48,7 @@ STATIC = ROOT / "assets/core/render_ict"
 SIDE = 1024                         # the disc, pixels
 REACH = np.radians(145.0)           # from the crown to the disc's rim
 BACK = np.radians(28.0)             # the crown: so far behind straight up
+WALL = 140.0                        # paler than hair shines: a wall (lightness, 0 to 255)
 
 
 def read_piece(folder: Path, name: str, line: str | None):
@@ -156,13 +157,34 @@ def soft(mask: np.ndarray, pixels: float) -> np.ndarray:
     return x * x * (3 - 2 * x)
 
 
-def clean_edge(picture: np.ndarray) -> tuple[np.ndarray, int]:
-    """The wall taken out of a hair texture: pale, colourless texels are no hair and no skin."""
+def wall_light(brightness: np.ndarray, picture: np.ndarray) -> float:
+    """Whether the wall behind it shines through the hair (1) or not (0), from the brightness of the thick hair at the front
+    and the hair's texture. Either sign will do.
+
+    Light that comes through lies over everything: the gaps between the strands are pale too, and the darkest twentieth is half
+    as bright as the middle. And it has the wall's colour, none: the brightest fifth of the texture is grey, where hair that
+    shines is brown. Without either, what is pale is the hair's own shine. (Told before by how much brighter
+    the front is than the darkest hair of the whole head. That held while the back was never filmed; with the nape in the model,
+    nearly black in its own shade, all hair counted as pale, and glossy hair lost its strands and two thirds of its light.)"""
+    if len(brightness) < 500:
+        return 1.0
+    low, middle = np.percentile(brightness, [5, 50])
+    lab = cv2.cvtColor(picture[..., :3], cv2.COLOR_RGB2LAB).astype(np.float64)[picture[..., 3] > 200]
+    bright = lab[lab[:, 0] > np.percentile(lab[:, 0], 80)]
+    colour = float(np.median(np.hypot(bright[:, 1] - 128, bright[:, 2] - 128))) if len(bright) else 0.0
+    return float(max(np.clip((low / max(middle, 1.0) - 0.15) / 0.25, 0, 1), np.clip((9.0 - colour) / 1.5, 0, 1)))
+
+
+def clean_edge(picture: np.ndarray, wall: float = 1.0) -> tuple[np.ndarray, int]:
+    """The wall taken out of a hair texture: pale, colourless texels are no hair and no skin. wall: wall_light's; without that
+    light only what is as pale as a wall itself goes (WALL), and grey glints stay as they are."""
     lab = cv2.cvtColor(picture[..., :3], cv2.COLOR_RGB2LAB).astype(np.float64)
     there = picture[..., 3] > 127
     dark = np.median(lab[there & (lab[..., 0] < np.median(lab[there][:, 0]))], axis=0)
     chroma = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
-    pale = np.clip((lab[..., 0] - dark[0] - 45) / 35, 0, 1) * np.clip((16 - chroma) / 6, 0, 1)
+    start = dark[0] + 45
+    start += (1 - wall) * max(WALL - start, 0.0)
+    pale = np.clip((lab[..., 0] - start) / 35, 0, 1) * np.clip((16 - chroma) / 6, 0, 1)
     pale = np.maximum(pale, cv2.GaussianBlur(pale, (0, 0), 1.5))
     out = picture.copy()
     good = there & (pale < 0.05)
@@ -175,7 +197,7 @@ def clean_edge(picture: np.ndarray) -> tuple[np.ndarray, int]:
     lab2 = cv2.cvtColor(out[..., :3], cv2.COLOR_RGB2LAB).astype(np.float64)
     strong = there & (chroma > 8) & (lab[..., 0] < dark[0] + 40)
     hue = np.median(lab[strong], axis=0) if strong.sum() > 1000 else dark
-    w = np.clip((10 - chroma) / 5, 0, 1) * np.clip((lab2[..., 0] - dark[0] - 4) / 14, 0, 1)
+    w = np.clip((10 - chroma) / 5, 0, 1) * np.clip((lab2[..., 0] - dark[0] - 4) / 14, 0, 1) * wall
     lab2[..., 1:] += (hue[1:] - lab2[..., 1:]) * (w * 0.8)[..., None]
     lab2[..., 0] -= (lab2[..., 0] - dark[0]) * w * 0.4
     out[..., :3] = cv2.cvtColor(np.clip(lab2, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
@@ -217,9 +239,13 @@ def main():
     mm = 0.11 * REACH / (SIDE / 2) * 1000                                  # a pixel, millimetres on the hair
     px = lambda millimetres: millimetres / mm
 
-    fpic, taken = clean_edge(fpic)
-    print(f"the wall taken out of the front hair's texture: {taken} texels")
     skull, _ = close_dots(*disc.flat(head, all_skin))
+    before, before_c = close_dots(*disc.flat(fp, ft, fuv, fpic))
+    standing = np.isfinite(before) & (before - np.nan_to_num(skull, nan=np.inf) > 0.0075) & (np.abs(np.degrees(disc.phi)) > 100)
+    wall = wall_light(before_c[standing].mean(-1), fpic)
+    print("the wall's light in the thick hair at the front: %.2f of 1" % wall)
+    fpic, taken = clean_edge(fpic, wall)
+    print(f"the wall taken out of the front hair's texture: {taken} texels")
     front, front_c = close_dots(*disc.flat(fp, ft, fuv, fpic))
     front_any, _ = close_dots(*disc.flat(fp, ft, fuv, np.dstack([fpic[..., :3], np.full(fpic.shape[:2], 255, np.uint8)])))
     crown, crown_c = close_dots(*disc.flat(cp, ct, cuv, cpic, 0.85))
@@ -238,16 +264,27 @@ def main():
     C &= distance_transform_edt(C) > px(7)
     # Where the frames hardly saw a model's surface it has no strands, only a flat smear of colour: behind, that is as good as
     # not seen.
+    marks = []
     for m, c in ((F, front_c), (C, crown_c)):
         light = np.log(c.mean(-1) + 4)
         w = np.maximum(gaussian_filter(m.astype(float), px(2.5)), 1e-3)
         low = gaussian_filter(np.where(m, light, 0), px(2.5)) / w
         detail = np.sqrt(np.maximum(gaussian_filter(np.where(m, (light - low) ** 2, 0), px(4)) / np.maximum(gaussian_filter(m.astype(float), px(4)), 1e-3), 0))
-        flat = m & (detail < 0.055) & (np.abs(np.degrees(disc.phi)) < 105)
+        marks.append(detail)
+        # (Nearly black it is hair in its own shade, the nape's: no strands show there on the person either.)
+        flat = m & (detail < 0.055) & (low > np.log(12 + 4)) & (np.abs(np.degrees(disc.phi)) < 105)
         flat = cv2.morphologyEx(flat.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(px(7)) | 1,) * 2)) > 0
         flat = cv2.dilate(flat.astype(np.uint8), np.ones((int(px(6)) | 1,) * 2, np.uint8)) > 0
         m &= ~flat
         m &= cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(px(6)) | 1,) * 2)) > 0
+
+    # The top of the head as well, towards the forehead, where the first model has such a smear and the whole video's has strands:
+    # with the head held upright no frame looks down on it. (It was there before, hidden while all pale hair was darkened.)
+    smear = F & C & (marks[0] < 0.14) & (marks[1] > 1.5 * marks[0]) & (front_c.mean(-1) > 12)
+    smear = cv2.morphologyEx(smear.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(px(5)) | 1,) * 2)) > 0
+    smear = cv2.dilate(smear.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(px(6)) + 1,) * 2)) > 0
+    print("a smear on the first model's top, taken from the whole video's: %.0f cm2" % ((F & smear & C).sum() * mm * mm / 100))
+    F &= ~(smear & C)
 
     # ---- the whole domain of the cap: from the crown down to the sides' hairline --------------------------------------
     # Seen from the crown, how far down each side's hair reaches (either model), on the side sectors; at the back the line
@@ -365,12 +402,13 @@ def main():
     # against the head, and keeps its own light and dark and its own strands, with only a hint drawn over them.
     front_thick = F & (thick > 0.7) & (np.abs(np.degrees(phi)) > 100)
     middle = float(np.median(grey[front_thick])) if front_thick.sum() > 500 else deep
-    haze = float(np.clip((middle / max(deep, 1.0) - 1.15) / 0.45, 0, 1))
+    haze = wall * float(np.clip((middle / max(deep, 1.0) - 1.15) / 0.45, 0, 1))
+    hint = 0.09 * (0.3 + 0.7 * wall)
     print("the front hair's middle brightness %.0f against the dark %.0f: the wall in it %.2f of 1" % (middle, deep, haze))
 
     def darker(c: np.ndarray, how: np.ndarray, strand: np.ndarray) -> np.ndarray:
         light = np.maximum(c.mean(-1), 1.0)
-        want = np.where(light > deep, deep + (light - deep) * (1 - 0.6 * haze * how), light) * np.exp((0.09 + 0.09 * haze) * how * strand)
+        want = np.where(light > deep, deep + (light - deep) * (1 - 0.6 * haze * how), light) * np.exp((hint + 0.09 * haze) * how * strand)
         return np.clip(c * (want / light)[..., None], 0, 255)
     K = np.where(known[..., None], darker(K, thick, run), K)
     print("thick hair's dark: %.0f of 255" % deep)

@@ -442,6 +442,32 @@ def bent_head(report: Report):
     report.equal("never bent: stretches", len(found["bent"]), 0)
 
 
+@check("repo", "joined hair on the Mac: glossy hair keeps its strands' light beside a nape black in its shade; a wall shining through is still taken out")
+def joined_hair(report: Report):
+    import cv2
+    import join_hair
+    # Made-up hair: strands from black to bright, as brown as measured on people (chroma 10 in the brightest fifth), a quarter of the texture nearly black (the nape); then the same with a wall's light over it.
+    side, rng = 512, np.random.default_rng(3)
+    strands = cv2.GaussianBlur(rng.standard_normal((side, side)).astype(np.float32), (0, 0), sigmaX=1.2, sigmaY=9.0)
+    bright = 3 + 105 * np.clip(0.33 + 0.28 * strands / strands.std(), 0, 1)
+    bright[-side // 4:] = 2
+    glossy = np.dstack([bright * 1.22, bright * 0.97, bright * 0.81, np.full((side, side), 255.0)]).clip(0, 255).astype(np.uint8)
+    walled = glossy.copy()
+    walled[..., :3] = np.clip(glossy[..., :3] * 0.45 + 40, 0, 255)
+    walled[: side // 8, :, :3] = 205                                            # and a strip of the wall itself
+    light = lambda picture: picture[..., :3].astype(float).mean(-1)
+    front = np.s_[side // 8: -side // 4]
+    wall = join_hair.wall_light(light(glossy)[front].ravel(), glossy)
+    report.at_most("glossy brown hair: the wall's light in it", wall, 0.05)
+    kept = light(join_hair.clean_edge(glossy, wall)[0])[front]
+    shine = light(glossy)[front] > np.percentile(light(glossy)[front], 80)
+    report.at_least("its brightest strands keep of their light", float(kept[shine].mean() / light(glossy)[front][shine].mean()), 0.97)
+    wall = join_hair.wall_light(light(walled)[front].ravel(), walled)
+    report.at_least("with a wall's light over it: the wall's light in it", wall, 0.9)
+    cleaned = join_hair.clean_edge(walled, wall)[0]
+    report.at_most("the wall itself: left of it in the texture", float((cleaned[: side // 8 - 8, :, 3] > 127).mean()), 0.01)
+
+
 @check("repo", "photo quality: C++ against the NumPy reference; blur, shut eyes and an open mouth lower the score")
 def photo_quality(report: Report):
     image, resting = reference.make_face()
@@ -807,6 +833,48 @@ def long_hair(report: Report):
     report.at_most("... the widest bare place", max(bare), 12, " mm")
     dark = (colour.max(1) < 60) & (np.ptp(colour, axis=1) < 22) & (hair[:, 2] < -0.10) & (np.abs(hair[:, 1]) < 0.09)
     report.at_least("the bow: hair that is black, behind", float(dark.sum()) / len(hair), 0.01)
+
+
+@check("files", "whole video: short hair filmed all round comes down to one line behind the ears and at the nape, also where the camera's walk was broken")
+def short_hair_all_round(report: Report):
+    # (The second is a video whose hair changes from one frame to the next behind the ear: the chain of cameras breaks there.)
+    program, template, drawing = CLI_DIR / "make_cli", ROOT / "assets/core/template_ict.pack", ROOT / "assets/core/render_ict"
+    videos = ["IMG_1268", "kisi2-v2-tam"]
+    for needed, how in [(program, "core/build.sh"), (template, "tools/export_template.py")] + [(ROOT / f"out/film/{v}.pack", f"tools/film_frames.py <the video> out/film/{v}.pack") for v in videos]:
+        if not needed.exists():
+            raise Skip(f"{needed.name} is missing ({how})")
+    outs = [WORK / "short_hair" / v for v in videos]
+    for out in outs:
+        out.mkdir(parents=True, exist_ok=True)
+    running = [subprocess.Popen([program, template, ROOT / f"out/film/{v}.pack", drawing, out], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for v, out in zip(videos, outs)]
+    said = [job.communicate() for job in running]
+    for video, out, job, (_, error) in zip(videos, outs, running, said):
+        if job.returncode != 0:
+            raise Failure(f"make_cli failed on {video}: {error.strip()}")
+        seen = []
+        for line in (out / "avatar.job").read_text().splitlines():
+            if not line.startswith("scan "):
+                continue
+            _, name, n, m, picture, w, h = line.split()
+            n, m, w, h, raw = int(n), int(m), int(w), int(h), (out / name).read_bytes()
+            at, uv = np.frombuffer(raw, "<f4", 3 * n).reshape(-1, 3).astype(float), np.frombuffer(raw, "<f4", 2 * n, 24 * n).reshape(-1, 2)
+            corners = np.frombuffer(raw, "<u4", m, 36 * n).reshape(-1, 3)
+            where = uv[corners].mean(1)
+            rgba = np.fromfile(out / picture, np.uint8).reshape(h, w, 4)[np.clip((where[:, 1] * h).astype(int), 0, h - 1), np.clip((where[:, 0] * w).astype(int), 0, w - 1)]
+            seen.append(at[corners].mean(1)[rgba[:, 3] > 127])
+        hair = np.concatenate(seen)
+        around = np.degrees(np.arctan2(hair[:, 0], -hair[:, 2] - 0.02))                  # 0: straight behind; 60: behind the ear
+        ends = []
+        for way in (-60, -45, -30, 0, 30, 45, 60):
+            there = hair[(np.abs(around - way) < 8) & (hair[:, 2] < -0.02), 1]
+            if len(there) < 20:
+                raise Failure(f"{video}: no hair at all {way} degrees from the back")
+            ends.append(float(np.percentile(there, 1)) * 1000)
+        report.at_most(f"{video}: the hair's lower end, highest over lowest from ear to ear", max(ends) - min(ends), 12, " mm")
+        if video == "kisi2-v2-tam":
+            # Glossy hair combed back, the nape black in its own shade: its shine is no wall behind it (it was darkened to 47).
+            texture = np.fromfile(out / "hair_scan.rgba", np.uint8).reshape(-1, 4)
+            report.at_least(f"{video}: its brightest strands, of 255", float(np.percentile(texture[texture[:, 3] > 200][:, :3].mean(1), 95)), 70)
 
 
 @check("files", "whole video: a jaw the video shows in the dark is not laid on the skin as a black band; neck and shoulders have grain")

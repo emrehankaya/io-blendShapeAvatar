@@ -623,3 +623,22 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Isınan telefonda hız 28–40 kareye düşüyordu. Neden: giysi kıvrımları ekran kartında boşuna her karede hesaplanıyordu. İşlemciye alındı; şimdi çoğunlukla 55–60 kare/sn, resim aynı.
   - Kalan: gece sokağının karşı tarafı boş; uygulama 639 MB.
 - iPhone'daki kamera Mac uygulamasında da var: fareyle ya da trackpad'de iki parmakla çevrilir, tekerlekle ya da iki parmağı açarak yaklaşır, çift tıklama sıfırlar. W A S D ile gezdirme olduğu gibi kaldı.
+- Telefondaki iki kısa saçlı avatarın (`kisi2-v2-tam`, `kafa-videosu-v5-tam`) saçı düzeltildi: ensede sarkan parça, kulak arkasında kesik saç, delikler vardı.
+  - Baş her yandan çekilmişse kısa saç da artık tek yüzeyden alınıyor. Önce ön ve arka ayrı ölçülüp birleştiriliyordu.
+  - Birinde kamera zinciri 45,8. saniyede kopuyor, arkadaki kareler 18°'ye kadar kayıyordu; kopukluk bulunup tura yayılıyor.
+  - Aynı düzeltme IMG_1268 ve 1270'in arkasını da toparladı (Mac'te denendi, telefonda yeniden yapılmadı). IMG_1220, 1221, 1267, 1271 değişmedi.
+  - Kalan: IMG_1270'in tepesinin arkasında bir çıkıntı.
+- Yeni test: kısa saçın alt ucu kulaktan kulağa aynı hizada mı.
+- İki tanıtım videosu taslağı hazırlandı (kullanıcının isteği; örnek alınan: ElevenLabs'in iki tanıtımı). İkisi de `out/tanitim/` altında, git'te değil.
+  - Birincisi 63,5 sn: gerçek çekimden avatara kesintisiz geçiş, avatarın nokta nokta kurulması, üç dilde konuşma, beş mekân. Seslendirme ve müzik MarketingX'ten; kişilerin görüntüleri dışarı gönderilmedi.
+  - İkincisi 40 sn: avatar kendini tek planda kendisi anlatıyor. Ses, müzik ve efektler tamamen bu Mac'te üretildi.
+  - Avatarlar ortak renderer'la çizildi, renderer'ın kodu değişmedi. Konuşmada dudak ile ses farkı bitmiş videolarda en çok 67 ms ölçüldü.
+- `kisi2-v2-tam` avatarının Mac'te videodaki kişiye tam benzememesinin nedeni bulundu ve düzeltildi (kullanıcı fark etti; yüz doğruydu, sorun saçtaydı).
+  - İki saçı birleştiren adım, parlak tutamları "arkadaki duvarın ışığı" sanıp karartıyordu. Ense de çekilmiş videolarda ölçü şaşıyordu.
+  - Tel ayrıntısı 3,3'ten 7,7'ye çıktı (videoda 8,0). Tepedeki düz leke de gerçek tellerle doldu.
+  - Sekiz kişide denendi: dördü düzeldi, dördü neredeyse aynı kaldı. Kitaplığa "(yeni)" adıyla eklendi, eskisi duruyor.
+  - Yeni test: parlak saç kararmıyor, gerçek duvar ışığı yine temizleniyor. Bu Mac'te çalışan 37 testin hepsi geçti.
+- Aynı düzeltme telefonların ortak C++ koduna da taşındı. `kisi2-v2-tam` ve `kafa-videosu-v5-tam` iPhone 16'da "(yeni)" adıyla baştan yapıldı (99 ve 120 sn), eskileri duruyor.
+  - Telefonda yapılan avatarda tel ayrıntısı 4,0'dan 5,6'ya ve 3,5'ten 4,6'ya çıktı (videolarda 8,0 ve 6,6). Saçın parlaklığı videonunkine yaklaştı.
+  - IMG_1268 de düzeldi; IMG_1217, 1221 ve uzun saçlı 1269 gözle aynı kaldı (Mac'te denendi).
+  - Üç uygulama derleniyor, testler 37/37. Android telefonda denenmedi (bağlı değildi).

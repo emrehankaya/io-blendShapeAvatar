@@ -1165,11 +1165,84 @@ struct Making {
         return double(low) > 0.08 * double(std::max<size_t>(all, 1));
     }
 
+    // Whether the upright head was filmed from all round: no gap wider than 40 degrees between the frames whose camera was found.
+    bool all_round() const {
+        vector<double> at;
+        for (size_t k = 0; k < cams.size(); ++k) if ((good[k] || away[k]) && std::fabs(up[k]) < 40) at.push_back(yaw[k]);
+        if (at.size() < 12) return false;
+        std::sort(at.begin(), at.end());
+        double gap = at.front() + 360 - at.back();
+        for (size_t i = 1; i < at.size(); ++i) gap = std::max(gap, at[i] - at[i - 1]);
+        return gap < 40;
+    }
+
+    // Short hair filmed all round: the camera's walk behind the head is one take, and what other frames show of those sides was filmed at another
+    // moment, when the hair lay otherwise. Measured from both, the two were a step apart, and the hair torn behind the ear. 1: a frame that
+    // looks from where the walk went, and is none of it.
+    vector<char> of_another_take() const {
+        vector<char> out(cams.size(), 0);
+        vector<int> run, best;
+        double span = 0;
+        const auto end = [&] {
+            double from = 0, to = 0, sum = 0;
+            for (size_t i = 1; i < run.size(); ++i) { sum += std::remainder(yaw[size_t(run[i])] - yaw[size_t(run[i - 1])], 360.0); from = std::min(from, sum); to = std::max(to, sum); }
+            if (to - from > span) { span = to - from; best = run; }
+            run.clear();
+        };
+        for (size_t k = 0; k < cams.size(); ++k) {              // (the frames are in the order of their time)
+            if (!away[k]) continue;
+            if (!run.empty() && m.frames[k].seconds - m.frames[size_t(run.back())].seconds > 3) end();
+            run.push_back(int(k));
+        }
+        end();
+        if (span < 150) return out;
+        for (size_t k = 0; k < cams.size(); ++k) {
+            if ((!good[k] && !away[k]) || std::find(best.begin(), best.end(), int(k)) != best.end()) continue;
+            for (size_t i = 1; i < best.size() && !out[k]; ++i) {
+                const double a = yaw[size_t(best[i - 1])], step = std::remainder(yaw[size_t(best[i])] - a, 360.0), at = std::remainder(yaw[k] - a, 360.0);
+                out[k] = step >= 0 ? at >= 0 && at <= step : at <= 0 && at >= step;
+            }
+        }
+        return out;
+    }
+
+    // A crop seen from all round is a smooth thing behind the ears: what stands out of it by more than two millimetres, or lies as much
+    // below it, over no more than a finger's width is where two frames did not agree.
+    void smooth_back(HairSurface& s) const {
+        const vector<char> ear = head.ears();
+        double middle = 0; int n = 0;
+        for (int v : head.verts) if (ear[size_t(v)]) { middle += head.P[size_t(v)].y; ++n; }
+        middle /= std::max(n, 1);
+        // First the thick ones, a horn on the crown some centimetre long, against two centimetres about them; then the fine ones.
+        for (int round = 0; round < 4; ++round) {
+            const bool coarse = round < 2;
+            const double about = coarse ? 0.022 : 0.010, most = coarse ? 0.0035 : 0.0015;
+            const vector<V3> was = s.P;
+            vector<V3> some, way;
+            for (size_t i = 0; i < was.size(); i += coarse ? 7 : 1) { some.push_back(was[i]); way.push_back(s.N[i]); }
+            const Dots dots(some, coarse ? 0.012 : 0.008);
+            side_by_side(int(was.size()), threads, [&](int a, int b) {
+                for (int i = a; i < b; ++i) {
+                    const V3 p = was[size_t(i)];
+                    const double here = ramp((p.y - middle) / 0.01);
+                    if (here <= 0) continue;
+                    V3 at, up; double m = 0;
+                    dots.within(p, about, [&](int j) { if (!coarse && dot(way[size_t(j)], s.N[size_t(i)]) < -0.2 && length(some[size_t(j)] - p) > 0.004) return; at = at + some[size_t(j)]; up = up + way[size_t(j)]; m += 1; });
+                    if (m < 12) continue;
+                    up = unit(up);
+                    const double off = dot(p - at * (1 / m), up);
+                    if (std::fabs(off) > most) s.P[size_t(i)] = p - up * (here * (off - (off > 0 ? most : -most)));
+                }
+            });
+        }
+    }
+
     // The head's surface once more, with the frames of the bent head and of the head turned away among its views: short hair falls forwards
     // when the head is bent, so of this one only the top and the back are taken, where the upright head's has nothing.
     // Long hair hardly moves on the head itself, but what hangs does: there this surface gives all of the hair, and of the bent
     // head it has a few frames only, for the crown.
-    bool measure_top(HairSurface& s, bool longer) {
+    bool measure_top(HairSurface& s, bool longer, bool hangs) {
+        const vector<char> left_out = longer && !hangs ? of_another_take() : vector<char>(cams.size(), 0);
         const int MOST = longer ? opt.surface_views : opt.surface_views * 2 / 3, BENT = longer ? 6 : MOST;
         int bent = 0;
         vector<int> views;
@@ -1184,7 +1257,7 @@ struct Making {
             bent += top[size_t(at)];
             int far = -1;
             for (size_t k = 0; k < cams.size(); ++k) {
-                if (!good[k] && !away[k] && !(top[k] && bent < BENT)) continue;
+                if (left_out[k] || (!good[k] && !away[k] && !(top[k] && bent < BENT))) continue;
                 gap[k] = std::min(gap[k], length(way[k] - way[size_t(at)]));
                 if (gap[k] > 0 && (far < 0 || gap[k] * (top[k] ? 1.5 : 1) > gap[size_t(far)] * (top[size_t(far)] ? 1.5 : 1))) far = int(k);
             }
@@ -1215,8 +1288,9 @@ struct Making {
         s.T.assign(mesh.triangles, mesh.triangles + 3 * mesh.triangle_count);
         avc_scan_mesh_free(&mesh);
         if (s.T.size() < 3000) return false;
+        if (longer && !hangs) smooth_back(s);
         s.depth.assign(cams.size(), {});
-        side_by_side(int(cams.size()), threads, [&](int a, int b) { for (int k = a; k < b; ++k) if (good[size_t(k)] || away[size_t(k)] || (top[size_t(k)] && (!longer || std::find(views.begin(), views.end(), k) != views.end()))) draw_depth(s.P, s.T, cams[size_t(k)], f / 2, (cx + 0.5) / 2 - 0.5, (cy + 0.5) / 2 - 0.5, m.hw, m.hh, s.depth[size_t(k)]); });
+        side_by_side(int(cams.size()), threads, [&](int a, int b) { for (int k = a; k < b; ++k) if (!left_out[size_t(k)] && (good[size_t(k)] || away[size_t(k)] || (top[size_t(k)] && (!longer || std::find(views.begin(), views.end(), k) != views.end())))) draw_depth(s.P, s.T, cams[size_t(k)], f / 2, (cx + 0.5) / 2 - 0.5, (cy + 0.5) / 2 - 0.5, m.hw, m.hh, s.depth[size_t(k)]); });
         mark(s, views);
         return true;
     }
@@ -1229,7 +1303,8 @@ struct Making {
         vector<int> all;
         for (size_t k = 0; k < cams.size(); ++k) if (good[k]) all.push_back(int(k)); else front.depth[k].clear();
         mark(front, all);
-        const bool longer = long_hair(), has_top = rep.top_placed >= 6 && measure_top(above, longer), whole = longer && has_top;
+        const bool hangs = long_hair(), longer = hangs || all_round();
+        const bool has_top = rep.top_placed >= 6 && measure_top(above, longer, hangs), whole = longer && has_top;
         vector<unsigned char> picture[2];
         int size[2] = {texture_size, 1024};
         const std::string names[2] = {out_dir + "/M_Face.rgba", out_dir + "/M_BackHead.rgba"};
@@ -1241,7 +1316,7 @@ struct Making {
             if (got != picture[k].size()) return;
         }
         const Texels face = texels(tpl->skin_tris, size[0]), back = texels(tpl->skin_extra_tris, size[1]);
-        const HairInput in = {&m, &head, &cams, f, cx, cy, fitting[0], whole ? &above : &front, has_top && !whole ? &above : nullptr, &face, &back, &reached, out_dir, threads, longer, &top};
+        const HairInput in = {&m, &head, &cams, f, cx, cy, fitting[0], whole ? &above : &front, has_top && !whole ? &above : nullptr, &face, &back, &reached, out_dir, threads, longer, &top, whole && !hangs};
         const HairOutcome hair = make_hair(in, picture, size);
         if (!hair.made) return;
         // Past the parts' edges the colour, and how much of it is skin, go on: the drawing blends neighbouring texels.

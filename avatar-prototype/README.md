@@ -4442,6 +4442,19 @@ cp -R $O/dik/made $O/tepe_made
 - Adımlardan biri olmazsa ya da saç uzunsa (kulak memesinin 35 mm altına iniyorsa) bütün videonun modeliyle devam eder.
 - Çizilen tellerin ve koyulaştırmanın gücü, saça sinen duvar aydınlığına göre: düz yatan saçta yalnız ipucu kadar.
 
+**Parlak saç kararmasın (24 Aralık 2026, Mac).** `kisi2-v2-tam`ın geriye taranmış saçı avatarda neredeyse siyah çıkıyor, tutamları kayboluyordu;
+yüz doğru olduğu hâlde kişi kendine benzemiyordu.
+- *Neden.* "Saça sinen duvar aydınlığı", ön saçın başın en koyu saçından ne kadar parlak olduğuna bakılarak ölçülüyordu. Arka hiç çekilmezken bu
+  tutuyordu. Ense de çekilince en koyu değer onun gölgesi oldu (255'te 2; IMG_1220'de 29) ve bütün açık tonlar duvar sayıldı: en parlak beşte bir,
+  parlaklığının üçte birine indi.
+- *Ölçü* (`wall_light`). Duvarın ışığı her şeyin üstüne biner: teller arasındaki koyuluklar da açılır, ya da açık tonlar renksizdir. İkisi de yoksa açık
+  olan saçın kendi parlamasıdır; dokunulmaz, üstüne çizilen teller de üçte bire iner.
+- *Tepe.* Karartmanın gizlediği bir kusur göründü: baş dikken görülmeyen ön tepe, dik modelde düz bir leke. Orada artık bütün videonun modelindeki
+  gerçek teller var. Ensenin siyah saçı da artık "leke" sayılıp yerine tel çizilmiyor (bu kişide uydurulan alan 134 cm²'den 0'a).
+- *Sonuç* (videonun kamerasından, tel ayrıntısı): `kisi2-v2-tam` 3,3 → 7,7 (videoda 8,0), `kafa-videosu-v5-tam` 2,9 → 5,2 (6,6). IMG_1268 ve 1270 de
+  düzeldi; IMG_1217, 1220, 1221 ve 1222 neredeyse aynı kaldı. `tests/run.py --only "joined hair"`.
+- *Kalan.* `kisi2-v2-tam`ın saçı videodakinden bir tık açık (L 21,2; videoda 18,6). Telefonların kodu: "Parlak saç, ortak C++".
+
 İki videoyla baştan sona denendi: yeni kişi 9 dk 19 sn, ana avatarın videosu (IMG_1183) 8 dk 38 sn. Ana avatarda arkadaki delik
 kapandı; perçem dokusu eski tek modelinkinden biraz daha yumuşak. Kitaplıktaki IMG_1183 avatarlarına dokunulmadı.
 
@@ -4514,6 +4527,32 @@ uygulama kapanmadı (bellek ayrıca ölçülmedi). Tepeden ve arkadan yerleşen 
 - iPhone 16'da altı video yeniden yapıldı: IMG_1267 312 sn, 1268 242, 1269 292, 1270 286, 1271 396, 1273 331 (arka arkaya, telefon sıcakken). Uygulama
   kapanmadı; bellek ayrıca ölçülmedi. Kalan: IMG_1267'de alında, saça bitişik küçük bir çıkıntı ve omuzda dağınık parçalar; kıvırcık uçlarda yer yer
   delik. Android derleniyor, telefonda denenmedi.
+
+**Kısa saç, çepeçevre (24 Aralık 2026, ortak C++).** Başı her yandan çekilmiş kısa saçlı avatarların ensesinde boyundan ayrılıp sarkan bir parça,
+kulak arkasında dümdüz kesik saç vardı. Nedenler ve çözümler:
+- *Tek yüzey* (`all_round`, `head_make.cpp`). Kısa saçta ön ayrı, arka ayrı yüzeyden alınıp bir kapakla birleştiriliyordu; kulak altında yalnız ensenin
+  ortası kalıyordu. Karelerin arasında 40°'den geniş boşluk yoksa artık saçın hepsi, uzun saçtaki gibi, tek yüzeyden alınır. Yanlar ve arka tek turdan
+  gelir (`of_another_take`): başka anda çekilmiş karelerde saç başka türlü duruyordu.
+- *Kopan tur* (`mend_leap`, `head_track.cpp`). `kisi2-v2-tam`da saç telleri 45,8. saniyede bir karede değişiyor, zincir orada kopuyor; kamera 0,4 saniyede 41°
+  sıçrıyor, arkadaki kareler 18°'ye kadar kayıyordu. Öncesinden ve sonrasından üç kat hızlı, fazlası 10°'yi geçen adım, öteki adımların hızına indirilir,
+  fark tura yayılır. Aynı kamera hareketiyle üretilmiş ikinci videoya göre hata 2–8°'ye indi.
+- *Kapanan turun ortası* (`centre_round`). `close_round`un kayması tura düz oranla yayılınca aradaki kareler başın yanında kalıyordu (IMG_1270'te 34 mm).
+  Kareler başın dış çizgisinin ortasına göre yana kaydırılır. IMG_1269'da kurdele ve sağ yan da düzeldi. `mend_leap`ten sonra uygulanmaz: orada bozdu.
+- *Temizlik* (yalnız bu yolda). 1,5 mm'den fazla çıkan ya da çöken yerler düzeltilir (`smooth_back`), bağlı olmayan kırıntılar ve kulağın kenarındaki pullar
+  atılır, ense çizgisi yumuşatılır, saç başın yuvarlağına göre ışık alır, kıvrımlarda ters dönen
+  üçgenler çevrilir (gri lekeler bundandı), kulakla saç arasında gerilen üçgenler çizilmez (`drop_stretched`).
+- *Ölçü.* Saçın alt ucu kulaktan kulağa: önce 35–122 mm oynuyordu, şimdi 1–13 mm (iPhone'daki ikisinde 122 → 1 ve 39 → 4). IMG_1220, 1221, 1267 ve 1271 birebir aynı.
+- *Kalan.* IMG_1270'in tepesinin arkasında bir çıkıntı ve üstte birkaç açık leke (öncekinde de çıkıntı vardı). IMG_1268 ve 1270 telefonda yeniden yapılmadı.
+  Android'de denenmedi. Telefonda süre 119–126 sn (arka arkaya).
+
+**Parlak saç, ortak C++ (24 Aralık 2026).** Mac'teki düzeltmenin (`tools/join_hair.py`, "Parlak saç kararmasın") telefon hâli, `head_hair.cpp`.
+- `wall_light`: saça duvar ışığı sinmiş mi; tellerin arası da açık mı, ya da açık tonlar renksiz mi. İkisi de değilse `clean_edge` ve `darker` parlak tellere
+  dokunmaz. Eskiden ölçü başın en koyu saçıydı; ense de çekilince siyah çıkıyor, parlak saçta tutamların yerinde koyu kızıl lekeler kalıyordu.
+- Ensenin siyah saçı "leke" sayılıp yerine tel çizilmiyor. Mac'teki tepe lekesi kuralı alınmadı: o leke Object Capture'ın modeline özgü, telefonun
+  yüzeyinde yok; denendiğinde IMG_1217'nin perçemini yırttı.
+- Videonun kamerasından, `make_cli` ile (parlaklık L / tel ayrıntısı): `kisi2-v2-tam` 13,8 / 3,8 → 18,7 / 5,5 (videoda 18,6 / 8,0),
+  `kafa-videosu-v5-tam` 15,9 / 3,6 → 18,8 / 4,6 (21,4 / 6,6). IMG_1268 de düzeldi; IMG_1217, 1221 ve uzun saçlı 1269 gözle aynı.
+- Tel ayrıntısı Mac'inkinden az (5,5'e karşı 7,7).
 
 **Hızlandırma (24 Aralık 2026, ortak C++).** iPhone 16, aynı altı video, `-process`, arka arkaya:
 

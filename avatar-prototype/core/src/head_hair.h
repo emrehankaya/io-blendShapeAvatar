@@ -40,6 +40,7 @@ struct HairInput {
     int threads;
     bool long_hair;                     // it hangs below the jaw: front_surface is then measured from all the frames, if there are enough
     const vector<char>* bent;           // the frames of the bent head
+    bool all_round = false;             // short hair, measured from all round in the same way
 };
 struct HairOutcome { bool made = false, cap = false; int triangles = 0; std::string lines; };
 

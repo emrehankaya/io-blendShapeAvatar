@@ -338,6 +338,8 @@ struct TrueDepthCaptureApp: App {
                              run, (CFAbsoluteTimeGetCurrent() - started) * 1000, outcome.shots,
                              outcome.withDepth ? "yes" : "no", outcome.withNormals ? "yes" : "no", outcome.coefficientRMS,
                              outcome.textureCoverage, outcome.textureReach * 1000))
+                // The list's small picture is of the avatar that was there before.
+                try AvatarScene.writeThumbnail(avatarFolder: folder.appendingPathComponent("avatar"))
             } catch {
                 print("PIPELINE error: \(error.localizedDescription)")
                 return
