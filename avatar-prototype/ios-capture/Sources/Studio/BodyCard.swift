@@ -367,11 +367,7 @@ struct BodyCard: View {
 /// What he does by himself: standing alive, talking with his hands, gestures, walking about the room and jumping. The
 /// movements work through the same joints: whatever the sliders and poses set is added to them, so he can wave while he walks.
 private struct BodyMotionRows: View {
-    #if os(macOS)
     private static let keyTip = " Klavyeyle siz de gezdirebilirsiniz: W A S D yön, ⇧ hızlı, boşluk zıplama."
-    #else
-    private static let keyTip = ""
-    #endif
     @Binding var motion: BodyMotionInputs
 
     var body: some View {
@@ -384,6 +380,7 @@ private struct BodyMotionRows: View {
                         .help(g.tip)
                 }
             }
+            #if os(macOS)                               // (on the phone he stays where he is: there the camera goes round him)
             HStack(spacing: 6) {
                 Button { motion.walks.toggle() } label: {
                     Label(motion.walks ? "Dur" : "Yürü", systemImage: motion.walks ? "stop.fill" : "figure.walk").frame(maxWidth: .infinity)
@@ -396,14 +393,17 @@ private struct BodyMotionRows: View {
             }
             .controlSize(.small).lineLimit(1)
             .cardButtons()
+            #endif
             Toggle(isOn: $motion.alive) { TipLabel("Canlı dursun", tip: "Dururken nefes alır, ağırlığını bir bacağından ötekine verir, etrafına bakar, parmakları kıpırdar. Kapalı: kıpırdamadan durur.") }
                 .font(.callout)
             Toggle(isOn: $motion.handsTalk) { TipLabel("Konuşurken ellerini kullansın", tip: "Ses çalarken elleri ve gövdesi söze eşlik eder.") }
                 .font(.callout)
+            #if os(macOS)
             SliderRow(label: "Hız", value: $motion.speed, range: 0.5...1.8, shown: String(format: "%.1f m/sn", motion.speed), tip: "Yürüyüşün hızı, saniyede metre.")
             SliderRow(label: "Adım boyu", value: $motion.step, range: 0.7...1.3, shown: String(format: "%%%.0f", motion.step * 100),
                       tip: "O hızdaki alışılmış adıma göre: kısa adım sık, uzun adım seyrek basar.")
             SliderRow(label: "Zıplama", value: $motion.jumpHeight, range: 0.1...0.5, shown: String(format: "%.0f cm", motion.jumpHeight * 100), tip: "Zıplamanın yüksekliği.")
+            #endif
         }
     }
 }

@@ -27,6 +27,7 @@ struct SpeakingScreen: View {
         let wanted = Self.filterArguments
         return wanted.contains("points") ? .points : (wanted.contains("values") ? .values : .none)
     }()
+    @AppStorage("cameraLed") private var cameraLed = false
     @State private var clay = SpeakingScreen.filterArguments.contains("clay")
     // "-video" on the command line opens the video sheet ("-videorun": and starts making one), for checking from a computer.
     @State private var exportShown = CommandLine.arguments.contains("-video") || CommandLine.arguments.contains("-videorun")
@@ -108,16 +109,38 @@ struct SpeakingScreen: View {
         }
         if let name = Self.argument("-play"), let clip = speech.clips.first(where: { $0.id == name }) { speech.play(clip) }
         if CommandLine.arguments.contains("-streamrun"), speech.playing == nil, let clip = speech.clips.first { speech.play(clip) }
+        // "-snap 6,9": the whole screen as it is after so many seconds, into tmp/snap_<seconds>.png (some phones give a computer no screenshot);
+        // "-orbit <yaw>,<pitch>,<nearer>": the camera led there from the second second on, as with the fingers; "-orbit round": round him, on and on.
+        for part in Self.argument("-snap")?.split(separator: ",") ?? [] {
+            guard let after = Double(part) else { continue }
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { Self.snap(to: "snap_\(part).png") }
+        }
+        if let way = Self.argument("-orbit") {
+            let to = way.split(separator: ",").compactMap { Double($0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let orbit = studio.inputs.orbit
+                if to.count == 3 { orbit.pinch(by: to[2]); orbit.drag(dx: -to[0] / 220, dy: to[1] / 130); orbit.release(dx: 0, dy: 0) }
+                if way == "round" { Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in orbit.drag(dx: 0.004, dy: 0) } }
+            }
+        }
         if CommandLine.arguments.contains("-videorun"), let clip = speech.chosen, export.phase == .idle {
             export.start(avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look)
         }
+    }
+
+    private static func snap(to name: String) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        let picture = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+        try? picture.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(name))
+        print("SNAP wrote tmp/\(name), \(Int(PerformanceTest.memoryMB())) MB")
     }
 
     /// The video is drawn as the cards have it.
     private var look: VideoExport.Look {
         VideoExport.Look(framing: studio.framing,
                          head: videoHead ? studio.headStyle.map { ($0, studio.inputs.headMotionAmount) } : nil,
-                         lighting: studio.lightChanged ? studio.light?.values : nil)
+                         lighting: studio.lightChanged ? studio.light?.values : nil,
+                         body: studio.bodyView, pose: studio.inputs.body, motion: studio.bodyMotion, camera: studio.inputs.orbit.shown)
     }
 
     // MARK: the avatar
@@ -133,12 +156,12 @@ struct SpeakingScreen: View {
                     .clipped()                  // the picture fills the space without widening the screen
                     .ignoresSafeArea()
             } else {
-                AvatarLiveView(avatarFolder: avatarFolder, scene: studio.scene, framing: studio.framing, inputs: studio.inputs,
+                AvatarLiveView(avatarFolder: avatarFolder, scene: studio.scene, framing: studio.framing, figure: studio.bodyView, inputs: studio.inputs,
                                overlay: overlay, clay: clay, onLighting: { own in
                     DispatchQueue.main.async { studio.sceneLoaded(own) }
                 }, onMesh: { parts in
                     DispatchQueue.main.async { studio.meshParts = parts }
-                })
+                }, onLed: { if !cameraLed { withAnimation { cameraLed = true } } })
                 .ignoresSafeArea(edges: wide ? .all : .top)
             }
             VStack(spacing: 8) {
@@ -236,9 +259,22 @@ struct SpeakingScreen: View {
 
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !cameraLed && !export.isWorking {
+                // Once, until it has been tried.
+                Label("Sürükleyip çevirin · iki parmakla yaklaşın · çift dokunup sıfırlayın", systemImage: "hand.draw")
+                    .font(.caption).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .frame(maxWidth: .infinity)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
             if speech.playing != nil { playbackBar }
             HStack(alignment: .bottom, spacing: 8) {
-                MeshPanel(view: $studio.meshView, parts: studio.meshParts, shapes: AvatarScene.blendshapeNames.count)
+                // With his whole body in the picture the feet stand down here: the mesh, unless it is shown, is in the filters' menu then.
+                if studio.bodyView == .off || studio.meshView != .off {
+                    MeshPanel(view: $studio.meshView, parts: studio.meshParts, shapes: AvatarScene.blendshapeNames.count)
+                }
                 Spacer(minLength: 0)
                 Button { wide.toggle() } label: { RoundSymbol(wide ? "rectangle.bottomhalf.inset.filled" : "arrow.up.left.and.arrow.down.right") }
                     .accessibilityLabel(wide ? "Kartları göster" : "Avatarı tam ekran göster")
@@ -280,6 +316,12 @@ struct SpeakingScreen: View {
             }
             Section("Çizim") {
                 Toggle(isOn: $clay) { Label("Yalnız şekil (fotoğrafsız)", systemImage: "cube") }
+                if studio.bodyView != .off {
+                    Picker(selection: $studio.meshView) {
+                        ForEach(MeshView.allCases, id: \.self) { Text($0.label).tag($0) }
+                    } label: { Label("Ağ görünümü", systemImage: "circle.grid.cross") }
+                    .pickerStyle(.menu)
+                }
             }
             if face.running {
                 Section("Canlı yüz") {
@@ -307,6 +349,7 @@ struct SpeakingScreen: View {
                     MoodCard(inputs: studio.inputs).id(StudioCard.mood)
                     HeadMotionCard(inputs: studio.inputs, style: $studio.headStyle).id(StudioCard.headMotion)
                     SceneCard(studio: studio).id(StudioCard.scene)
+                    BodyCard(studio: studio).id(StudioCard.body)
                     PerformanceCard(performance: performance, speech: speech, liveRate: face.running ? face.rate : nil).id(StudioCard.performance)
                     LightCard(studio: studio).id(StudioCard.light)
                     HeadCard(studio: studio).id(StudioCard.head)
@@ -358,13 +401,14 @@ struct SpeakingScreen: View {
 
 /// The cards, in the Mac app's order.
 enum StudioCard: String, CaseIterable, Identifiable {
-    case mood, headMotion, scene, performance, light, head, speech, weights, export
+    case mood, headMotion, scene, body, performance, light, head, speech, weights, export
     var id: String { rawValue }
     var label: String {
         switch self {
         case .mood: "Duygu"
         case .headMotion: "Konuşurken baş"
         case .scene: "Sahne"
+        case .body: "Beden"
         case .performance: "Performans"
         case .light: "Işık"
         case .head: "Baş ve boyun"
@@ -378,6 +422,7 @@ enum StudioCard: String, CaseIterable, Identifiable {
         case .mood: "theatermasks"
         case .headMotion: "figure.wave"
         case .scene: "lightbulb"
+        case .body: "figure.stand"
         case .performance: "gauge.with.dots.needle.33percent"
         case .light: "sun.max"
         case .head: "person.crop.circle"
@@ -420,7 +465,7 @@ private struct CardStrip: View {
 }
 
 /// A round button's picture over the avatar.
-private struct RoundSymbol: View {
+struct RoundSymbol: View {
     let name: String
     let filled: Bool
 

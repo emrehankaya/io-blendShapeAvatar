@@ -74,6 +74,13 @@ enum VideoExport {
         var framing = 1.0
         var head: (style: HeadStyle, amount: Float)?
         var lighting: [Float]?
+        /// The body under the head, how its joints are set, and whether it stands alive and talks with its hands. (He stands: where he
+        /// was led on the screen is not in the video.)
+        var body = BodyView.off
+        var pose: [String: Float] = [:]
+        var motion = BodyMotionInputs()
+        /// Where the camera was led by hand; from there it no longer sways.
+        var camera = OrbitCamera.View()
     }
 
     /// Where finished videos are kept (visible in the Files app under the app's name).
@@ -157,11 +164,12 @@ enum VideoExport {
         // The avatar, off screen, and the face controller the screen uses too.
         let renderer = AvatarFilament(offscreenWithWidth: Int32(width), height: Int32(height))
         do {
-            if let problem = renderer.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: width, height: height, framing: look.framing)) {
+            if let problem = renderer.loadJob(try AvatarScene.jobText(avatarFolder: avatarFolder, scene: scene, width: width, height: height, framing: look.framing * look.camera.zoom, body: look.body)) {
                 throw Failure("Çizim hazırlanamadı: \(problem)")
             }
         }
         let controller = FaceController(shapeNames: AvatarScene.blendshapeNames)
+        controller.fitSpeech(to: renderer)
         controller.setSpeech(take)
         if let light = look.lighting, light.count == 9 { renderer.setLighting(light) }
 
@@ -195,6 +203,8 @@ enum VideoExport {
             }
         }
 
+        let joints = renderer.hasBody() ? BodyGuide.names.map { look.pose[$0] ?? 0 } : []
+        var bodyHead: [Float] = [0, 0, 0]
         var secondsDrawing = 0.0
         for i in 0..<frameCount {
             let t = Double(i) / fps
@@ -203,11 +213,16 @@ enum VideoExport {
                 // Frame i of the take covers audio time [i / fps, (i + 1) / fps): ask for the middle of it.
                 let weights = controller.weights(now: t, heard: (Double(i) + 0.5) / fps)
                 renderer.setWeights(weights, count: Int32(weights.count))
-                renderer.setYaw(sway(at: t))
-                if let head = look.head {
-                    let pose = controller.headPose(style: Int32(head.style.rawValue), amount: head.amount)
-                    renderer.setHeadYaw(pose[0], pitch: pose[1], roll: pose[2])
+                renderer.setYaw(sway(at: t) * Float(1 - look.camera.led) + Float(look.camera.yaw))
+                renderer.setOrbitPitch(Float(look.camera.pitch), towardsFace: Float(OrbitCamera.towardsFace(look.camera.zoom, body: look.body)), orbits: look.camera.led > 0)
+                if !joints.isEmpty {
+                    let m = look.motion
+                    renderer.moveBodyWalking(false, speed: Float(m.speed), step: Float(m.step), jumps: 0, jumpHeight: Float(m.jumpHeight), home: 0, steerRight: 0, ahead: 0,
+                                             alive: m.alive, talk: m.handsTalk ? 0.8 : 0, gesture: -1, gestures: 0, weights: joints, count: Int32(joints.count),
+                                             seconds: i == 0 ? 0 : Float(1 / fps), head: &bodyHead)
                 }
+                let pose = look.head.map { controller.headPose(style: Int32($0.style.rawValue), amount: $0.amount) } ?? [0, 0, 0]
+                if look.head != nil || !joints.isEmpty { renderer.setHeadYaw(pose[0] + bodyHead[0], pitch: pose[1] + bodyHead[1], roll: pose[2] + bodyHead[2]) }
                 let data = renderer.drawAndReadRGBA()
                 secondsDrawing += CFAbsoluteTimeGetCurrent() - clock
                 return data

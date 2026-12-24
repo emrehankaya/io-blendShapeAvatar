@@ -20,7 +20,12 @@ final class StudioModel: ObservableObject {
     @Published var framing = 1.25
     /// The body under the head: how much of the person is in the picture (kept for the next time), and its joints' weights.
     @Published var bodyView: BodyView = {
-        let kept = BodyView(rawValue: UserDefaults.standard.string(forKey: "bodyView") ?? "") ?? .whole
+        #if os(macOS)
+        let usual = BodyView.whole
+        #else
+        let usual = BodyView.off                        // (half the phone's screen is the avatar's: the head alone, until a place is picked)
+        #endif
+        let kept = BodyView(rawValue: UserDefaults.standard.string(forKey: "bodyView") ?? "") ?? usual
         return kept == .off && AvatarScene.isPlace(UserDefaults.standard.string(forKey: "scene") ?? "") ? .whole : kept
     }() {
         didSet { UserDefaults.standard.set(bodyView.rawValue, forKey: "bodyView") }

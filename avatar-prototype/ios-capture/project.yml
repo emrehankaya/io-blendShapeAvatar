@@ -20,6 +20,10 @@ targets:
       - path: ../core/include
       - path: Resources            # models, template pack, drawing data, scenes, materials (see README)
         excludes: ["david_normal.mlpackage"]   # the normal model is not used on the iPhone: depth does its job (216 MB)
+      - path: ../assets/core/body            # the default body under the heads (tools/body)
+        buildPhase: resources
+      - path: ../assets/core/places          # the 3D places he stands and walks in (tools/make_places.py)
+        buildPhase: resources
       # The networks the apps used until 17 and until 23 Dec 2026, for comparing them with today's in the speech card (as in the Mac app).
       - path: ../assets/models/speech_v1/speech_model_v1.pack
         buildPhase: resources

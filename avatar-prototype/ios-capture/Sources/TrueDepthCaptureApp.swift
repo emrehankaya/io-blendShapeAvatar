@@ -38,14 +38,16 @@ struct TrueDepthCaptureApp: App {
             Self.printStream(clip: CommandLine.arguments[i + 1])
             exit(0)
         }
-        // `... -- -fps <session folder name>` times off-screen drawing of that session's avatar.
+        // `... -- -fps <session folder name> [scene ...]` times off-screen drawing of that session's avatar.
         if let i = CommandLine.arguments.firstIndex(of: "-fps"), i + 1 < CommandLine.arguments.count {
             let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent(CommandLine.arguments[i + 1]).appendingPathComponent("avatar")
+            // Scenes named after it are timed instead of the usual two; in a 3D place he walks about, the whole of him in the picture.
+            let named = CommandLine.arguments[(i + 2)...].prefix { !$0.hasPrefix("-") }
             for (w, h) in [(1170, 1560), (1170, 2532)] {
-                for scene in ["ev", "dis"] {
+                for scene in named.isEmpty ? ["ev", "dis"] : Array(named) {
                     do {
-                        let r = try AvatarScene.drawingSpeed(avatarFolder: folder, scene: scene, width: w, height: h)
+                        let r = try AvatarScene.drawingSpeed(avatarFolder: folder, scene: scene, body: AvatarScene.isPlace(scene) ? .whole : .off, width: w, height: h)
                         print(String(format: "FPS %dx%d scene %@: %d frames in %.2f s = %.0f fps", w, h, scene, r.drawn, r.seconds, Double(r.drawn) / r.seconds))
                     } catch {
                         print("FPS error: \(error.localizedDescription)")
@@ -264,7 +266,8 @@ struct TrueDepthCaptureApp: App {
             let take = try prepared!.get()
             let url = VideoExport.fileURL(avatarFolder: avatar, clipName: clip.name, scene: scene, shape: shape)
             let middle = take.frames.count / 2
-            let result = try VideoExport.run(avatarFolder: avatar, scene: scene, take: take, wav: clip.wav, shape: shape, to: url,
+            let result = try VideoExport.run(avatarFolder: avatar, scene: scene, take: take, wav: clip.wav, shape: shape,
+                                             look: VideoExport.Look(framing: AvatarScene.isPlace(scene) ? 1.25 : 1, body: AvatarScene.isPlace(scene) ? .half : .off), to: url,
                                              dumpFrames: [0, middle, max(take.frames.count - 2, 0)])
             print(String(format: "EXPORT %@ %@ %@ %dx%d: %d frames (%.2f s of video) in %.2f s = %.1fx real time; drawing %.2f s (%.1f ms a frame), encoding %.2f s; %.2f MB",
                          session, clip.name, scene, result.width, result.height, result.frames, result.seconds, result.took, result.seconds / result.took,

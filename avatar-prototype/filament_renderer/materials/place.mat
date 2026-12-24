@@ -20,30 +20,33 @@ material {
         { type : sampler2d, name : picture },
         { type : float, name : range },
         { type : float, name : room },
-        { type : float3, name : key },
+        { type : float3, name : key, precision : high },
         { type : float, name : isGround },
-        { type : float4[4], name : feet },
-        { type : float3, name : toLight },
-        { type : float, name : lightSize },
-        { type : float4, name : around },
+        { type : float4[4], name : feet, precision : high },
+        { type : float3, name : toLight, precision : high },
+        { type : float, name : lightSize, precision : high },
+        { type : float4, name : around, precision : high },
         { type : int, name : rods },
-        { type : float4[40], name : rod },
+        { type : float4[40], name : rod, precision : high },
         { type : sampler2d, name : surface },
         { type : sampler2d, name : cover },
         { type : samplerCubemap, name : mirror },
         { type : float, name : shines },
         { type : float, name : mirrorLevels },
-        { type : float3, name : boxLow },
-        { type : float3, name : boxHigh },
-        { type : float3, name : boxEye },
-        { type : float3, name : keyShine },
-        { type : float4, name : lampAt },
+        { type : float3, name : boxLow, precision : high },
+        { type : float3, name : boxHigh, precision : high },
+        { type : float3, name : boxEye, precision : high },
+        { type : float3, name : keyShine, precision : high },
+        { type : float4, name : lampAt, precision : high },
         { type : float3, name : hisColor },
         { type : int, name : lamps },
-        { type : float4[36], name : lamp }
+        { type : float4[36], name : lamp, precision : high }
     ]
 }
 fragment {
+    // On the phones a number is 16 bits unless it says otherwise: metres in a room, squared, are not told apart in that.
+    precision highp float;
+
     // How much of what comes to p from l reaches it past him; size: how wide it is, its radius over its distance.
     float past(vec3 p, vec3 l, float size) {
         // The sphere round him, first: most of a room is nowhere near his shadow.

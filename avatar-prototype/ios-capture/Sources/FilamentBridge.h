@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)loadJob:(NSString *)jobText;
 - (void)setWeights:(const float *)weights count:(int)count;
 - (void)setYaw:(float)degrees;
+/// The camera led round him by hand (avatar::Renderer::setOrbit).
+- (void)setOrbitPitch:(float)pitch towardsFace:(float)face orbits:(BOOL)orbits;
 /// The head turned on the neck, degrees (avatar::Renderer::setHeadPose): yaw to the avatar's left, pitch down, roll to its right shoulder.
 - (void)setHeadYaw:(float)yaw pitch:(float)pitch roll:(float)roll;
 /// The body's controls (avatar::bodyControlNames) in the folder that holds its files, in the order of -setBodyWeights:count:.
@@ -48,6 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (int)lipOpeningInto:(float *)out shapes:(int)shapes;
 /// mm of the upper incisors each blendshape uncovers per unit, and how much the resting lip leaves bare (avatar::Renderer::upperTeeth).
 - (int)upperTeethInto:(float *)out shapes:(int)shapes rest:(float *)restMM;
+/// Which share of the picture's width was drawn last (avatar::Renderer::resolution).
+- (float)resolution;
 /// Where each blendshape acts in the picture as it is drawn now: 3 numbers per shape (x and y as fractions of the
 /// picture's width and height from its top left corner; 1 when the point faces the camera, else 0). Returns the shapes written.
 - (int)anchorsInto:(float *)out shapes:(int)shapes;

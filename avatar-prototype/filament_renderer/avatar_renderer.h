@@ -124,6 +124,8 @@ struct Job {
     float shadowFar = 5.0f;            // how far from the camera the light's shadow map reaches, metres ("shadowfar"):
                                        // the map's 2048 texels are spread over that depth, so the nearer, the finer
     int width = 1024, height = 1024, msaa = 4, vertexCount = 0, shapeCount = 0, jawIndex = -1;
+    float adapt = 0;                   // `adapt <share>`: down to this share of the width is drawn while the graphics chip does not keep up (0: always all)
+    int shadowMap = 0;                 // `shadowmap <texels>`: the key light's shadow map, so many on a side (0: as the view needs)
     float iblIntensity = 30000, iblRotation = 0, skyIntensity = 30000, focal = 85, distance = 1.5f, pitch = 0;
     float aperture = 16, shutter = 1.0f / 125, iso = 100, bloom = 0, vignette = 0, shadowSoftness = 1;
     float skinRoughness = 0.5f, thickness = 0.5f, sssPower = 12, aoStrength = 1, contrast = 1, saturation = 1;
@@ -194,6 +196,10 @@ public:
     void resize(int width, int height);
     void setWeights(const float* weights, size_t count);
     void setYaw(float degrees);
+    // The camera led round him by hand: how many degrees it looks down on top of the scene's own (up to 80, and -30 from below; it stays
+    // over the floor), and how far from his middle to his face it looks (0 to 1, for coming nearer in the body's views).
+    // orbits: it keeps off a room's walls smoothly.
+    void setOrbit(float pitch, float towardsFace, bool orbits);
     // The head turned on the neck, as a person turns it, the shoulders staying where they are; degrees.
     //   yaw: the face turned towards the avatar's left (its +x side; seen from the front, to the picture's right);
     //   pitch: the face lowered (looking down; negative: up);
@@ -246,6 +252,8 @@ public:
     // edge to the teeth's biting edge), and restMM, how much the resting lip leaves above that edge (behind the shut lower
     // lip none of it is seen). Written and returned as lipOpening.
     size_t upperTeeth(float* out, size_t shapes, float& restMM) const;
+    // Which share of the picture's width was drawn last (`adapt` in the job; 1: all of it).
+    float resolution() const;
 
     // Where each blendshape acts, in the picture as it is drawn now: for every shape, the point of the
     // skin it moves most (its "anchor", found once when the avatar is loaded), carried along by the

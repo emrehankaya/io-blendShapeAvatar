@@ -12,6 +12,7 @@
 		07E9BCA5D8A3EA730155BB13 /* kafe_props.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 1E0B3CC1D2F0387A270BE5EC /* kafe_props.ktx2 */; };
 		0AEA89451211FC03AC9CE365 /* sokak_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 547E0F899023EB13E6B7CF55 /* sokak_mesh.bin */; };
 		0B5C7D32E49F38C7422E57D2 /* 05_Neural2-G.closures.json in Resources */ = {isa = PBXBuildFile; fileRef = 654BFF19EA7874E54089E991 /* 05_Neural2-G.closures.json */; };
+		0DAFF5E78126EC63D2FE4FED /* OrbitCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F614D6FF42C8FF71D23C602 /* OrbitCamera.swift */; };
 		0E1415A6DE682AF4A62375A2 /* rig.txt in Resources */ = {isa = PBXBuildFile; fileRef = C534029A952271C5358923D6 /* rig.txt */; };
 		0E47CE21FE28547F4515FEEE /* ao.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 8A04EA4287F774487AADACF0 /* ao.u8 */; };
 		0F2B3A0DE47C2E56106ADBF9 /* 01_Chirp3-HD-Leda.wav in Resources */ = {isa = PBXBuildFile; fileRef = 40A5859B4D8819F402D1AB0B /* 01_Chirp3-HD-Leda.wav */; };
@@ -259,6 +260,7 @@
 		2C7F309B8F2860467FAD2778 /* ProcessMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessMeter.swift; sourceTree = "<group>"; };
 		2CCCDC56057EC0AF669EB236 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		2F55133D142D24F80F53EA11 /* galeri_floor_surface.ktx2 */ = {isa = PBXFileReference; path = galeri_floor_surface.ktx2; sourceTree = "<group>"; };
+		2F614D6FF42C8FF71D23C602 /* OrbitCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitCamera.swift; sourceTree = "<group>"; };
 		30BDDF27991BF7771E857273 /* lidshade.filamat */ = {isa = PBXFileReference; path = lidshade.filamat; sourceTree = "<group>"; };
 		3105A6C972697CB43D285664 /* film.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = film.cpp; sourceTree = "<group>"; };
 		3166F045513353633EF8085E /* studyo_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = studyo_thumb.jpg; sourceTree = "<group>"; };
@@ -525,6 +527,7 @@
 				D9413DF1BD874006C058A70B /* HeadMotionCard.swift */,
 				91479ADEE9BB9E76660A209B /* MeshPanel.swift */,
 				6B636B77CAACF1B71EC5BFA7 /* MoodCard.swift */,
+				2F614D6FF42C8FF71D23C602 /* OrbitCamera.swift */,
 				49E18180532B9222E7C002EA /* PerformanceCard.swift */,
 				80F13B8C9DBDC7F11044F7B5 /* PerformanceModel.swift */,
 				46C4AFB35F5E7738A0CE65F9 /* SceneCards.swift */,
@@ -1112,6 +1115,7 @@
 				2ABB5E141757CD82602B233E /* MelSpectromConverter.swift in Sources */,
 				A33AA7DC912F74357F7B7CE4 /* MeshPanel.swift in Sources */,
 				B4D551AB9A70290D311B301D /* MoodCard.swift in Sources */,
+				0DAFF5E78126EC63D2FE4FED /* OrbitCamera.swift in Sources */,
 				E3F07F618159EBD07A2571FE /* Paths.swift in Sources */,
 				84CA4FAD075B43C3F87AFBB8 /* PerformanceCard.swift in Sources */,
 				9B97D25FAD0E06744DC9D74B /* PerformanceModel.swift in Sources */,

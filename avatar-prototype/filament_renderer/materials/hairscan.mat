@@ -14,8 +14,8 @@
 //
 // Its edge is not cut but laid over what is behind it by the texture's alpha: where hair is thin (a fringe on the
 // forehead, the nape) the skin shows through it. The renderer draws a piece twice for that. First its solid part
-// alone (solid 1: alpha of 0.95 and more), with depth written, so that the hair's far side does not show through its
-// near side. Then all of it (solid 0) with no depth written: the thin edges are laid over whatever is behind them,
+// alone (solid: alpha of 0.95 and more), with depth written, so that the hair's far side does not show through its
+// near side. Then all of it (0.03 and more) with no depth written: the thin edges are laid over whatever is behind them,
 // the solid hair of another lock included. (Drawn once with depth written, a thin edge in front of another lock hid
 // that lock whenever its triangles happened to come first, and the scalp showed through as a pale line.)
 // Rows are stored top first and the texture coordinates count down the picture.
@@ -40,7 +40,7 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 colour = texture(materialParams_albedo, getUV0());
-        if (colour.a < (materialParams.solid > 0.5 ? 0.95 : 0.03)) discard;
+        if (colour.a < materialParams.solid) discard;
         float own = materialParams.ownLight;
         vec3 shown = colour.rgb * own;
         if (materialParams.neutralToe > 0.5) {

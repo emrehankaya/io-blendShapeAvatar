@@ -19,6 +19,7 @@ final class FaceInputs {
     }
     var sway = true                   // the camera turns slowly round the head while nothing else moves it
     var manualYaw: Float = 0          // degrees, added to the camera's turn
+    let orbit = OrbitCamera()         // the camera led round him by hand
     /// The head turned on the neck by hand (yaw, pitch, roll in degrees; AvatarFilament setHeadYaw), added to the
     /// person's own head pose while the camera follows their face.
     var manualHead: [Float] = [0, 0, 0]

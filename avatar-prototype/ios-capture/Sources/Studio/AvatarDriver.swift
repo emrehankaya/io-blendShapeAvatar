@@ -32,15 +32,11 @@ final class AvatarDriver {
 
     /// A renderer was built for an avatar: what the live face needs to know of it, and everything set is set again.
     func loaded(_ renderer: AvatarFilament) {
+        let mouth = controller.fitSpeech(to: renderer)
         #if os(macOS)
-        // How far each shape parts this avatar's lips, for lips bared over shut teeth in the live face.
-        let shapes = AvatarScene.blendshapeNames.count
-        var lipOpening = [Float](repeating: 0, count: shapes)
-        controller.setLiveLipOpening(Int(renderer.lipOpening(into: &lipOpening, shapes: Int32(shapes))) == shapes ? lipOpening : [])
-        // And how much of its upper teeth each shape uncovers, to show as much of them as the person does.
-        var upperTeeth = [Float](repeating: 0, count: shapes), upperRest: Float = 0
-        let measured = Int(renderer.upperTeeth(into: &upperTeeth, shapes: Int32(shapes), rest: &upperRest)) == shapes
-        controller.setLiveUpperTeeth(measured ? upperTeeth : [], rest: upperRest)
+        // The same for the live face: lips bared over shut teeth part the avatar's as far, and as much of the teeth shows as the person's.
+        controller.setLiveLipOpening(mouth.lips)
+        controller.setLiveUpperTeeth(mouth.upper, rest: mouth.upperRest)
         #endif
         restStamp = -1
         meshShown = .off
@@ -104,7 +100,10 @@ final class AvatarDriver {
         // The slow sway gives way to the person's own head turn while the camera follows their face: the avatar turns its
         // head on its neck as the person does (or, with followHead off, the camera goes round it).
         let followed = controller.liveActivity           // (it fades when the face is lost, and so does its head turn)
-        let sway: Float = inputs.sway ? Float(12 * sin(t * 0.4)) : 0
+        let led = inputs.orbit.step(to: t)
+        let sway: Float = inputs.sway ? Float(12 * sin(t * 0.4) * (1 - led.led)) : 0
+        renderer.setOrbitPitch(Float(led.pitch), towardsFace: Float(inputs.orbit.towardsFace), orbits: led.led > 0)
+        let turned = inputs.manualYaw + Float(led.yaw)
         var person: [Float] = [0, 0, 0]
         if let live, live.tracking {
             let limits: [Float] = [80, 50, 40]
@@ -130,7 +129,7 @@ final class AvatarDriver {
         }
         let hand = (0..<3).map { inputs.manualHead[$0] + bodyHead[$0] }
         if inputs.followHead {
-            renderer.setYaw(sway * (1 - followed) + inputs.manualYaw)
+            renderer.setYaw(sway * (1 - followed) + turned)
             renderer.setHeadYaw(person[0] + own[0] + hand[0], pitch: person[1] + own[1] + hand[1], roll: person[2] + own[2] + hand[2])
         } else {
             // The camera goes the other way round the head than the head would turn (the iPhone's yaw counts to the
@@ -140,7 +139,7 @@ final class AvatarDriver {
             #else
             let turn = min(max(live?.yaw ?? 0, -40), 40)
             #endif
-            renderer.setYaw(sway * (1 - followed) + turn * followed + inputs.manualYaw)
+            renderer.setYaw(sway * (1 - followed) + turn * followed + turned)
             renderer.setHeadYaw(own[0] + hand[0], pitch: own[1] + hand[1], roll: own[2] + hand[2])
         }
         return w

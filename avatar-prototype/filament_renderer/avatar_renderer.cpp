@@ -90,6 +90,8 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "materials") in >> materials;
         else if (key == "size") in >> width >> height;
         else if (key == "msaa") in >> msaa;
+        else if (key == "adapt") in >> adapt;
+        else if (key == "shadowmap") in >> shadowMap;
         else if (key == "mesh") in >> vertexCount >> shapeCount >> jawIndex;
         else if (key == "ibl") in >> ibl >> iblIntensity >> iblRotation;
         else if (key == "skybox") in >> skybox >> skyIntensity;
@@ -178,6 +180,8 @@ struct Renderer::Impl {
     Job job;
     bool loaded = false;
     float yaw = 0;
+    float lookDown = 0, towardsFace = 0;    // setOrbit
+    bool orbits = false;
     size_t shapeCount = 0;
     utils::Entity avatarEntity;
     // The eyelashes and the lids' shadow: a second mesh, tied to this avatar's lids when it is loaded (see lashes).
@@ -210,6 +214,7 @@ struct Renderer::Impl {
         utils::Entity entity;
         utils::Entity soft;                  // a scanned piece's second drawing: its thin edges (hairscan.mat)
         bool hasSoft = false;
+        MaterialInstance* look = nullptr;       // the solid part's
         VertexBuffer* vertices = nullptr;
         std::vector<uint8_t> data, pixels;
         std::vector<float> rest;
@@ -1040,6 +1045,7 @@ struct Renderer::Impl {
     // The person's own hair (the avatar's `hair` lines; hair.filamat beside the other materials). Without the material
     // (resources from before the hair existed) or with `showhair 0` the avatar is drawn bald, as before.
     void hair(const std::string& materialDir) {
+        edgesDrawn = true;
         if (job.hair.empty() || !job.showHair) return;
         { std::ifstream f(materialDir + "/hair.filamat", std::ios::binary); if (!f) return; }
         packages["hair"] = readFile(materialDir + "/hair.filamat");
@@ -1114,7 +1120,7 @@ struct Renderer::Impl {
             mi->setParameter("albedo", texture, sampler);
             const float toe = job.toneName == "pbrNeutral" ? 1.0f : 0.0f;
             const float own = 0.6f;            // the share of a scanned hair's texture shown as filmed (hairscan.mat; skin.mat's HAIR_OWN_LIGHT)
-            if (h.scanned) { mi->setParameter("neutralToe", toe); mi->setParameter("solid", 1.0f); mi->setParameter("ownLight", own); }
+            if (h.scanned) { mi->setParameter("neutralToe", toe); mi->setParameter("solid", 0.95f); piece->look = mi; mi->setParameter("ownLight", own); }
             else mi->setParameter("roughness", 0.62f);
             instances.push_back(mi);
 
@@ -1128,7 +1134,7 @@ struct Renderer::Impl {
                 MaterialInstance* soft = scanMaterial->createInstance("hair edges");
                 soft->setParameter("albedo", texture, sampler);
                 soft->setParameter("neutralToe", toe);
-                soft->setParameter("solid", 0.0f);
+                soft->setParameter("solid", 0.03f);
                 soft->setParameter("ownLight", own);
                 soft->setDepthWrite(false);
                 instances.push_back(soft);
@@ -1151,7 +1157,49 @@ struct Renderer::Impl {
     std::unique_ptr<BodyMover> mover;
     float followed[4] = {0, 0, 0, 0};          // where on the ground the camera looks, and the room it leaves above him
     utils::Entity bodyEntity, groundEntity;
-    MorphTargetBuffer* bodyFolds = nullptr;
+    // The clothes' folds (Body::shapes) are worked out here and handed over as the clothes' own points: added up by the graphics chip, all 32 at
+    // every corner in every picture, they took four fifths of a phone's time for corners (24 Dec 2026).
+    VertexBuffer* bodyVertices = nullptr;
+    std::vector<float3> clothNormals;            // of the clothes' points, without folds
+    std::vector<quatf> clothFrames;
+    std::vector<float> clothFolds;
+
+    void foldBody(const std::vector<float>& folds) {
+        const size_t n = clothNormals.size();
+        if (!n || !bodyVertices) return;
+        // He is never quite still while he breathes; a change that moves no cloth by a tenth of a millimetre waits for the next.
+        if (clothFolds.size() == folds.size()) {
+            float most = 0;
+            for (size_t k = 0; k < folds.size(); k++) most = std::fmax(most, std::fabs(folds[k] - clothFolds[k]));
+            if (most < 0.0015f) return;
+        }
+        clothFolds = folds;
+        const Body& b = *body;
+        auto* points = new std::vector<float3>(b.points.begin(), b.points.begin() + n);
+        std::vector<float3> facing(clothNormals);
+        for (size_t k = 0; k < folds.size() && k < b.shapes.size(); k++) {
+            const float w = folds[k], by = w * b.foldMost / 32767.0f, turn = w / 32767.0f;
+            if (std::fabs(w) < 1e-4f) continue;
+            const int16_t* from = b.folds.data() + k * b.foldPoints * 6;
+            float* p = &(*points)[0].x;
+            float* f = &facing[0].x;
+            const float* rest = &clothNormals[0].x;
+            for (size_t i = 0; i < n; i++, from += 6, p += 3, f += 3, rest += 3)
+                for (int c = 0; c < 3; c++) { p[c] += by * from[c]; f[c] += turn * from[3 + c] - w * rest[c]; }
+        }
+        auto* frames = new std::vector<quatf>(n);
+        for (size_t i = 0; i < n; i++) {
+            // The frame turned the shortest way from the old normal to the new one.
+            const float3 a = clothNormals[i], c = facing[i];
+            const float3 across = cross(a, c);
+            quatf turn{std::sqrt(std::max(dot(a, a) * dot(c, c), 1e-12f)) + dot(a, c), across.x, across.y, across.z};
+            const float size = std::sqrt(dot(across, across) + turn.w * turn.w);
+            quatf q = size > 1e-6f ? (turn / size) * clothFrames[i] : clothFrames[i];
+            (*frames)[i] = (q.w < 0) == (clothFrames[i].w < 0) ? q : -q;         // (its sign says which way round the picture lies)
+        }
+        bodyVertices->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(points->data(), n * sizeof(float3), [](void*, size_t, void* user) { delete (std::vector<float3>*) user; }, points));
+        bodyVertices->setBufferAt(*engine, 1, VertexBuffer::BufferDescriptor(frames->data(), n * sizeof(quatf), [](void*, size_t, void* user) { delete (std::vector<quatf>*) user; }, frames));
+    }
     std::vector<quatf> bodyFrames;
     std::vector<float> bodyWeights;
     float3 stood{0};                        // where the hips are over the ground, from the middle
@@ -1290,28 +1338,12 @@ struct Renderer::Impl {
         instances.push_back(mi);
         const std::vector<RenderableManager::Bone> still(b.bones.size());
         bodyEntity = utils::EntityManager::get().create();
-        // The clothes' folds, moved in as the joints bend (Body::folded).
-        bodyFolds = nullptr;
-        if (!b.shapes.empty()) {
-            bodyFolds = MorphTargetBuffer::Builder().vertexCount(n).count(b.shapes.size()).build(*engine);
-            std::vector<float3> moved(n, float3{0}), facing(b.normals);
-            std::vector<short4> frames(n);
-            for (size_t k = 0; k < b.shapes.size(); k++) {
-                const int16_t* from = b.folds.data() + k * b.foldPoints * 6;
-                for (size_t i = 0; i < b.foldPoints; i++, from += 6) {
-                    moved[i] = float3{from[0], from[1], from[2]} * (b.foldMost / 32767.0f);
-                    facing[i] = normalize(float3{from[3], from[4], from[5]});
-                }
-                auto* o = geometry::SurfaceOrientation::Builder().vertexCount(n).normals(facing.data()).uvs((const float2*) b.uvs.data())
-                        .positions(b.points.data()).triangleCount(b.indices.size() / 3).triangles((const uint3*) b.indices.data()).build();
-                o->getQuats(frames.data(), n);
-                delete o;
-                bodyFolds->setPositionsAt(*engine, k, moved.data(), n);
-                bodyFolds->setTangentsAt(*engine, k, frames.data(), n);
-            }
-        }
+        // The clothes' folds, moved in as the joints bend (foldBody).
+        bodyVertices = vb;
+        clothNormals.assign(b.normals.begin(), b.normals.begin() + (b.shapes.empty() ? 0 : std::min(b.foldPoints, n)));
+        clothFrames.assign(bodyFrames.begin(), bodyFrames.begin() + clothNormals.size());
+        clothFolds.clear();
         RenderableManager::Builder shape(1);
-        if (bodyFolds) shape.morphing(bodyFolds);
         shape.boundingBox(bodyReach()).culling(false).castShadows(true).receiveShadows(true)
                 .skinning(still.size(), still.data())
                 .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, 0, b.indices.size()).material(0, mi)
@@ -1557,7 +1589,6 @@ struct Renderer::Impl {
                 .build(*engine);
         vb->setBufferAt(*engine, 0, VertexBuffer::BufferDescriptor(placeMesh.data(), vertices * STRIDE));
         IndexBuffer* ib = IndexBuffer::Builder().indexCount((uint32_t) corners).bufferType(IndexBuffer::IndexType::UINT).build(*engine);
-        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(placeMesh.data() + vertices * STRIDE, corners * 4));
         TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR);
         sampler.setAnisotropy(8);
         const auto* at = (const uint8_t*) placeMesh.data();
@@ -1586,6 +1617,32 @@ struct Renderer::Impl {
                 lo = min(lo, v); hi = max(hi, v);
             }
             const bool isLeaf = p.kind == "leaf", isFloor = p.kind == "floor", isDome = p.picture == "dome";
+            // In blocks, so that what is not in the picture is not worked on: most of a phone's time for a room went into its triangles.
+            struct Block { size_t start, count; float3 lo{1e9f}, hi{-1e9f}; };
+            std::vector<Block> blocks;
+            if (isFloor || p.count < 6000) blocks.push_back({p.start, p.count, lo, hi});
+            else {
+                const float side = isDome ? std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z}) / 4 : 1.8f;
+                std::map<std::array<int, 3>, std::vector<uint32_t>> cells;
+                for (size_t i = p.start; i + 2 < p.start + p.count; i += 3) {
+                    float3 c[3];
+                    for (int k = 0; k < 3; k++) std::memcpy(&c[k], at + (size_t) index[i + k] * STRIDE, 12);
+                    const float3 m = (c[0] + c[1] + c[2]) / 3.0f - lo;
+                    auto& cell = cells[{int(m.x / side), int(m.y / side), int(m.z / side)}];
+                    cell.insert(cell.end(), index + i, index + i + 3);
+                }
+                size_t to = p.start;
+                auto* all = (uint32_t*) (placeMesh.data() + vertices * STRIDE);
+                for (const auto& entry : cells) {
+                    const std::vector<uint32_t>& cell = entry.second;
+                    if (blocks.empty() || blocks.back().count > 3000) blocks.push_back({to, 0});       // (a few triangles do not make a block)
+                    Block& b = blocks.back();
+                    for (uint32_t k : cell) { float3 v; std::memcpy(&v, at + (size_t) k * STRIDE, 12); b.lo = min(b.lo, v); b.hi = max(b.hi, v); }
+                    std::copy(cell.begin(), cell.end(), all + to);
+                    to += cell.size();
+                    b.count += cell.size();
+                }
+            }
             MaterialInstance* mi = (isLeaf ? leaf : solid)->createInstance(p.picture.c_str());
             mi->setParameter("picture", textures[p.picture], sampler);
             mi->setParameter("range", range);
@@ -1619,19 +1676,23 @@ struct Renderer::Impl {
             if (isFloor) floorLooks.push_back(mi);
             placeLooks.push_back(mi);
             instances.push_back(mi);
-            utils::Entity e = utils::EntityManager::get().create();
             if (isFloor) ground = Box{(lo + hi) * 0.5f, (hi - lo) * 0.5f + 0.01f};
             // None of it is shadowed by Filament (see place.mat); but only with a floor to fall on, in the box Filament fits the
             // shadow map to, does he have the shadows on himself (without one they went missing, 22 Dec 2026).
             // That box is only the ground about him, or the map's texels lie centimetres apart (steps along every shadow's edge).
-            RenderableManager::Builder(1).boundingBox(isFloor ? underHim() : Box{(lo + hi) * 0.5f, (hi - lo) * 0.5f + 0.01f}).castShadows(false).receiveShadows(isFloor && job.shot != "face").culling(!isFloor)
-                    .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, p.start, p.count).material(0, mi).build(*engine, e);
-            transforms.create(e);
-            transforms.setTransform(transforms.getInstance(e), mat4f::translation(float3{0, placeGround, 0}));
-            scene->addEntity(e);
-            placePieces.push_back(e);
-            if (isFloor) floors.push_back(e);
+            for (const Block& b : blocks) {
+                utils::Entity e = utils::EntityManager::get().create();
+                RenderableManager::Builder(1).boundingBox(isFloor ? underHim() : Box{(b.lo + b.hi) * 0.5f, (b.hi - b.lo) * 0.5f + 0.01f}).castShadows(false).receiveShadows(isFloor && job.shot != "face").culling(!isFloor)
+                        .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib, b.start, b.count).material(0, mi).build(*engine, e);
+                transforms.create(e);
+                transforms.setTransform(transforms.getInstance(e), mat4f::translation(float3{0, placeGround, 0}));
+                scene->addEntity(e);
+                placePieces.push_back(e);
+                if (isFloor) floors.push_back(e);
+            }
         }
+        // (handed over only now: the blocks have put the triangles in another order)
+        ib->setBuffer(*engine, IndexBuffer::BufferDescriptor(placeMesh.data() + vertices * STRIDE, corners * 4));
         if (ownKey <= 0 && !job.lights.empty()) {                    // a .place without a `made` line: the scene's light as it comes
             ownRoom = job.iblIntensity;
             ownSoftness = job.shadowSoftness;
@@ -1762,10 +1823,7 @@ struct Renderer::Impl {
         for (size_t i = 0; i < placed.size(); i++) { now[i].unitQuaternion = placed[i].turn; now[i].translation = placed[i].move; }
         auto& manager = engine->getRenderableManager();
         manager.setBones(manager.getInstance(bodyEntity), now.data(), now.size());
-        if (bodyFolds) {
-            const std::vector<float> folds = body->folded(placed);
-            manager.setMorphWeights(manager.getInstance(bodyEntity), folds.data(), folds.size());
-        }
+        if (!clothNormals.empty()) foldBody(body->folded(placed));
         chest = placed[(size_t) body->chest];
         placeHead();
         shadePlace(placed);
@@ -2152,6 +2210,11 @@ struct Renderer::Impl {
         std::ofstream doses(dir + "/doses.txt");
         if (closeIndex >= 0) doses << "close " << closeIndex << " " << lipDose << "\n";
         for (const auto& held : restDoses) doses << "rest " << held.first << " " << held.second << "\n";
+        // `upper <mm of the upper incisors the resting lip leaves bare>`, `lips <shape> <mm of them it uncovers per unit> <mm it parts the lips>`.
+        if (!upperPerShape.empty()) {
+            doses << "upper " << upperRestMM << "\n";
+            for (size_t k = 0; k < upperPerShape.size() && k < lipPerShape.size(); k++) doses << "lips " << k << " " << upperPerShape[k] << " " << lipPerShape[k] << "\n";
+        }
         // The eyeballs, which this renderer turns for the eyeLook shapes (gazed) on top of the shapes' moves:
         // `eye <0 left | 1 right> <centre x y z>`, `gaze <out in up down degrees> <lid from> <lid to>` and eyes.i8,
         // the eye of every vertex (-1: none).
@@ -2468,6 +2531,18 @@ struct Renderer::Impl {
         return true;
     }
 
+    // The hair's thin edges are drawn over its solid part in a second round (hairscan.mat). From so far that a hair's breadth is lost
+    // in a pixel, one round cut at a half looks the same, and spares a phone a third of its triangles.
+    void hairEdges(bool near) {
+        if (near == edgesDrawn) return;
+        edgesDrawn = near;
+        for (auto& piece : hairPieces) if (piece->hasSoft) {
+            piece->look->setParameter("solid", near ? 0.95f : 0.5f);
+            if (near) scene->addEntity(piece->soft); else scene->remove(piece->soft);
+        }
+    }
+    bool edgesDrawn = true;
+
     void placeCamera() {
         float3 target{job.target[0], job.target[1], job.target[2]};
         float distance = job.distance;
@@ -2492,29 +2567,41 @@ struct Renderer::Impl {
         const float along = job.shot == "whole" ? (mover ? mover->led * mover->led * (3 - 2 * mover->led) : 0) : 1;
         const float3 base = target + him * along;
         target += him * (0.8f + 0.2f * along);
-        float y = yaw * (float) M_PI / 180.0f, pit = job.pitch * (float) M_PI / 180.0f;
-        double3 eye{base.x + distance * std::sin(y) * std::cos(pit), base.y + distance * std::sin(pit),
-                    base.z + distance * std::cos(y) * std::cos(pit)};
+        // As he is come nearer to, the camera looks up from his middle to his face.
+        if (body && job.shot != "face" && towardsFace > 0) {
+            const float lift = towardsFace * (job.target[1] - target.y);
+            target.y += lift;
+        }
+        const float3 round{base.x, target.y, base.z};
+        float y = yaw * (float) M_PI / 180.0f, pit = std::clamp(job.pitch + lookDown, -30.0f, 80.0f) * (float) M_PI / 180.0f;
+        double3 eye{round.x + distance * std::sin(y) * std::cos(pit), round.y + distance * std::sin(pit),
+                    round.z + distance * std::cos(y) * std::cos(pit)};
         double focal = focalNow();
         if (!job.place.empty()) {
             // Inside a room the camera stops at its walls, with a wider lens to keep him as large.
-            const double3 way = eye - double3{base};
-            double t = 1;
+            const double3 way = eye - double3{round};
+            double t = 1, near = 1;
             auto stop = [&](double from, double by, double low, double high) {
                 if (from + by > high) t = std::min(t, (high - from) / by);
                 if (from + by < low) t = std::min(t, (low - from) / by);
+                // Led round by hand the camera draws in before a wall and lets go after it, instead of running into it with a jolt.
+                if (std::fabs(by) > 1e-6) near += std::pow(std::max((by > 0 ? high - from : low - from) / by, 0.05), -8.0);
             };
             if (placeRoom[1] > placeRoom[0]) {
-                stop(base.x, way.x, placeRoom[0], placeRoom[1]);
-                stop(base.z, way.z, placeRoom[2], placeRoom[3]);
-                stop(base.y, way.y, placeGround + 0.08, placeGround + placeRoom[4]);
+                stop(round.x, way.x, placeRoom[0], placeRoom[1]);
+                stop(round.z, way.z, placeRoom[2], placeRoom[3]);
+                stop(round.y, way.y, placeGround + 0.08, placeGround + placeRoom[4]);
             }
-            t = std::clamp(t, 0.3, 1.0);
-            eye = double3{base} + way * t;
+            if (orbits) t = std::min(t, std::pow(near, -1 / 8.0));
+            t = std::clamp(t, orbits ? 0.12 : 0.3, 1.0);
+            eye = double3{round} + way * t;
             focal *= t;
         }
         camera->setLensProjection(focal, (double) width / height, 0.05, job.place.empty() ? 50.0 : 150.0);
         camera->lookAt(eye, double3{target}, double3{0, 1, 0});
+        // How many pixels the head is high (some 26 cm with its hair).
+        const double head = 0.26 * focal / 24.0 / std::max(length(eye - double3{target}), 0.1) * height;
+        hairEdges(edgesDrawn ? head > 330 : head > 380);
     }
 };
 
@@ -2616,6 +2703,10 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             view->setShadowType(ShadowType::PCSS);
             view->setSoftShadowOptions({.penumbraScale = job.shadowSoftness, .penumbraRatioScale = 1.0f});
         }
+        // Fewer pixels while the graphics chip does not keep up, as a phone that has grown warm; all of them as soon as it does.
+        if (job.adapt > 0 && job.adapt < 1) {
+            view->setDynamicResolutionOptions({.minScale = {job.adapt, job.adapt}, .maxScale = {1.0f, 1.0f}, .sharpness = 0.9f, .enabled = true, .homogeneousScaling = true, .quality = QualityLevel::HIGH});
+        } else view->setDynamicResolutionOptions({.enabled = false});
         if (job.bloom > 0) view->setBloomOptions({.strength = job.bloom, .enabled = true});
         if (job.vignette > 0) view->setVignetteOptions({.midPoint = 0.6f, .roundness = 0.5f, .feather = 0.6f, .color = {0, 0, 0, 1}, .enabled = true});
 
@@ -2659,7 +2750,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
             // camera saw up to shadowFar ("stable"), they lay some 2.5 mm apart, and a shadow's edge (the jaw's on the
             // neck, the nose's on the cheek) came out in steps. No LiSPSM, which changes with the camera's direction
             // and would make the edges crawl as the camera turns.
-            LightManager::ShadowOptions so; so.mapSize = job.place.empty() || job.shot == "face" ? 2048 : 4096; so.stable = false; so.lispsm = false;
+            LightManager::ShadowOptions so; so.mapSize = job.shadowMap ? (uint32_t) job.shadowMap : job.place.empty() || job.shot == "face" ? 2048 : 4096; so.stable = false; so.lispsm = false;
             if (!job.place.empty() && job.shot != "face") so.normalBias = 3.0f;                            // light that grazes the chest speckled it
             so.shadowFar = job.shot == "face" ? job.shadowFar : std::fmax(job.shadowFar, 14.0f);       // the camera stands further off
             LightManager::Builder(LightManager::Type::DIRECTIONAL)
@@ -2954,6 +3045,13 @@ void Renderer::setWeights(const float* weights, size_t count) {
     }
 }
 
+void Renderer::setOrbit(float pitch, float towardsFace, bool orbits) {
+    impl->lookDown = pitch;
+    impl->towardsFace = std::clamp(towardsFace, 0.0f, 1.0f);
+    impl->orbits = orbits;
+    if (impl->loaded) impl->placeCamera();
+}
+
 void Renderer::setYaw(float degrees) {
     impl->yaw = degrees;
     if (impl->loaded) impl->placeCamera();
@@ -3070,6 +3168,8 @@ size_t Renderer::lipOpening(float* out, size_t shapes) const {
     for (size_t k = 0; k < n; k++) out[k] = s.lipPerShape[k];
     return n;
 }
+
+float Renderer::resolution() const { const auto s = impl->view->getLastDynamicResolutionScale(); return std::min(s.x, s.y); }
 
 size_t Renderer::upperTeeth(float* out, size_t shapes, float& restMM) const {
     const Impl& s = *impl;

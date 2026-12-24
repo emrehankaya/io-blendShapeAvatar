@@ -37,6 +37,10 @@
     _renderer->setWeights(weights, (size_t)count);
 }
 
+- (void)setOrbitPitch:(float)pitch towardsFace:(float)face orbits:(BOOL)orbits {
+    _renderer->setOrbit(pitch, face, orbits);
+}
+
 - (void)setYaw:(float)degrees {
     _renderer->setYaw(degrees);
 }
@@ -116,6 +120,10 @@
 
 - (int)lipOpeningInto:(float *)out shapes:(int)shapes {
     return (int)_renderer->lipOpening(out, (size_t)shapes);
+}
+
+- (float)resolution {
+    return _renderer->resolution();
 }
 
 - (int)upperTeethInto:(float *)out shapes:(int)shapes rest:(float *)restMM {
