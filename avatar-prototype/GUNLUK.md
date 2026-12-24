@@ -622,3 +622,4 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Avatarı yürüten çubuk denendi, kullanıcının isteğiyle bırakıldı. Yerine parmakla kamera: çevresinde döner, yaklaşır, yumuşak durur; çift dokunma sıfırlar.
   - Isınan telefonda hız 28–40 kareye düşüyordu. Neden: giysi kıvrımları ekran kartında boşuna her karede hesaplanıyordu. İşlemciye alındı; şimdi çoğunlukla 55–60 kare/sn, resim aynı.
   - Kalan: gece sokağının karşı tarafı boş; uygulama 639 MB.
+- iPhone'daki kamera Mac uygulamasında da var: fareyle ya da trackpad'de iki parmakla çevrilir, tekerlekle ya da iki parmağı açarak yaklaşır, çift tıklama sıfırlar. W A S D ile gezdirme olduğu gibi kaldı.

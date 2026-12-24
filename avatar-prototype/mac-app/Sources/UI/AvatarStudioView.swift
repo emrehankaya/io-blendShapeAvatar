@@ -16,6 +16,7 @@ struct AvatarStudioView: View {
     @State private var videoHead = true
     @State private var problem: String?
     @State private var choosingSound = false
+    @AppStorage("cameraLed") private var cameraLed = false      // the hint about leading the camera has done its work
 
     static let panelWidth: CGFloat = 360
 
@@ -85,7 +86,18 @@ struct AvatarStudioView: View {
                 DispatchQueue.main.async { studio.sceneLoaded(own) }
             }, onMesh: { parts in
                 DispatchQueue.main.async { studio.meshParts = parts }
-            })
+            }, onLed: { if !cameraLed { withAnimation { cameraLed = true } } })
+            if !cameraLed && problem == nil && speech.playing == nil {
+                // Once, until it has been tried.
+                Label("Sürükleyip çevirin · tekerlekle ya da iki parmağı açarak yaklaşın · çift tıklayıp sıfırlayın", systemImage: "hand.draw")
+                    .font(.callout).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .padding(18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: studio.bodyView == .off ? .bottom : .bottomTrailing)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
             if let problem {
                 VStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle)
