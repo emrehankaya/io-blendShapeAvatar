@@ -7,6 +7,7 @@ with its own settings, and the clip's M/B/P timings (<clip>.closures.json) for t
 without the body, in one of the places; everything but the mouth (blinks, the head's movement, the camera's slow swing) is the
 same on both sides, so that what differs is the network. --still: only these seconds, as pictures. --before <settings.txt>: today's network on both sides, left
 with these settings (an earlier config/speech_model.txt), right with today's. --mouth: closer, the mouth in the middle.
+Both sides cover the avatar's upper teeth as the apps do (avc_controller_set_speech_teeth); --uncovered: the left one does not.
 --renderer <folder>: left as an earlier renderer draws it (its filament_render and materials/), right as today's does.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,18 +37,27 @@ STATIC = ROOT / "assets/core/render_ict"
 FPS = 30
 
 
-def face(side, wav: Path, work: Path, names):
+def lips(avatar: Path, work: Path) -> Path:
+    """What the renderer measures of this avatar's lips and teeth (`export` in its job): the doses.txt speech_cli takes."""
+    work.mkdir(parents=True, exist_ok=True)
+    job = work / "lips.job"
+    job.write_text(render_device_avatar.job_text(avatar, "ev", 64, [(0.0, {})]) + f"export {work}\n")
+    subprocess.run([str(ROOT / "filament_renderer/filament_render"), str(job), str(work / "lips.rgba")], check=True, capture_output=True)
+    return work / "doses.txt"
+
+
+def face(side, wav: Path, work: Path, names, doses: Path | None = None):
     """The avatar's weights and the head's pose for every picture, as the shared code gives them to the apps."""
     _, model, config = side
     closures = wav.with_suffix(".closures.json")
     held = work.with_name(work.name + ".pack")            # (one of its own for each side: they are made at the same time)
     subprocess.run([str(ROOT / "core/build/speech_cli"), str(model), str(wav), str(STATIC / "blendshapes.txt"), str(held),
-                    str(closures) if closures.exists() else "-", str(STATIC / "rig.txt"), str(config)], check=True, capture_output=True)
+                    str(closures) if closures.exists() else "-", str(STATIC / "rig.txt"), str(config), str(doses or "-")], check=True, capture_output=True)
     pack = read_pack(held)
     held.unlink()
     times, order = pack["control_clip_times"], np.argsort(pack["control_clip_times"])
     t = np.arange(int(times.max() * FPS)) / FPS
-    return np.stack([np.interp(t, times[order], pack["control_weights"][order, k]) for k in range(len(names))], 1).clip(0, 1)
+    return np.stack([np.interp(t, times[order], pack["control_weights"][order, k]) for k in range(len(names))], 1).clip(-1, 1)      # (below 0: the lip over the teeth)
 
 
 def label(text: str, width: int, height: int):
@@ -77,9 +88,12 @@ def main():
     ap.add_argument("--before", type=Path)
     ap.add_argument("--mouth", action="store_true")
     ap.add_argument("--renderer", type=Path)
+    ap.add_argument("--uncovered", action="store_true")
     args = ap.parse_args()
     if args.before:
         SIDES[:] = [("Önce", SIDES[1][1], args.before.resolve()), ("Sonra", *SIDES[1][1:])]
+    if args.uncovered:
+        SIDES[:] = [("Önce", *SIDES[1][1:]), ("Sonra", *SIDES[1][1:])]
     if args.renderer:
         SIDES[:] = [("Önce", *SIDES[0 if args.before else 1][1:]), ("Sonra", *SIDES[1][1:])]
     drawers = [args.renderer.resolve() if args.renderer else ROOT / "filament_renderer", ROOT / "filament_renderer"]
@@ -89,8 +103,9 @@ def main():
     width, height = args.height * 8 // 9 // 2 * 2, args.height
     avatar = (args.avatar / "avatar").resolve()
 
-    with ThreadPoolExecutor(2) as pool:
-        weights = list(pool.map(lambda k: face(SIDES[k], args.wav, out.with_suffix(f".{k}"), names), range(2)))
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(2) as pool:
+        doses = lips(avatar, Path(folder))
+        weights = list(pool.map(lambda k: face(SIDES[k], args.wav, out.with_suffix(f".{k}"), names, None if args.uncovered and k == 0 else doses), range(2)))
     count = min(map(len, weights))
     t = np.arange(count) / FPS
     # The head as the app moves it while he talks, worked out once and given to both.

@@ -106,6 +106,18 @@ final class FaceController {
         avc_controller_set_live_teeth(handle, Int32(AVC_FACE_LIVE), teeth?.apart ?? 0, teeth?.upper ?? 0, teeth == nil ? 0 : 1)
     }
 
+    /// How far each shape parts the lips of the avatar this renderer has loaded, and how much of its upper teeth each uncovers, for the speech:
+    /// the lip comes down over the teeth while it speaks (avc_controller_set_speech_teeth). Returns them for the live face; empty: not measured.
+    @discardableResult
+    func fitSpeech(to renderer: AvatarFilament) -> (lips: [Float], upper: [Float], upperRest: Float) {
+        let shapes = AvatarScene.blendshapeNames.count
+        var lips = [Float](repeating: 0, count: shapes), upper = lips, rest: Float = 0
+        if Int(renderer.lipOpening(into: &lips, shapes: Int32(shapes))) != shapes { lips = [] }
+        if Int(renderer.upperTeeth(into: &upper, shapes: Int32(shapes), rest: &rest)) != shapes { upper = [] }
+        avc_controller_set_speech_teeth(handle, Int32(AVC_FACE_SPEECH), upper, lips, Int32(min(upper.count, lips.count)), rest)
+        return (lips, upper, rest)
+    }
+
     /// How much of its upper incisors each of the avatar's shapes uncovers, mm per unit, in the avatar's order, and how much
     /// the resting lip leaves bare (the renderer's upperTeeth); empty forgets it.
     func setLiveUpperTeeth(_ mmPerUnit: [Float], rest: Float) {

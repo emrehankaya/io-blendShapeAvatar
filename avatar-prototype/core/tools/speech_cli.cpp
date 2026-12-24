@@ -1,6 +1,8 @@
 // Turns a speech clip into blendshape weights (as the phone apps do), on the Mac.
 //
-//   speech_cli <speech_model.pack> <in.wav> <blendshapes.txt> <out.pack> [closures.json|-] [rig.txt|-] [speech_model.txt]
+//   speech_cli <speech_model.pack> <in.wav> <blendshapes.txt> <out.pack> [closures.json|-] [rig.txt|-] [speech_model.txt] [doses.txt]
+//
+// doses.txt: what the renderer's `export` leaves of an avatar; its teeth are then covered in control_weights as the apps do it.
 //
 // out.pack: model_scores [frames, model width], avatar_frames [frames, avatar width], mel [80, mel
 // frames], and what the layered controller (avatar_core_control.h) gives with this take as its
@@ -17,6 +19,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 
 #include <cstring>
 #include <string>
@@ -86,6 +89,23 @@ int main(int argc, char** argv) {
         int speech = 0;
         avc_controller* c = avc_controller_create_face(pointers.data(), int(pointers.size()), &speech);
         avc_controller_set_clip(c, speech, take.avatar_frames, take.frame_count, options.fps);
+        if (given(8)) {
+            std::ifstream in(argv[8]);
+            std::string line, key;
+            std::vector<float> upper(names.size(), 0.0f), lips(names.size(), 0.0f);
+            float rest = 0;
+            size_t read = 0;
+            while (std::getline(in, line)) {
+                std::istringstream words(line);
+                size_t k = 0;
+                float a = 0, b = 0;
+                words >> key;
+                if (key == "upper") words >> rest;
+                else if (key == "lips" && words >> k >> a >> b && k < names.size()) { upper[k] = a; lips[k] = b; ++read; }
+            }
+            if (!read) return std::fprintf(stderr, "error: %s says nothing of the lips\n", argv[8]), 1;
+            avc_controller_set_speech_teeth(c, speech, upper.data(), lips.data(), int(names.size()), rest);
+        }
         double length = take.frame_count / options.fps;
         std::vector<float> times, clip_times, weights;
         std::vector<float> row(names.size());

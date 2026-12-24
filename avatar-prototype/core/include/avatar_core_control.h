@@ -48,6 +48,14 @@ int avc_controller_shape_index(const avc_controller* controller, const char* nam
 // A table of weights over time (one row per frame, in the avatar's order), e.g. a speech take.
 // It contributes nothing until it has frames and its time is zero or more.
 int avc_controller_add_clip(avc_controller* controller, int blend);
+// How much of the upper teeth a clip layer shows while it speaks. An avatar whose resting lip leaves much of them bare (3.2 mm on one)
+// showed them in nearly every word, however little the lip was raised: they filled four fifths of the open mouth. With this the lip comes
+// down over them as the mouth opens, below where it rests if need be (mouthUpperUpLeft and Right go below 0, by 2.5 mm at most), and the jaw
+// gives back the opening that costs. Up to 1 mm of teeth nothing changes, and it nears 2.4 mm without a corner. What other layers
+// add (a smile, a feeling) shows the teeth as before, and so does the live face.
+// upper_mm, lip_mm: how much of the upper incisors each of the avatar's shapes uncovers and how far it parts the inner lips, mm per
+// unit, in the avatar's order; upper_rest: what the resting lip leaves bare (avatar::Renderer::upperTeeth, lipOpening). count 0 forgets it.
+void avc_controller_set_speech_teeth(avc_controller* controller, int layer, const float* upper_mm, const float* lip_mm, int count, float upper_rest);
 // Copies the frames in. frame_count 0 empties the layer. Returns 0 on success.
 int avc_controller_set_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps);
 // More frames at the end of the clip, for a take that is still being made (streamed speech). Returns 0 on success.

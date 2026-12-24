@@ -57,6 +57,8 @@ struct Layer {
     std::vector<float> frames;
     int frame_count = 0;
     double fps = 30, time = -1;
+    std::vector<float> teeth_mm, parts_mm;     // avc_controller_set_speech_teeth
+    float teeth_rest = 0;
     // The head with the speech (avc_controller_head_pose) through its spring: where it is and how fast it goes, at which
     // clip time and in which style it was last asked for.
     mutable float talk_head[3] = {0, 0, 0}, talk_speed[3] = {0, 0, 0};
@@ -784,7 +786,7 @@ struct avc_controller {
     int blink_left = -1, blink_right = -1;
     int inner_left = -1, inner_right = -1, outer_left = -1, outer_right = -1;      // the brows' shapes, where the avatar has them
     int mouth_close = -1;
-    int jaw_open = -1, lower_down_left = -1, lower_down_right = -1, upper_up_left = -1, upper_up_right = -1;
+    int jaw_open = -1, lower_down_left = -1, lower_down_right = -1, upper_up_left = -1, upper_up_right = -1, shrug_upper = -1, roll_upper = -1;
     int look[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // eyeLook Out, In, Up, Down: left eye, then right eye
     int sneer_left = -1, sneer_right = -1, smile_left = -1, smile_right = -1, mouth_left = -1, mouth_right = -1;
     int wide_left = -1, wide_right = -1, squint_left = -1, squint_right = -1;
@@ -820,6 +822,8 @@ avc_controller* avc_controller_create(const char* const* shape_names, int shape_
     c->lower_down_left = avc_controller_shape_index(c, "mouthLowerDownLeft");
     c->lower_down_right = avc_controller_shape_index(c, "mouthLowerDownRight");
     c->upper_up_left = avc_controller_shape_index(c, "mouthUpperUpLeft");
+    c->shrug_upper = avc_controller_shape_index(c, "mouthShrugUpper");
+    c->roll_upper = avc_controller_shape_index(c, "mouthRollUpper");
     c->upper_up_right = avc_controller_shape_index(c, "mouthUpperUpRight");
     const char* looks[8] = {"eyeLookOutLeft", "eyeLookInLeft", "eyeLookUpLeft", "eyeLookDownLeft",
                             "eyeLookOutRight", "eyeLookInRight", "eyeLookUpRight", "eyeLookDownRight"};
@@ -880,6 +884,17 @@ int avc_controller_append_clip(avc_controller* controller, int layer, const floa
     l->frame_count += frame_count;
     l->fps = fps;
     return 0;
+}
+
+void avc_controller_set_speech_teeth(avc_controller* controller, int layer, const float* upper_mm, const float* lip_mm, int count, float upper_rest) {
+    Layer* l = controller ? controller->layer(layer, Layer::Clip) : nullptr;
+    if (!l) return;
+    l->teeth_mm.clear();
+    l->parts_mm.clear();
+    if (!upper_mm || !lip_mm || count != controller->count() || !std::isfinite(upper_rest)) return;
+    l->teeth_mm.assign(upper_mm, upper_mm + count);
+    l->parts_mm.assign(lip_mm, lip_mm + count);
+    l->teeth_rest = upper_rest;
 }
 
 void avc_controller_set_clip_time(avc_controller* controller, int layer, double seconds) {
@@ -1515,6 +1530,34 @@ void avc_controller_set_strength(avc_controller* controller, int layer, float st
     if (controller && layer >= 0 && layer < int(controller->layers.size())) controller->layers[size_t(layer)].strength = std::min(std::max(strength, 0.0f), 1.0f);
 }
 
+// One picture of the speech with the upper lip brought down over the teeth (avc_controller_set_speech_teeth).
+static void cover_teeth(const avc_controller* c, const Layer& l, float* row) {
+    const float FROM = 1.0f, MOST = 2.4f, BELOW = 2.5f;                     // mm
+    const int n = c->count(), left = c->upper_up_left, right = c->upper_up_right, jaw = c->jaw_open;
+    if (int(l.teeth_mm.size()) != n || left < 0 || right < 0 || jaw < 0) return;
+    float shown = l.teeth_rest, open = 0;
+    for (int k = 0; k < n; ++k) { shown += l.teeth_mm[size_t(k)] * row[k]; open += l.parts_mm[size_t(k)] * row[k]; }
+    if (shown <= FROM || open <= 0) return;
+    // As far as the mouth is open: shut lips stay where they meet.
+    float over = (shown - FROM - (MOST - FROM) * (1 - std::exp(-(shown - FROM) / (MOST - FROM)))) * smoothstep(open / 3);
+    float down = 0;
+    // First what only raises the lip is taken back, then the lip goes below its rest.
+    float raised = 0;
+    for (int k : {left, right, c->shrug_upper, c->roll_upper}) if (k >= 0) raised += std::max(l.teeth_mm[size_t(k)], 0.0f) * std::max(row[k], 0.0f);
+    if (raised > 0) {
+        const float off = std::min(over / raised, 1.0f);
+        for (int k : {left, right, c->shrug_upper, c->roll_upper}) if (k >= 0 && l.teeth_mm[size_t(k)] > 0) { down += l.parts_mm[size_t(k)] * std::max(row[k], 0.0f) * off; row[k] -= std::max(row[k], 0.0f) * off; }
+        over -= off * raised;
+    }
+    const float per = l.teeth_mm[size_t(left)] + l.teeth_mm[size_t(right)];
+    if (over > 0 && per > 1) {
+        const float w = std::min(over, BELOW) / per;
+        row[left] -= w; row[right] -= w;
+        down += w * (l.parts_mm[size_t(left)] + l.parts_mm[size_t(right)]);
+    }
+    if (down > 0 && l.parts_mm[size_t(jaw)] > 1) row[jaw] = std::max(std::min(row[jaw] + down / l.parts_mm[size_t(jaw)], 1.0f), row[jaw]);
+}
+
 void avc_controller_evaluate(const avc_controller* controller, double now, float* weights) {
     if (!controller || !weights) return;
     int n = controller->count();
@@ -1541,7 +1584,10 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             talking = true;
             int frame = int(std::min(std::floor(l.time * l.fps), double(l.frame_count - 1)));
             const float* row = l.frames.data() + size_t(frame) * size_t(n);
-            for (int i = 0; i < n; ++i) blend(i, row[i]);
+            if (l.teeth_mm.empty()) { for (int i = 0; i < n; ++i) blend(i, row[i]); break; }
+            std::vector<float> face(row, row + n);
+            cover_teeth(controller, l, face.data());
+            for (int i = 0; i < n; ++i) blend(i, face[size_t(i)]);
             break;
         }
         case Layer::Blink: {
