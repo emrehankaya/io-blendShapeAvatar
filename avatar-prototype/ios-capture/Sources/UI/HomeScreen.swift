@@ -299,7 +299,7 @@ struct DeveloperScreen: View {
                     } header: {
                         Text("Gösterilen çekim")
                     } footer: {
-                        Text("Çekimin videosu, ondan seçilen kareler ve üretilen avatar dosyaları. Dosyalar uygulamasında da \"Derinlik Çekimi\" altında görünür.")
+                        Text("Çekimin videosu, ondan seçilen kareler ve üretilen avatar dosyaları. Dosyalar uygulamasında da \"3dAvatar\" altında görünür.")
                     }
                 }
                 Section {
