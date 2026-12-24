@@ -139,6 +139,7 @@ object VideoExport {
             Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "framing ${look.framing}")?.let { throw Failure("Çizim hazırlanamadı: $it") }
             look.lighting?.let { if (it.size == 9) Native.setLighting(renderer, it) }
             face = Native.createFace(shapeNames)
+            Native.setFaceTeeth(face, renderer)
             Native.setFaceSpeech(face, take, fps)
 
             var videoTrack = -1

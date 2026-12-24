@@ -26,6 +26,7 @@ import kotlin.math.abs
 object HeadMaker {
     private const val FRAMES = 48
     private const val TOP_FRAMES = 40
+    private const val LINK_FRAMES = 200                     // between those of the head turned away: only points of detail are kept of them
     private const val TEETH_FRAMES = 24
     private const val LID_FRAMES = 16
     private const val LANES = 3                     // pictures looked at side by side, each lane with its own models
@@ -48,7 +49,7 @@ object HeadMaker {
         private val segmenter: ImageSegmenter = ImageSegmenter.createFromOptions(context, ImageSegmenter.ImageSegmenterOptions.builder()
             .setBaseOptions(Models.options(context, Models.SEGMENTER).build())
             .setRunningMode(RunningMode.IMAGE).setOutputConfidenceMasks(true).setOutputCategoryMask(false).build())
-        private val held = arrayOfNulls<ByteBuffer>(3)      // the masks of the lane's last moment: used again, as each three take 25 MB
+        private val held = arrayOfNulls<ByteBuffer>(5)      // the masks of the lane's last moment: used again, as each five take 41 MB
         private var best: Bitmap? = null
         private var points: FloatArray? = null
         private var eyes: FloatArray? = null
@@ -87,7 +88,7 @@ object HeadMaker {
             best = null
             val sharpness = score
             score = -1f
-            val masks = segmenter.segment(BitmapImageBuilder(picture).build()).confidenceMasks().orElse(null)?.takeIf { it.size > 3 } ?: return null
+            val masks = segmenter.segment(BitmapImageBuilder(picture).build()).confidenceMasks().orElse(null)?.takeIf { it.size > 5 } ?: return null
             fun direct(k: Int) = ByteBufferExtractor.extract(masks[k]).let { from ->
                 from.rewind()
                 val to = held[k - 1]?.takeIf { it.capacity() >= from.remaining() } ?: ByteBuffer.allocateDirect(from.remaining()).order(java.nio.ByteOrder.nativeOrder()).also { held[k - 1] = it }
@@ -95,7 +96,7 @@ object HeadMaker {
                 to.put(from)
                 to
             }
-            return Ready(picture, points, eyes, listOf(direct(1), direct(2), direct(3)), masks[1].width, masks[1].height, sharpness, seconds)       // hair, skin of the body, of the face
+            return Ready(picture, points, eyes, listOf(direct(1), direct(2), direct(3), direct(4), direct(5)), masks[1].width, masks[1].height, sharpness, seconds)       // hair, skin of the body, of the face, clothes, others
         }
     }
 
@@ -114,6 +115,7 @@ object HeadMaker {
         val order = (round.toList() + top).sorted()
         val picks = order.map { all[it] }
         val above = order.map { it in top }
+        val between = Native.chooseLinks(VideoFrames.flat(looked.frames), order.toIntArray(), LINK_FRAMES).map { looked.frames[it][0] }
         // Of these one picture each: the face from straight on, for how far the eyes are open, and the teeth bared.
         val single = (Native.chooseAhead(VideoFrames.flat(all), LID_FRAMES).map { looked.frames[it][0] to false } +
             Native.chooseTeeth(VideoFrames.flat(looked.frames), TEETH_FRAMES).map { looked.frames[it][0] to true }).sortedBy { it.first }
@@ -144,7 +146,7 @@ object HeadMaker {
                     synchronized(written) { written[label] = Triple(file, ready.picture.width, ready.picture.height) }
                 }
                 ready?.let {
-                    if (Native.makerAdd(maker, it.picture, it.points, it.masks[0], it.masks[1], it.masks[2], it.maskWidth, it.maskHeight, it.score, it.seconds, it.eyes)) added.incrementAndGet()
+                    if (Native.makerAdd(maker, it.picture, it.points, it.masks[0], it.masks[1], it.masks[2], it.masks[3], it.masks[4], it.maskWidth, it.maskHeight, it.score, it.seconds, it.eyes)) added.incrementAndGet()
                     it.picture.recycle()
                 }
             }
@@ -166,6 +168,18 @@ object HeadMaker {
                     lanes[n % LANES].execute { try { if (failure == null) tools[n % LANES].glance(maker, picture, single[n].second) } catch (e: Throwable) { failure = e } finally { picture.recycle(); room.release() } }
                     failure == null
                 }
+                var linked = 0
+                fun link(n: Int) = work(n % LANES) {
+                    tools[n % LANES].finish()?.let { Native.makerAddLink(maker, it.picture, it.masks[0], it.masks[1], it.masks[2], it.masks[3], it.masks[4], it.maskWidth, it.maskHeight, it.seconds); it.picture.recycle() }
+                }
+                if (failure == null) reader.readParts(between.map { it - 0.03 to it + 0.03 }, wide, rate = 30.0) { n, shown, time ->
+                    while (linked < n) link(linked++)
+                    room.acquire()
+                    val picture = shown.copy(Bitmap.Config.ARGB_8888, false)
+                    lanes[n % LANES].execute { try { if (failure == null) tools[n % LANES].look(picture, time, true) else picture.recycle() } catch (e: Throwable) { failure = e } finally { room.release() } }
+                    failure == null
+                }
+                while (linked < between.size) link(linked++)
             } finally {
                 VideoFrames.close(lanes)
                 tools.forEach { it.close() }
@@ -181,7 +195,7 @@ object HeadMaker {
             parts += Triple(Step.SURFACE, "Başın yüzeyini ölçme (${report[2].toInt()} kare)", report[13])
             parts += Triple(Step.SHAPE, "Yüz şeklini oturtma", report[14])
             parts += Triple(Step.SKIN, "Cilt dokusu (${report[4].toInt()} kare)", report[15])
-            parts += Triple(Step.HAIR, if (report[20] > 0) "Saç (tepe için ${report[20].toInt()} kare)" else "Saç", report[16])
+            parts += Triple(Step.HAIR, if (report[20] > 0) "Saç (tepe ve arka için ${report[20].toInt()} kare)" else "Saç", report[16])
             clock = System.nanoTime()
 
             VideoFrames.clearPhotos(session)
@@ -196,7 +210,7 @@ object HeadMaker {
             parts += Triple(Step.HAIR, "Kareleri kaydetme", (System.nanoTime() - clock) / 1e9)
             val words = "%d of %d frames placed, %.2f px, focal %.0f; surface from %d, %d vertices; face %.2f mm from it, ears %.2f and %.2f; skin from %d, %.0f%% covered".format(Locale.US,
                 report[1].toInt(), report[0].toInt(), report[6], report[5], report[2].toInt(), report[10].toInt(), report[7], report[8], report[9], report[4].toInt(), 100 * report[11]) +
-                "; hair %s, %d triangles, %d of %d frames of the bent head placed".format(Locale.US, arrayOf("none", "without a cap", "whole")[report[17].toInt()], report[18].toInt(), report[20].toInt(), report[19].toInt()) +
+                "; hair %s, %d triangles, %d of %d frames without a face placed".format(Locale.US, arrayOf("none", "without a cap", "whole")[report[17].toInt()], report[18].toInt(), report[20].toInt(), report[19].toInt()) +
                 "; eyes %.3f open in %d frames (%d look into the lens), the avatar's %.3f: %.2f of the blink at rest; teeth in %d frames, bare %.1f and %.1f mm".format(Locale.US,
                     report[23], report[21].toInt(), report[22].toInt(), report[24], report[25], report[26].toInt(), report[27], report[28])
             Log.i("AvatarProto", "HEAD $words")

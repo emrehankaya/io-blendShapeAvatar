@@ -26,6 +26,8 @@ object Native {
     // The face: the shared layered controller (a speech clip, the person's own face followed live, blinks on top).
     // Use a face from one thread.
     @JvmStatic external fun createFace(shapeNames: Array<String>): Long
+    /** The avatar's upper lip and teeth, as its renderer measured them: the lip comes down over the teeth while it speaks (avc_controller_set_speech_teeth). */
+    @JvmStatic external fun setFaceTeeth(handle: Long, renderer: Long)
     @JvmStatic external fun setFaceSpeech(handle: Long, frames: FloatArray, fps: Double)
     @JvmStatic external fun appendFaceSpeech(handle: Long, frames: FloatArray, fps: Double)
     @JvmStatic external fun faceWeights(handle: Long, now: Double, heard: Double, weights: FloatArray)
@@ -60,8 +62,10 @@ object Native {
     @JvmStatic external fun filmSteady(frames: FloatArray, index: Int): Boolean
     @JvmStatic external fun chooseSpread(frames: FloatArray, most: Int): IntArray
     @JvmStatic external fun chooseRound(frames: FloatArray, most: Int): IntArray
-    /** The frames of the head bent down, which show its top; taken: chooseRound's. */
+    /** The frames without a face, for the hair: of the head bent down, which show its top, and of the head turned away; taken: chooseRound's. */
     @JvmStatic external fun chooseTop(frames: FloatArray, taken: IntArray, most: Int): IntArray
+    /** Frames between those of the head turned away, by which the camera is followed round it; taken: chooseRound's and chooseTop's. */
+    @JvmStatic external fun chooseLinks(frames: FloatArray, taken: IntArray, most: Int): IntArray
     /** Frames that see the face from straight on with the eyes open. */
     @JvmStatic external fun chooseAhead(frames: FloatArray, most: Int): IntArray
     /** The frames in which the teeth are bared. */
@@ -70,8 +74,11 @@ object Native {
 
     // An avatar from the frames of a whole video (core/include/avatar_core_make.h; HeadMaker). masks: floats, direct buffers.
     @JvmStatic external fun makerCreate(focal: Double): Long
-    @JvmStatic external fun makerAdd(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray?, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer,
+    @JvmStatic external fun makerAdd(handle: Long, picture: android.graphics.Bitmap, landmarks: FloatArray?, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer, clothes: java.nio.ByteBuffer, others: java.nio.ByteBuffer,
                                      maskWidth: Int, maskHeight: Int, sharpness: Float, seconds: Double, eyes: FloatArray?): Boolean
+    /** A frame between two without a face (chooseLinks): only its points of detail are kept. */
+    @JvmStatic external fun makerAddLink(handle: Long, picture: android.graphics.Bitmap, hair: java.nio.ByteBuffer, body: java.nio.ByteBuffer, face: java.nio.ByteBuffer, clothes: java.nio.ByteBuffer, others: java.nio.ByteBuffer,
+                                         maskWidth: Int, maskHeight: Int, seconds: Double): Boolean
     /** A further frame from straight on, for the lids. eyes: FaceReader.Look's. */
     @JvmStatic external fun makerAddLook(handle: Long, landmarks: FloatArray, eyes: FloatArray?)
     /** A frame in which the teeth may show; true when they do. jawOpen: MediaPipe's. */

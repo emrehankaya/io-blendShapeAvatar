@@ -42,7 +42,8 @@ class AvatarDriver(private val shapeNames: Array<String>) {
     @Volatile var onMesh: ((List<MeshPart>) -> Unit)? = null
 
     /** A renderer was built for an avatar: everything set is set again. */
-    fun loaded() {
+    fun loaded(renderer: Long) {
+        Native.setFaceTeeth(face, renderer)
         restStamp = -1
         meshShown = MeshView.OFF
         lightingShown = -1                              // the light set by hand, if any, again on the new renderer

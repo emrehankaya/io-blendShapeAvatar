@@ -115,7 +115,7 @@ class AvatarView(
             fresh.onMesh = { parts -> post { onMesh?.invoke(parts) } }
             started = System.nanoTime()
         }
-        driver.loaded()
+        driver.loaded(renderer)
         val own = FloatArray(9)
         Native.lighting(renderer, own)
         post { onLighting?.invoke(shown, own) }
