@@ -650,3 +650,5 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Sıra ve adlar uygulama kapanınca da kalıyor. Yeni yapılan avatar başa geliyor.
   - iPhone sürümü simülatörde, Android sürümü emülatörde denendi; ikisinde de sürükleme, ad ve yeniden açılış doğru.
 - Mac'te yapılmış iki avatar (`U2`, `IMG_1221`) iPhone 16'ya kondu; Galeri'de 0,7 saniyede açılıyorlar.
+- iPhone uygulaması TestFlight'a hazırlandı (kullanıcı yükleyecek): simge, gizlilik bildirimi ve şifreleme beyanı eklendi; gerçek bir kişinin yüz ölçümü olan hız testi örneği yayın sürümünden çıkarıldı.
+  - Arşiv alındı ve iPhone 16'da açıldı. Apple'a yüklenmedi; uygulamanın adı ve hangi hesaptan çıkacağı kullanıcının kararı.

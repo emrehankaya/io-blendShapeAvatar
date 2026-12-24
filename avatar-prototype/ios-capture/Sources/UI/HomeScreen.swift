@@ -284,10 +284,12 @@ struct DeveloperScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Button { showSpeedTest = true } label: { Label("Hız testi", systemImage: "speedometer") }
-                } footer: {
-                    Text("Oturtma çekirdeğini kayıtlı bir çekimde çalıştırır ve bu telefondaki süreleri gösterir.")
+                if Bundle.main.path(forResource: "bench_fixture", ofType: "pack") != nil {      // (development builds only)
+                    Section {
+                        Button { showSpeedTest = true } label: { Label("Hız testi", systemImage: "speedometer") }
+                    } footer: {
+                        Text("Oturtma çekirdeğini kayıtlı bir çekimde çalıştırır ve bu telefondaki süreleri gösterir.")
+                    }
                 }
                 if let current = library.current {
                     Section {

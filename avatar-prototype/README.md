@@ -5989,6 +5989,10 @@ iPhone'daki avatar ekranı Mac uygulamasının yapısını taşır. İki uygulam
 Uygulamalar arasında bilerek farklı olanlar: telefonda konuşma varsayılan olarak ortak C++ ile çalışır (Mac'te Core ML), avatar
 çekimden yapılır (Mac'te videodan), saçın USDZ dosyası yoktur, akış seçeneği ve yüz filtreleri yalnız telefondadır.
 
+**TestFlight (25 Aralık 2026).** Simge `ios-capture/Assets.xcassets` (şablonun kafası, kimsenin yüzü değil), gizlilik bildirimi `PrivacyInfo.xcprivacy`, ayarlar
+`project.yml`. Release derlemesinde `bench_fixture.pack` yoktur (gerçek bir kişinin yüz ölçümü); "Hız testi" düğmesi de o yüzden görünmez. Her yüklemede
+`CURRENT_PROJECT_VERSION` bir artırılır. `xcodegen generate`ten sonra `LANG=en_US.UTF-8 pod install --no-repo-update` gerekir. Arşiv: Xcode'da Product → Archive.
+
 **Avatarlarım (25 Aralık 2026).** Ana ekrandaki "Düzenle" bir liste açar (`ArrangeAvatarsSheet.swift`, Android'de `ArrangeSheet.kt`): tutamaçla sıralama, ada dokunup
 değiştirme. Ad `info.json`'da, sıra uygulamanın ayarlarında (`avatarOrder`; Android'de `order`) klasör adlarıyla durur; sırada olmayan (yeni) avatarlar başta çıkar.
 iPhone'da `-arrange` listeyi açık başlatır.
