@@ -12,6 +12,7 @@ struct HomeScreen: View {
     @State private var newName = ""
     @State private var problem: String?
     @State private var detailed: CaptureEntry?
+    @State private var arranging = CommandLine.arguments.contains("-arrange")      // (on the command line: for checking from a computer)
     @State private var inputs = FaceInputs()            // the avatar waits, looking about (the shared controller's idle life)
 
     var body: some View {
@@ -51,6 +52,7 @@ struct HomeScreen: View {
             Button("Tamam") {}
         } message: { Text(problem ?? "") }
         .sheet(item: $detailed) { AvatarDetailsSheet(entry: $0) }
+        .sheet(isPresented: $arranging) { ArrangeAvatarsSheet(library: library) }
         // The video (or the photos) of every capture stays on the phone, so its avatar can be made again from them: with the
         // method as it is today, which may have changed since the avatar was made.
         .confirmationDialog("Avatar yeniden oluşturulsun mu?", isPresented: Binding(get: { remaking != nil }, set: { if !$0 { remaking = nil } }),
@@ -106,10 +108,17 @@ struct HomeScreen: View {
                 }
 
                 if library.avatars.count > 1 {
-                    Text("Avatarlarım")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
+                    HStack {
+                        Text("Avatarlarım").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Düzenle") { arranging = true }
+                            .foregroundStyle(Theme.accent)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .accessibilityLabel("Avatarların sırasını ve adlarını düzenle")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.bottom, -8)
                     // Every avatar made on this phone; a touch brings it to the top. Hold for more.
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 12) {

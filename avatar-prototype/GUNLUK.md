@@ -643,3 +643,10 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - IMG_1268 de düzeldi; IMG_1217, 1221 ve uzun saçlı 1269 gözle aynı kaldı (Mac'te denendi).
   - Üç uygulama derleniyor, testler 37/37. Android telefonda denenmedi (bağlı değildi).
 - iPhone'da avatar seçilince sahne her zaman Galeri olarak açılıyor (kullanıcının isteği; önce son seçilen sahne geliyordu). Açıkken başka sahne seçilebiliyor.
+
+## 25 Aralık 2026
+
+- Telefonlarda "Avatarlarım" düzenlenebiliyor (kullanıcının isteği): başlığın yanındaki "Düzenle" bir liste açıyor; tutamaç sürüklenerek sıra, ada dokunularak ad değişiyor.
+  - Sıra ve adlar uygulama kapanınca da kalıyor. Yeni yapılan avatar başa geliyor.
+  - iPhone sürümü simülatörde, Android sürümü emülatörde denendi; ikisinde de sürükleme, ad ve yeniden açılış doğru.
+- Mac'te yapılmış iki avatar (`U2`, `IMG_1221`) iPhone 16'ya kondu; Galeri'de 0,7 saniyede açılıyorlar.

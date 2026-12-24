@@ -42,9 +42,23 @@ class AvatarLibrary(private val context: Context, val root: File) {
         get() = settings.getString("selected", null)
         set(value) = settings.edit().putString("selected", value).apply()
 
-    val avatars: List<Entry> get() = entries.filter { it.avatar != null }
+    /** The avatars in the order the person put them in (their ids); empty until something was moved. */
+    private var order: List<String>
+        get() = settings.getString("order", null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList()
+        set(value) = settings.edit().putString("order", value.joinToString("\n")).apply()
+
+    /** Every finished avatar, in the person's own order; those made since come first. Newest first until something was moved. */
+    val avatars: List<Entry> get() {
+        val place = order.withIndex().associate { (at, id) -> id to at }
+        val (placed, new) = entries.filter { it.avatar != null }.partition { it.id in place }
+        return new + placed.sortedBy { place[it.id] }
+    }
+
+    /** Puts the avatars in this order (ids). */
+    fun arrange(ids: List<String>) { order = ids }
+
     val unfinished: List<Entry> get() = entries.filter { it.avatar == null }
-    /** The avatar on the home screen: the chosen one, otherwise the newest. */
+    /** The avatar on the home screen: the chosen one, otherwise the first of the list. */
     val current: Entry? get() = avatars.firstOrNull { it.id == selectedId } ?: avatars.firstOrNull()
 
     init {

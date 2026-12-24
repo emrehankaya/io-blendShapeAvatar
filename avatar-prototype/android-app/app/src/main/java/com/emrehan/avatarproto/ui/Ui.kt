@@ -183,7 +183,7 @@ object Ui {
 /** The few icons the screens need, drawn as simple shapes in one colour. */
 class Icon(private val kind: Kind, color: Int) : Drawable() {
     enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK, TARGET, RECORD, STOP, FILM, WAVES, LAYERS, CLOSE, SHARE, SAVE, RETRY, WARNING, PERSON,
-        MASKS, HEAD, BULB, GAUGE, SUN, LEAF, BOLT, FLAME, HOURGLASS, HAND, FOLDER, INFO, EXPAND, SHRINK, COPY, PLUS, FACE, STOPWATCH, UP, DOWN }
+        MASKS, HEAD, BULB, GAUGE, SUN, LEAF, BOLT, FLAME, HOURGLASS, HAND, FOLDER, INFO, EXPAND, SHRINK, COPY, PLUS, FACE, STOPWATCH, UP, DOWN, HANDLE }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -208,6 +208,7 @@ class Icon(private val kind: Kind, color: Int) : Drawable() {
                 canvas.drawCircle(px(0.5f), py(0.56f), s * 0.16f, line)
             }
             Kind.BACK -> canvas.drawPath(Path().apply { moveTo(px(0.62f), py(0.14f)); lineTo(px(0.28f), py(0.5f)); lineTo(px(0.62f), py(0.86f)) }, line.apply { strokeWidth = s * 0.14f })
+            Kind.HANDLE -> for (v in floatArrayOf(0.28f, 0.5f, 0.72f)) canvas.drawLine(px(0.1f), py(v), px(0.9f), py(v), line)
             Kind.MORE -> for (u in floatArrayOf(0.16f, 0.5f, 0.84f)) canvas.drawCircle(px(u), py(0.5f), s * 0.1f, fill)
             Kind.TOOLS -> {       // three sliders
                 for ((v, knob) in listOf(0.2f to 0.68f, 0.5f to 0.3f, 0.8f to 0.58f)) {

@@ -5989,7 +5989,11 @@ iPhone'daki avatar ekranı Mac uygulamasının yapısını taşır. İki uygulam
 Uygulamalar arasında bilerek farklı olanlar: telefonda konuşma varsayılan olarak ortak C++ ile çalışır (Mac'te Core ML), avatar
 çekimden yapılır (Mac'te videodan), saçın USDZ dosyası yoktur, akış seçeneği ve yüz filtreleri yalnız telefondadır.
 
-Mac'te yapılan bir avatar telefona, `Documents/mac_<ad>/` altına `avatar/` klasörü ve `info.json` kopyalanarak konur. Kendi
+**Avatarlarım (25 Aralık 2026).** Ana ekrandaki "Düzenle" bir liste açar (`ArrangeAvatarsSheet.swift`, Android'de `ArrangeSheet.kt`): tutamaçla sıralama, ada dokunup
+değiştirme. Ad `info.json`'da, sıra uygulamanın ayarlarında (`avatarOrder`; Android'de `order`) klasör adlarıyla durur; sırada olmayan (yeni) avatarlar başta çıkar.
+iPhone'da `-arrange` listeyi açık başlatır.
+
+Mac'te yapılan bir avatar telefona, `Documents/mac_<ad>/` altına (`avatar.job`un andığı dosyalar yeter, 40 MB kadar) `avatar/` klasörü ve `info.json` kopyalanarak konur. Kendi
 sesleriniz `Documents/Sesler/` altına (`<ad>.wav`, varsa `<ad>.closures.json`) konur ve listenin başında çıkar:
 
 ```bash

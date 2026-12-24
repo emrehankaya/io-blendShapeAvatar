@@ -109,6 +109,7 @@
 		78537040F4635D1039D00169 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B92AC4FDCBF45D825833D4 /* SpeechModel.swift */; };
 		788419D908774362EAA9A6F9 /* StudioParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7010B85FB14566A4D9D70EE /* StudioParts.swift */; };
 		7941607D2127F2D983708518 /* AvatarDetailsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB30DFB62F46D3CDB97C0D6 /* AvatarDetailsSheet.swift */; };
+		7941607D2127F2D9837085A1 /* ArrangeAvatarsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB30DFB62F46D3CDB97C0A1 /* ArrangeAvatarsSheet.swift */; };
 		7A2F7D8D3F8ACACB9BD1DA19 /* loft_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 84603A20BDC221B2823E322E /* loft_floor_cover.ktx2 */; };
 		7BAD34AFC25DA3BCAF92A6A8 /* loft_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 979DCE567C183E62FC61A81C /* loft_thumb.jpg */; };
 		7C619770F82076082E1C4BF3 /* ofis_sky.ktx in Resources */ = {isa = PBXBuildFile; fileRef = B9DE7F374B78A7A19E35B466 /* ofis_sky.ktx */; };
@@ -465,6 +466,7 @@
 		D8BA0D8FFBBDC09D90F59846 /* QALogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QALogger.swift; sourceTree = "<group>"; };
 		DA0B7A7F1444221B7D9D3D6F /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
 		DAB30DFB62F46D3CDB97C0D6 /* AvatarDetailsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarDetailsSheet.swift; sourceTree = "<group>"; };
+		DAB30DFB62F46D3CDB97C0A1 /* ArrangeAvatarsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangeAvatarsSheet.swift; sourceTree = "<group>"; };
 		DBD7AF58D6779FA76328B1DC /* sokak_floor_surface.ktx2 */ = {isa = PBXFileReference; path = sokak_floor_surface.ktx2; sourceTree = "<group>"; };
 		DE08712898BCBF97DA6D90DE /* sokak_props.ktx2 */ = {isa = PBXFileReference; path = sokak_props.ktx2; sourceTree = "<group>"; };
 		DE409982D86D894F0E8F18FA /* Bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
@@ -842,6 +844,7 @@
 			isa = PBXGroup;
 			children = (
 				DAB30DFB62F46D3CDB97C0D6 /* AvatarDetailsSheet.swift */,
+				DAB30DFB62F46D3CDB97C0A1 /* ArrangeAvatarsSheet.swift */,
 				970E0C36ED1CB6CE5D9212F9 /* AvatarLibrary.swift */,
 				A6BEA3A4B6A2E21A1812BD29 /* CaptureScreen.swift */,
 				CC691E143078EE37DCD03544 /* ExportSheet.swift */,
@@ -1196,6 +1199,7 @@
 			files = (
 				BE3195F075B24313D425A1FE /* AudioProcessor.swift in Sources */,
 				7941607D2127F2D983708518 /* AvatarDetailsSheet.swift in Sources */,
+				7941607D2127F2D9837085A1 /* ArrangeAvatarsSheet.swift in Sources */,
 				0A6373E1778DE26CC90A9DCB /* AvatarDriver.swift in Sources */,
 				BC9ED5C799E9C5AB767542E8 /* AvatarLibrary.swift in Sources */,
 				50C105672DECA2F106DFEE6C /* AvatarPipeline.swift in Sources */,

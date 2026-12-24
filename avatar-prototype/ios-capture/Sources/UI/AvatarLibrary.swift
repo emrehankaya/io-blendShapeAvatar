@@ -50,7 +50,11 @@ final class AvatarLibrary: ObservableObject {
     /// should draw an avatar meanwhile (one drawing engine at a time).
     @Published private(set) var preparing = false
 
-    private static let selectionKey = "selectedAvatar"
+    private static let selectionKey = "selectedAvatar", orderKey = "avatarOrder"
+    /// The avatars in the order the person put them in (their ids); empty until something was moved.
+    private var order = UserDefaults.standard.stringArray(forKey: orderKey) ?? [] {
+        didSet { UserDefaults.standard.set(order, forKey: Self.orderKey) }
+    }
 
     init() {
         selectedID = UserDefaults.standard.string(forKey: Self.selectionKey)
@@ -58,12 +62,16 @@ final class AvatarLibrary: ObservableObject {
         preparing = entries.contains { $0.avatarFolder != nil && $0.thumbnail == nil }
     }
 
-    /// Every finished avatar, newest first.
-    var avatars: [CaptureEntry] { entries.filter { $0.avatarFolder != nil } }
+    /// Every finished avatar, in the person's own order; those made since come first. Newest first until something was moved.
+    var avatars: [CaptureEntry] {
+        let finished = entries.filter { $0.avatarFolder != nil }
+        let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return finished.filter { place[$0.id] == nil } + finished.filter { place[$0.id] != nil }.sorted { place[$0.id]! < place[$1.id]! }
+    }
     /// Captures whose avatar was never made (or failed).
     var unfinished: [CaptureEntry] { entries.filter { $0.avatarFolder == nil } }
 
-    /// The avatar on the home screen: the chosen one, otherwise the newest.
+    /// The avatar on the home screen: the chosen one, otherwise the first of the list.
     var current: CaptureEntry? {
         avatars.first { $0.id == selectedID } ?? avatars.first
     }
@@ -130,6 +138,14 @@ final class AvatarLibrary: ObservableObject {
         } catch { return error.localizedDescription }
         reload()
         return nil
+    }
+
+    /// Moves avatars to another place in the list (what a List's onMove gives).
+    func move(from: IndexSet, to: Int) {
+        var ids = avatars.map(\.id)
+        ids.move(fromOffsets: from, toOffset: to)
+        objectWillChange.send()
+        order = ids
     }
 
     /// Draws the small picture of every avatar that has none (avatars made before the list existed).

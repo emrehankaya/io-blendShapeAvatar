@@ -139,7 +139,17 @@ class HomeScreen(
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 16) })
 
         if (library.avatars.size > 1) {
-            addView(sectionTitle("Avatarlarım"))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.label(context, "Avatarlarım", 15f, Ui.secondary(context)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(Ui.label(context, "Düzenle", 15f, Color.rgb(64, 158, 242), bold = true).apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    minHeight = Ui.dp(context, 48)
+                    setPadding(Ui.dp(context, 16), 0, 0, 0)
+                    contentDescription = "Avatarların sırasını ve adlarını düzenle"
+                    setOnClickListener { ArrangeSheet(context, library) { rebuild() } }
+                })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
             // Every avatar made on this phone; a touch brings it to the top. Hold for more.
             val row = LinearLayout(context)
             for (entry in library.avatars) row.addView(tile(entry, entry.id == current.id), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = Ui.dp(context, 12) })
@@ -148,7 +158,7 @@ class HomeScreen(
                 clipToPadding = false
                 setPadding(gutter, 0, gutter, 0)
                 addView(row)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(-gutter, Ui.dp(context, 10), -gutter, 0) })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(-gutter, 0, -gutter, 0) })
         }
 
         if (library.unfinished.isNotEmpty()) {
