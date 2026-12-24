@@ -642,3 +642,4 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Telefonda yapılan avatarda tel ayrıntısı 4,0'dan 5,6'ya ve 3,5'ten 4,6'ya çıktı (videolarda 8,0 ve 6,6). Saçın parlaklığı videonunkine yaklaştı.
   - IMG_1268 de düzeldi; IMG_1217, 1221 ve uzun saçlı 1269 gözle aynı kaldı (Mac'te denendi).
   - Üç uygulama derleniyor, testler 37/37. Android telefonda denenmedi (bağlı değildi).
+- iPhone'da avatar seçilince sahne her zaman Galeri olarak açılıyor (kullanıcının isteği; önce son seçilen sahne geliyordu). Açıkken başka sahne seçilebiliyor.

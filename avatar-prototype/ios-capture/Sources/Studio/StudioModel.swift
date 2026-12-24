@@ -10,7 +10,17 @@ import UIKit
 final class StudioModel: ObservableObject {
     let inputs = FaceInputs()
 
-    @Published var scene = UserDefaults.standard.string(forKey: "scene").flatMap { key in (AvatarScene.scenes + AvatarScene.places).contains { $0.key == key } ? key : nil } ?? "ofis" {
+    /// The scene an avatar opens in. The Mac: the one last picked. The phone: always the gallery, whatever was picked before
+    /// (`-scene <key>` on the command line opens another, for the checks).
+    private static var openingScene: String {
+        #if os(macOS)
+        let asked = UserDefaults.standard.string(forKey: "scene"), usual = "ofis"
+        #else
+        let asked = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["scene"] as? String, usual = "galeri"
+        #endif
+        return asked.flatMap { key in (AvatarScene.scenes + AvatarScene.places).contains { $0.key == key } ? key : nil } ?? usual
+    }
+    @Published var scene = StudioModel.openingScene {
         didSet {
             UserDefaults.standard.set(scene, forKey: "scene")
             if AvatarScene.isPlace(scene) && bodyView == .off { bodyView = .whole }      // a head alone would hang in the room
@@ -23,10 +33,10 @@ final class StudioModel: ObservableObject {
         #if os(macOS)
         let usual = BodyView.whole
         #else
-        let usual = BodyView.off                        // (half the phone's screen is the avatar's: the head alone, until a place is picked)
+        let usual = BodyView.off                        // (half the phone's screen is the avatar's: the head alone, but in a place)
         #endif
         let kept = BodyView(rawValue: UserDefaults.standard.string(forKey: "bodyView") ?? "") ?? usual
-        return kept == .off && AvatarScene.isPlace(UserDefaults.standard.string(forKey: "scene") ?? "") ? .whole : kept
+        return kept == .off && AvatarScene.isPlace(StudioModel.openingScene) ? .whole : kept
     }() {
         didSet { UserDefaults.standard.set(bodyView.rawValue, forKey: "bodyView") }
     }

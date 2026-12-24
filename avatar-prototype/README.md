@@ -6429,7 +6429,7 @@ bunlarda zemin, duvar ve eşya var, avatar içinde yürüyor ve gölgesi zemine 
   - *Kamera* (`mac-app/Sources/AvatarRenderView.swift`, 24 Aralık 2026). iPhone'dakiyle aynı `OrbitCamera`: fareyle sürükleme ya da trackpad'de iki parmakla
     kaydırma çevirir; tekerlek, ⌘ ile kaydırma ya da iki parmağı açma yaklaştırır; çift tıklama sıfırlar. Klavyeyle gezdirme olduğu gibi kaldı, yönler kameraya göredir.
     "Konuşma videosu üret" bu açıyı kullanmaz (`avatar_video.py` kendi salınımını çizer).
-- **iPhone (24 Aralık 2026).** Beden ve beş mekân uygulamada ("Sahne" ve "Beden" kartları). Yürütme yok: avatar yerinde durur, kamera onun çevresinde döner.
+- **iPhone (24 Aralık 2026).** Beden ve beş mekân uygulamada ("Sahne" ve "Beden" kartları). Avatar her açılışta Galeri'de başlar; Mac'te son seçilen sahnede. Yürütme yok: avatar yerinde durur, kamera onun çevresinde döner.
   - *Kamera* (`Studio/OrbitCamera.swift`, `Renderer::setOrbit`). Bir parmak çevirir (yana sınırsız, yukarı 62°), iki parmak yaklaştırır, çift dokunma sıfırlar.
     Hareket yumuşatılır, bırakınca biraz sürüp durur. Tam boyda yaklaştıkça bakış gövdenin ortasından yüze kayar. Duvara gelirken kamera
     sarsılmadan içeri çekilir. Elle çevrilince kendi salınımı durur. Konuşma videosu da o açıdan çizilir.
