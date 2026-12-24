@@ -355,6 +355,22 @@ def filming_guide(report: Report):
     report.equal("a side turned to too fast: parts filmed", len(re.findall(r"^part \d filmed", text, re.M)), 1)
     report.equal("... and the guide says so", "Daha yava" in text, True)
 
+    # One who looks ahead with the head low (15 degrees) turns aside, bends it, and is filmed from behind; at the back of the head a face is
+    # seen for a moment. The turn is no bend; the back has its frames, and between them the links by which the camera is followed.
+    low = [(0, 0, -15, 0), (3, 0, -15, 0), (6, 48, -19, 0), (9, 48, -19, 0), (12, 0, -16, 0), (14, 0, -50, 0), (20, 0, -50, 0), (22, 0, -15, 0), (25, -60, -10, 0), (27, -100, -10, 0), (45, -100, -10, 0)]
+    t, face = filmed(low)
+    found = (np.abs(face[:, 0]) < 62) & (face[:, 1] > -36)
+    found[(t > 36) & (t < 36.35)] = True
+    text = film_cli("behind", t, face, found)
+    top, links = (np.array([float(x) for x in re.search(rf"^{n} \d+:(.*)$", text, re.M)[1].split()]) for n in ("top", "links"))
+    report.equal("filmed from behind: frames of the turn aside taken for a bend", int((top < 11).sum()), 0)
+    report.at_least("... frames of the bent head", int(((top > 12) & (top < 22)).sum()), 10)
+    report.at_least("... frames of the back", int((top > 25).sum()), 18)
+    behind = np.sort(np.concatenate([top, links]))
+    behind = behind[behind > 25.5]
+    report.at_most("... the longest gap between those the camera is followed by", float(np.diff(behind).max()), 0.35, " s")
+    report.at_least("... to the end of the video", behind[-1], 44, " s")
+
     # Only one side, the teeth never shown: neither may count as filmed.
     half = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (20, 20, -8, 0)]
     t, face = filmed(half)
@@ -398,6 +414,32 @@ def filming_guide(report: Report):
     report.at_least("... from below", face[at, 1].max(), 14, " degrees")
     report.equal("... with the mouth open", int((quality[at, 2] > 0.2).sum()), 0)
     report.at_least("... the sharper ones among them", float((quality[at, 0] > 1.5).mean()), 0.75)
+
+
+@check("repo", "bent head on the Mac: told from how the person holds the head, not from a profile or the back of the head")
+def bent_head(report: Report):
+    import head_bends
+
+    def seen(steps: list, lost) -> tuple[list, float]:
+        keys = np.array(steps, float)
+        t = np.arange(0, keys[-1, 0], 0.1)
+        yaw, pitch = (np.interp(t, keys[:, 0], keys[:, k]) for k in (1, 2))
+        return [(float(s), None, None) if lost(y, p) else (float(s), float(y), float(p)) for s, y, p in zip(t, yaw, pitch)], float(t[-1])
+    # Looks ahead at 15 degrees down, turns to both sides (lost from 48 on), bends the head, raises the chin, and is filmed from behind.
+    film = [(0, 0, 15), (3, 0, 15), (6, 70, 5), (9, 70, 5), (12, 0, 19), (16, -70, 3), (19, -70, 3), (23, 0, 17), (25, 0, 45), (31, 0, 45), (33, 0, 15), (35, 0, -18),
+            (39, 0, -18), (43, -45, -5), (45, -90, 0), (60, -90, 0)]
+    found = head_bends.bends(*seen(film, lambda y, p: abs(y) > 48 or p > 38))
+    report.at_most("how the head is held, off by", abs(found["rest"] - 15), 0.5, " degrees")
+    report.equal("stretches bent", len(found["bent"]), 1)
+    report.at_least("... from", found["bent"][0][0], 22.5, " s")
+    report.at_most("... to", found["bent"][0][1], 33.5, " s")
+    report.equal("stretches with the chin raised", len(found["raised"]), 1)
+    report.at_least("... from", found["raised"][0][0], 33.5, " s")
+    report.at_most("... to", found["raised"][0][1], 42, " s")
+    report.equal("two models are worth making", found["split"], True)
+    # One who looks ahead level, filmed without a bend.
+    found = head_bends.bends(*seen([(0, 0, 5), (3, 0, 5), (6, 70, 5), (9, 0, 8), (12, -70, 5), (30, -70, 5)], lambda y, p: abs(y) > 48))
+    report.equal("never bent: stretches", len(found["bent"]), 0)
 
 
 @check("repo", "photo quality: C++ against the NumPy reference; blur, shut eyes and an open mouth lower the score")
@@ -734,6 +776,37 @@ def whole_hair(report: Report):
             bald.append(float(np.degrees(np.arccos(np.clip((ways @ way).max(), -1, 1)))))
     report.at_most("the farthest from any hair on top, at the sides and behind", max(bald), 4, " degrees")
     report.at_most("hair low on the nape, under the mouth's height", float((hair[:, 1] < -0.05).mean()), 0.01)
+
+
+@check("files", "whole video: long hair filmed all round, with a bow in it: as long as it is, closed behind, the bow in its place")
+def long_hair(report: Report):
+    frames, program = ROOT / "out/film/IMG_1269.pack", CLI_DIR / "make_cli"
+    template, drawing = ROOT / "assets/core/template_ict.pack", ROOT / "assets/core/render_ict"
+    for needed, how in ((program, "core/build.sh"), (template, "tools/export_template.py"), (frames, "tools/film_frames.py <IMG_1269.MOV> out/film/IMG_1269.pack")):
+        if not needed.exists():
+            raise Skip(f"{needed.name} is missing ({how})")
+    out = WORK / "long_hair"
+    out.mkdir(parents=True, exist_ok=True)
+    done = run([program, template, frames, drawing, out])
+    if done.returncode != 0:
+        raise Failure(f"make_cli failed: {done.stderr.strip()}")
+    said = re.search(r"(\d+) of (\d+) frames of the bent head placed, ([\d.]+) px", done.stdout)
+    report.at_least(f"frames without a face placed, of {said[2]}", int(said[1]), 30)
+    report.at_most("the lids are not held where the measure fails: the blink at rest", float(re.search(r"([\d.]+) of the blink", done.stdout)[1]), 0.3)
+    line = next(l for l in (out / "avatar.job").read_text().splitlines() if l.startswith("scan hair_scan")).split()
+    n, raw = int(line[2]), (out / line[1]).read_bytes()
+    at, uv = np.frombuffer(raw, "<f4", 3 * n).reshape(-1, 3).astype(float), np.frombuffer(raw, "<f4", 2 * n, 24 * n).reshape(-1, 2)
+    w, h = int(line[5]), int(line[6])
+    rgba = np.fromfile(out / line[4], np.uint8).reshape(h, w, 4)[np.clip((uv[:, 1] * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
+    solid = rgba[:, 3] > 127
+    hair, colour = at[solid], rgba[solid, :3].astype(float)
+    back = hair[hair[:, 2] < -0.09]
+    report.at_most("the hair down the back reaches, from the mouth's height", float(np.percentile(back[:, 1], 1)), -0.25, " m")
+    # Seen from behind every place of the back of the head has hair, down to the shoulders.
+    bare = [float(np.abs(back[:, :2] - (x, y)).max(1).min()) * 1000 for x in np.linspace(-0.05, 0.05, 11) for y in np.linspace(-0.20, 0.07, 28)]
+    report.at_most("... the widest bare place", max(bare), 12, " mm")
+    dark = (colour.max(1) < 60) & (np.ptp(colour, axis=1) < 22) & (hair[:, 2] < -0.10) & (np.abs(hair[:, 1]) < 0.09)
+    report.at_least("the bow: hair that is black, behind", float(dark.sum()) / len(hair), 0.01)
 
 
 @check("files", "whole video: a jaw the video shows in the dark is not laid on the skin as a black band; neck and shoulders have grain")
@@ -1301,6 +1374,47 @@ def speech_teeth(report: Report):
         calm &= before[:, at("jawForward")] == 0
         report.at_most(f"{clip}: pictures under the limit ({int(calm.sum())}) change by", float(np.abs(ours - before)[calm].max()) if calm.any() else 0.0, 1e-6)
         report.at_least(f"{clip}: the jaw opens no less than the network opens it: least difference", float((ours - before)[:, at("jawOpen")].min()), -1e-6)
+
+
+@check("files", "speech: the upper lip comes down over the teeth of an avatar whose resting lip leaves them bare; shut lips and the opening stay")
+def speech_covers_teeth(report: Report):
+    # avc_controller_set_speech_teeth. Two made-up mouths on the template's measures: one that rests with 3.2 mm of its teeth bare (IMG_1220, where
+    # the teeth filled 83 % of the open mouth until 24 Dec 2026), one with 0.4.
+    names = need(RESOURCES / "blendshapes.txt").read_text().split()
+    upper = {"mouthClose": -0.8, "jawOpen": -0.6, "mouthRollUpper": 1.6, "mouthSmileRight": 1.7, "mouthSmileLeft": 2.1, "mouthUpperUpRight": 3.5, "mouthUpperUpLeft": 4.2,
+             "mouthShrugUpper": 5.3, "mouthFunnel": 5.4, "noseSneerLeft": 3.9, "noseSneerRight": 3.2}
+    lower = {"mouthClose": 38.1, "jawOpen": -35.0, "mouthFunnel": -8.2, "mouthSmileLeft": 2.1, "mouthSmileRight": 1.7, "mouthPressLeft": 1.0, "mouthRollUpper": -0.1,
+             "mouthUpperUpLeft": 0.3, "mouthUpperUpRight": 0.2, "noseSneerLeft": 0.5, "noseSneerRight": 0.4}
+    mm = np.array([upper.get(n, 0.0) for n in names])
+    parts = mm - np.array([lower.get(n, 0.0) for n in names])
+    clip, model = RESOURCES / "01_Chirp3-HD-Leda.wav", need(ROOT / "assets/core/speech_model.pack")
+    folder = WORK / "speech"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def spoken(doses: str) -> np.ndarray:
+        out = folder / "covered.pack"
+        done = run([need(SPEECH_CLI), model, need(clip), RESOURCES / "blendshapes.txt", out, "-", RESOURCES / "rig.txt", ROOT / "config/speech_model.txt", doses])
+        if done.returncode != 0:
+            raise Failure(f"speech_cli exited with {done.returncode}: {done.stderr.strip()[-300:]}")
+        pack = read_pack(out)
+        return pack["control_weights"][pack["control_clip_times"] >= 0].astype(float)
+
+    plain = spoken("-")
+    for rest in (3.2, 0.4):
+        doses = folder / f"doses_{rest}.txt"
+        doses.write_text(f"upper {rest}\n" + "".join(f"lips {k} {mm[k]:.4f} {parts[k]:.4f}\n" for k in range(len(names))))
+        ours = spoken(str(doses))
+        gap, was = ours @ parts, plain @ parts
+        seen, seen_was = (np.clip(np.minimum(rest + w @ mm, w @ parts), 0, None) for w in (ours, plain))
+        wide = was > 3
+        if rest > 1:
+            report.at_least(f"resting with {rest} mm bare: before, in the open mouth on the average", float(seen_was[wide].mean()), 3.5, " mm")
+        report.at_most(f"resting with {rest} mm bare: upper teeth that show in the open mouth, on the average", float(seen[wide].mean()), 2.5, " mm")
+        report.at_most(f"resting with {rest} mm bare: never more than before", float((seen - seen_was).max()), 0.05, " mm")
+        report.at_least(f"resting with {rest} mm bare: some still show", float(seen[wide].mean()), 1.0, " mm")
+        report.at_most(f"resting with {rest} mm bare: the lips' opening changes by", float(np.abs(gap - was).max()), 0.3, " mm")
+        shut = was <= 0
+        report.at_most(f"resting with {rest} mm bare: pictures with shut lips ({int(shut.sum())}) change by", float(np.abs(ours - plain)[shut].max()) if shut.any() else 0.0, 1e-6)
 
 
 @check("files", "real model: C++ against what the iPhone's Core ML path gave for the same clip")

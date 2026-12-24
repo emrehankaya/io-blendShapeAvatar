@@ -581,3 +581,44 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Önce–sonra videoları: cilt (stüdyo ve dış mekân) ve beş mekân (iki parça, 1080p). Mekânlar telefonlarda henüz yok.
   - Sınır: yansımada avatar tek renk koyu bir biçim; lambaların parlamasını eşyalar kesmiyor.
 - Testlere yeni modelin referans denetimi, ışık noktalarının, yüzey haritalarının, cildin ve dişlerin denetimi eklendi. iPhone 16'da çalışan üçüyle birlikte 34 testin hepsi geçti; mekân testi ilk çalıştırmada kaldı, iki denetimi yanlış şeyi ölçüyordu, düzeltilip yeniden çalıştırıldı.
+- Uzun saçlı kişilerin avatarları incelendi, aynı videoların Mac ve iPhone 16 sonuçları yan yana kondu (kullanıcının isteği). Kod değişmedi, yalnız nedenler bulundu.
+  - Uzun saçta iki modelin saçı birleştirilmiyor: bu adım kısa saça göre yazılmış, uzun saçlı beş videonun beşinde de durdu ve saç tek modelden alındı.
+  - IMG_1273'te Mac avatarının yüzü kaymış. `head_bends.py` başı eğik saymak için sabit 18° kullanıyor; bu kişi düz bakarken de 14–19° ölçülüyor. 66 saniyenin 23'ü atılmış, bir yana dönüş de içinde. Yüz bütün videonun modelinden kurulunca düzeldi (denendi).
+  - iPhone'da uzun saçlı dört avatarın başının arkası kel: arkadan çekilen kareler kullanılmıyor, arkayı tamamlayan parça da uzun saçta yapılmıyor.
+  - IMG_1270 iPhone'da üç kareli yedek yolla, saçsız yapılmış. Mercek biraz değişince ortak kod "önden kare yok" deyip vazgeçiyor (Mac'te yeniden üretildi); telefondaki hata metni kaydedilmediği için oradaki neden kesin değil.
+  - IMG_1269 iPhone'da gözleri kapalı: dinlenme kapağı ölçüsü üst sınıra (0,60) dayanmış. Mac'te tokanın yerinde delik var, çünkü toka saç sayılmıyor.
+- Uzun saç Mac'te düzeltildi (kullanıcının isteği: önce Mac, sonra telefon). IMG_1267, 1269, 1271 ve 1273 baştan yapıldı, kitaplığa "(yeni)" adıyla eklendi; eskileri duruyor.
+  - IMG_1273'ün kaymış yüzü düzeldi: baş eğikliği artık kişinin kendi duruşuna göre bulunuyor, yüz videoya en çok benzeyen modelden alınıyor. İki model de kötüyse üçüncüsü kuruluyor.
+  - Benzerlik ölçüsü IMG_1273'te 0,06'dan 0,84'e çıktı; IMG_1271'de yeni yapımda 0,66 yerine 0,82.
+  - Saç uçlarındaki delikler kapandı, kurdele yerinde, saç ayrımı görünüyor, boyundaki benekler gitti.
+  - Uzun saçta atlanan birleştirme adımı artık hata gibi gösterilmiyor.
+  - Kısa saçlı üç kişide saç adımının sonucu eskisiyle aynı (en çok %0,05 piksel fark).
+- Aynı sorunlar telefonların ortak C++ kodunda da düzeltildi. Altı videoyla Mac'te denendi, telefonda henüz denenmedi (telefon bağlı değildi).
+  - Başın arkası artık arkadan çekilen karelerden, gerçek saçla geliyor; önce uzun saçlılarda keldi.
+  - IMG_1270 saçlı çıkıyor. IMG_1269'un kapalı gözleri açıldı.
+  - Saç hesabının dışında 200'e kadar ek kare okunuyor; telefonda süreyi ne kadar uzattığı ölçülmedi.
+  - Kalan kusurlar: IMG_1269'da kurdele yerine çizilmiş saç var, uçlar yer yer kırpıntılı, IMG_1267'nin alnında küçük bir parça kalıyor.
+  - iPhone ve Android uygulamaları derleniyor. Testler 33/33.
+
+## 24 Aralık 2026
+
+- Dünkü telefon düzeltmeleri iPhone 16'da denendi: IMG_1267, 1268, 1269, 1270, 1271 ve 1273'ün avatarları telefonda yeniden yapıldı. Eskileri duruyor, yenilerinin adında "(yeni)" var.
+  - Altısı da saçlı çıktı, başın arkası dolu. IMG_1270 artık üç kareli yola düşmüyor, IMG_1269'un gözleri açık.
+  - Süre 196–325 saniye. Uzun saçlılarda ve IMG_1268'de önceki sürümden 24–130 saniye uzun; ölçüm koşulları farklı olduğu için fark yaklaşık.
+  - Uygulama hiç kapanmadı; bellek ayrıca ölçülmedi. Android telefonda denenmedi.
+- Telefonun saçında kalan kusurlar düzeltildi (ortak C++), altı video iPhone 16'da yeniden yapıldı.
+  - IMG_1269'un kurdelesi artık yerinde ve siyah; ayırıcı onu "kıyafet" sayıp maskeden düşürüyordu.
+  - Uzun saç gerçek boyunda, sırta kadar iniyor. Önce omuzda kesiliyordu, çünkü önünde duran kıyafet boşluk sayılıyordu.
+  - IMG_1269'da arkadan dolaşan kamera yolu 25–40° eksik ölçülüyordu (parlak koyu saçta kayan parıltı); turun sonu videonun başına bağlandı.
+  - Alındaki ve uçlardaki düz renkli yamalar atılıyor, uçlar tel tel inceliyor.
+  - Süre yine uzadı: 242–396 saniye. Yeni bir test eklendi (uzun saç ve kurdele); testler 34/34.
+  - Kalan: IMG_1267'nin alnında saça bitişik küçük bir çıkıntı, omuzlarda yer yer dağınık parçalar.
+- Telefonda avatar yapımı 2,3–3,5 kat hızlandı (ortak C++): iPhone 16'da altı video 241–396 saniyeden 88–160 saniyeye indi.
+  - En çok kazandıran derinlik eşleştirme: tutmayan denemeler hemen bırakılıyor, iki yüzey ölçümü ortak karelerin derinliğini paylaşıyor.
+  - Avatarlar öncekilerle yan yana bakıldı, aynı düzeyde. İstisna IMG_1269: telefonda arkadan karelerin bir kısmı yerleşmedi, kurdelenin ortasında çizilmiş saç var. Eski kod da aynı yerde kırılgan.
+- Konuşurken ön dişler daha az görünüyor: üst dudak ağız açıldıkça dişin üstüne iniyor, her avatarın kendi ölçüsüyle. IMG_1220'de ortalama 3,8 mm'den 2,1 mm'ye indi. Gülümseme ve canlı kamera değişmedi.
+- Testler 35/35 (yeni test: konuşurken görünen diş). Üç uygulama derleniyor; Android telefonda denenmedi.
+- Beş 3D mekân ve beden iPhone uygulamasında. Mekân yaklaşık 1 saniyede yükleniyor, konuşma videosu da mekânda çiziliyor.
+  - Avatarı yürüten çubuk denendi, kullanıcının isteğiyle bırakıldı. Yerine parmakla kamera: çevresinde döner, yaklaşır, yumuşak durur; çift dokunma sıfırlar.
+  - Isınan telefonda hız 28–40 kareye düşüyordu. Neden: giysi kıvrımları ekran kartında boşuna her karede hesaplanıyordu. İşlemciye alındı; şimdi çoğunlukla 55–60 kare/sn, resim aynı.
+  - Kalan: gece sokağının karşı tarafı boş; uygulama 639 MB.

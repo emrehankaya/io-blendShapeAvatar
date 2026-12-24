@@ -479,7 +479,7 @@ bağlar; `Sources/FilamentBridge.{h,mm}` Swift'e açar.
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-ios.tgz
 .venv/bin/python tools/export_core.py template     # şablon paketi + assets/core/render_ict/ (kişiden bağımsız çizim verisi; kirpikler dahil)
 .venv/bin/python tools/export_core.py scenes       # assets/core/scenes/ (üç sahne: ayar metni + ışık + 512 px arka plan)
-for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh body ground place placeleaf; do assets/filament/filament/bin/matc -p mobile -a metal -o ios-capture/Resources/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/
 
 ./core/build.sh && ./core/build/avatar_cli assets/core/template_ict.pack out/core_fixture/ad/texture_input.pack "$PWD/assets/core/render_ict" "$PWD/out/core_fixture/ad/avatar"
@@ -4437,14 +4437,109 @@ cp -R $O/dik/made $O/tepe_made
 ```
 
 **Uygulamanın düğmesinde.** "Videodan yeni avatar" (`mac_make_avatar.py make`) yukarıdakileri kendisi yapar:
-- `tools/head_bends.py` başın öne eğildiği bölümleri bulur (yüz 18°'den çok aşağı bakıyor, ya da yüz yana dönmeden kayboluyor).
+- `tools/head_bends.py` başın öne eğildiği bölümleri bulur (kişinin düz bakışına göre; ayrıntısı "Uzun saç" bölümünde).
   En az 3 sn eğik ve iki yanı da görülen 12 sn dik bölüm varsa iki model kurulur; yoksa eskisi gibi tek model.
 - Adımlardan biri olmazsa ya da saç uzunsa (kulak memesinin 35 mm altına iniyorsa) bütün videonun modeliyle devam eder.
 - Çizilen tellerin ve koyulaştırmanın gücü, saça sinen duvar aydınlığına göre: düz yatan saçta yalnız ipucu kadar.
 
 İki videoyla baştan sona denendi: yeni kişi 9 dk 19 sn, ana avatarın videosu (IMG_1183) 8 dk 38 sn. Ana avatarda arkadaki delik
-kapandı; perçem dokusu eski tek modelinkinden biraz daha yumuşak. Kitaplıktaki IMG_1183 avatarlarına dokunulmadı. Uzun saç
-gerçek bir videoyla denenmedi, telefonda denenmedi.
+kapandı; perçem dokusu eski tek modelinkinden biraz daha yumuşak. Kitaplıktaki IMG_1183 avatarlarına dokunulmadı.
+
+## Uzun saç ve yüzün modeli (23 Aralık 2026)
+
+Uzun saçlı dört videoda (IMG_1267, 1269, 1271, 1273) saç delikli ve parçalı, ikisinde yüz kaymış çıkıyordu. Nedenler ve değişenler:
+
+**Yüz.**
+- *Eğik baş.* `head_bends.py` sınırı herkes için 18°'ydi. IMG_1273'teki kişi düz bakarken de 15° ölçülüyor; bir yana dönüşü "eğik" sayılıp
+  atılıyor, kalan karelerden kurulan modelde yüz ortadan kayıyordu. Sınır artık kişinin ilk 3 saniyedeki duruşunun 10° altı (18–30° arası).
+  Yüzün görünmediği bölüm yalnız yanındaki yüz aşağı ya da öne bakıyorsa eğik sayılır; profil ve arkadan çekim artık dik bölümde kalıyor.
+- *Hangi model.* Object Capture bazen yüzün karelerini yanlış üst üste bindiriyor (çift burun kanadı, çift ağız kenarı) ve bunu bildirmiyor.
+  `tools/model_likeness.py` modeli karelerin kamerasından çizip yüzü küçük pencerelerde kareyle karşılaştırır (1: aynı). Bozuk model 0,06;
+  kısa saçlıların dik modeli 0,82–0,92. Yüz dik modelden alınır; bütün videonunki 0,03'ten çok daha iyiyse ondan.
+- *Üçüncü model.* İkisi de 0,78'in altındaysa çenenin yukarıda olduğu saniyeler de çıkarılıp yüz için bir model daha kurulur (yaklaşık 2,5
+  dakika daha). IMG_1273'te 0,70'ten 0,84'e, IMG_1271'de 0,73'ten 0,86'ya çıktı.
+
+**Saç** (`hair_from_capture.py`; uzun saç: kulak memesinin 5 cm altındaki pay %8'den çok).
+- Saçı işaretleyen resimler başın 20 cm kadar altında bitiyordu; aşağısı hiç görülmediği için saç sayılmıyor, delik deşik kesiliyordu.
+  Orası artık daha uzaktan çizilen resimlere soruluyor.
+- Başın arkasında saçın içinde duran (toka, kurdele) saçla birlikte kalır; önce kesiliyor, yerinde kafa görünüyordu.
+- Omuzda 9 mm'den dar ya da kıyafet renginde kalan parçalar atılır. Uçlar düz kesik yerine son 4 cm'de tel tel seyrelir.
+- Saç ayrımı videodaki gibi kalır; kısa yanlar için yazılmış boyama uzun saçta yalnız kenardaki 16 mm'de.
+- Kısa saçta kulak memesinin 5 cm altında "saç" kalmaz: siyah yaka, boyunda çizgiler bırakıyordu.
+
+**Deri dokusu.** Kâkül altındaki alından alınan doku tellerin gölgesini de taşıyordu, boyun benekli çıkıyordu; gücü artık en çok 0,020.
+
+Kısa saçlı üç kişide (IMG_1220, 1264, 1268) saç adımının sonucu eskisiyle aynı (en çok %0,05 piksel fark). Kalan kusurlar: IMG_1267'de saç
+çizgisinin bir yanında, modelden gelen küçük bir basamak; omuzlarda yer yer koyu parçalar. Object Capture her çalışmada biraz farklı sonuç
+verdiği için sayılar da oynar.
+
+**Telefonda (ortak C++, 23 Aralık 2026).** Uzun saçlı dört avatarın arkası keldi: arkadan çekilen kareler hiç kullanılmıyordu.
+- *Kareler.* `avc_film_choose_top` yüzün görünmediği kareleri ikiye ayırır: baş eğik (sınır kişinin duruşuna göre) ve baş yana ya da arkaya dönük.
+  İkisi toplam 40 kare. `avc_film_choose_links` aralarına en çok 200 bağ karesi seçer (0,2 sn'de bir, yüzün kaybolduğu anda 0,1): 0,8 sn arayla
+  bir kareden ötekine 10–30 ortak nokta kalıyordu, 0,2 sn arayla 110–650. Bağ karesinin resmi tutulmaz, yalnız noktaları (0,4 MB).
+- *Kameralar* (`head_track.cpp`). Zincir takılınca o ana kadarkiler birlikte çözülüp yeniden denenir; başlangıç, en çok ortak noktası olan
+  kameradan; yandan ve arkadan kareler videonun başındaki yan karelerle de eşleştirilir. Merceğin ilk tahmini kareleri yerleştiremezse
+  üç başka tahmin denenir (IMG_1269: 48 karenin 19'u yerine 45'i).
+- *Saç.* Uzun saçın yüzeyi bütün yönlerden ölçülür (tepe için eğik baştan 6 kare); hiç görülmeyen yere saç çizilir, kel kalmaz.
+- *IMG_1270* üç kareli yola, saçsız düşüyordu: dönüş 20–26° yukarıdan çekilmiş, kod önden kare bulamıyordu. Artık başka yükseklikler de
+  denenir; vazgeçilirse nedeni avatarın `timings.json` dosyasına yazılır.
+- *Kapalı gözler* (IMG_1269): göz küresi kapağın önüne taşınca kapak ölçüsü değişmiyor, en yüksek kapanma veriliyordu; öyleyse ölçü kullanılmaz.
+
+Altı videoda önce `make_cli` ile Mac'te, 24 Aralık'ta iPhone 16'da denendi (`-process`, arka arkaya). Altısı da bütün videodan ve saçlı çıktı;
+uygulama kapanmadı (bellek ayrıca ölçülmedi). Tepeden ve arkadan yerleşen kareler ve toplam süre (parantezde önceki sürüm):
+
+| Video | Kareler | Süre |
+|---|---|---|
+| IMG_1267 | 38/38 | 252 sn (201) |
+| IMG_1268 | 33/39 | 223 sn (199) |
+| IMG_1269 | 18/40 | 215 sn (85) |
+| IMG_1270 | 31/39 | 196 sn (önce üç kareli yola düşüyordu) |
+| IMG_1271 | 39/39 | 325 sn (211) |
+| IMG_1273 | 38/38 | 283 sn (194) |
+
+Önceki süreler uygulamanın ekranından, yenileri ekransız ve arka arkaya alındı; fark yaklaşıktır.
+
+**Kurdele, saç uçları, tam boy (24 Aralık 2026, ortak C++).**
+- *Kurdele.* Yüz ayırıcısı saça takılanı "kıyafet" ya da "diğer" sayıyor, maskeden düşüyordu. `avc_maker_add` artık bu iki sınıfı da alır: saça
+  yapışık, tene değmeyen, saçın üst yarısındaki küçük parça saçla birlikte kalır (`with_worn`). Çok koyu ve nötr renge saçın tonu verilmez;
+  siyah kurdele kahverengiye dönüyordu.
+- *Tam boy.* Sırta inen saç omuzda bitiyordu: önden bakan karelerde önünde kıyafet var, yüzey ölçümü orayı boşluk sayıp kesiyordu. Kıyafetin olduğu
+  piksel artık "bilinmiyor" (`AVC_SCAN_COVERED`), yalnız uzun saçın ölçümünde.
+- *Turun kapanması* (`close_round`). Koyu, düz saçta izlenen noktaların bir kısmı kamerayla kayan parıltı; IMG_1269'da arkadan dolaşan tur 25–40° eksik
+  kalıyor, son kareler yanlış yere oturuyordu. Turun sonu, videonun başındaki aynı yanı gören karelerle eşleştirilip fark bütün tura dağıtılır. Yalnız
+  6°'den büyük ve küçük bir düzeltmeden belirgin iyi (1,4 kat nokta) olunca. Altı videodan yalnız bunda devreye giriyor.
+- *Yamalar ve uçlar.* Hiçbir karenin görmediği, kenarı açık yüzey atılır (alında ve uçlarda düz renkli pullar bırakıyordu); saçla çevriliyse doldurulur.
+  Saça değmeyen küçük adalar atılır. Uçlar, altında gerçekten saç kalmayan yerde son 3 cm'de tel tel seyrelir.
+- Uzun saçın parçası 48.000 üçgen (kısa saçta 36.000).
+- iPhone 16'da altı video yeniden yapıldı: IMG_1267 312 sn, 1268 242, 1269 292, 1270 286, 1271 396, 1273 331 (arka arkaya, telefon sıcakken). Uygulama
+  kapanmadı; bellek ayrıca ölçülmedi. Kalan: IMG_1267'de alında, saça bitişik küçük bir çıkıntı ve omuzda dağınık parçalar; kıvırcık uçlarda yer yer
+  delik. Android derleniyor, telefonda denenmedi.
+
+**Hızlandırma (24 Aralık 2026, ortak C++).** iPhone 16, aynı altı video, `-process`, arka arkaya:
+
+| Video | Önce | Şimdi |
+|---|---|---|
+| IMG_1267 | 311 sn | 88 sn |
+| IMG_1268 | 241 sn | 88 sn |
+| IMG_1269 | 291 sn | 100 sn |
+| IMG_1270 | 286 sn | 117 sn |
+| IMG_1271 | 396 sn | 160 sn |
+| IMG_1273 | 331 sn | 141 sn |
+
+- *Derinlik eşleştirme* (`head_scan.cpp`, sürenin çoğu). Her deneme için beş komşu kareye de bakılıyordu; erken vazgeçme kuralı hiç işlemiyordu
+  (ortalama 4,96 kare). Artık her piksel en iyi üç komşusunu hatırlar, önce onlara bakılır, tutmayan düzlem hemen bırakılır. Örnekleme NEON ile
+  dörder dörder; tam boyda piksellerin yarısı hesaplanır, kalanı komşularından seçer. Mac'te bu adım 3,3 kat hızlı. Ölçülen yerlerde yüzey, rastgele
+  başlangıcı değiştirmek kadar oynuyor (IMG_1220'de ortanca 0,04–0,06 mm); fark yalnız hiçbir karenin görmediği arka duvarda.
+- *İki yüzey, tek derinlik* (`avc_scan_memory`). Saçın yüzeyi, başınkiyle ortak karelerin derinliğini yeniden hesaplamaz (48 karenin 20'si, 32'nin 17'si).
+- *Kameralar.* Deri yamalarının arandığı yerler tam piksel aralıklı: örnek örnek, bütün yerler birden hesaplanır. Nokta eşleştirme `udot` ile (işlemcide yoksa eski yol).
+- *Köprü.* Yüzü görünen ama yerleşemeyen kareler, zincir tıkanınca araya alınır (IMG_1268'de bir nokta eksik diye altı kare düşüyordu). Baştan alınınca
+  IMG_1269'u bozdu; onun için yalnız tıkanınca.
+- *İplikler.* Deri dokusunun işleri küçük parçalara bölündü: telefonun çekirdekleri eşit hızda değil.
+- *Denendi, bırakıldı.* Uzak kare çiftlerine önce en güçlü 900 noktayla bakmak: IMG_1271'in arkasını açtı (39 karenin 13'ü), geri dönüşlü hâli de
+  kazandırdığından çok harcadı.
+- *Kalan.* IMG_1269'da arkaya dönüş tek bir yerleşmiş kareyle başlıyor; birkaç kare farklı seçilince zincir o noktada kuruluyor ya da hiç kurulmuyor
+  (Mac'te ara karelerin %12'si atılınca üç denemenin ikisinde koptu; eski kod da aynı yerde kopuyor). Bu turda telefonda 40 karenin 18'i yerleşti (önce 27),
+  kurdelenin ortasında çizilmiş saç var. Bilinen nokta sınırını 18'den 14'e indirmek işe yaramadı. Android telefonda denenmedi, bellek ölçülmedi.
 
 ## Islak göz (15 Aralık 2026)
 
@@ -4857,6 +4952,23 @@ fazla kalkıyordu. IMG_1220, 11 klip:
 - **Sınır.** Milimetreler IMG_1220'de ölçüldü ve ayar dosyasında sabit. Şablon ortak olduğu için başka avatarda yakın olması beklenir, ölçülmedi.
   Gülümseme ve elle verilen değerler sınırlanmaz. `mouthFunnel`'ın ortalaması 0,20'den 0,12'ye indi: "o" ve "u"da dudak biraz daha az öne çıkıyor.
 - **Video:** `out/speech_models/tcb3/dis/disler_once_sonra.mp4` (`speech_compare_video.py ... --before <eski ayar dosyası> --mouth`).
+
+**Dudak dişin üstüne iniyor (24 Aralık 2026).** Dişler hâlâ hemen her kelimede fazla görünüyordu (kullanıcı). Yukarıdaki sınır yalnız dudağı kaldıran
+şekilleri kısabiliyor; IMG_1220'de dudak hiç kalkmasa da dişin 3,2 mm'si açıkta. `avc_controller_set_speech_teeth` (`control.cpp`) konuşma katmanında
+ağız açıldıkça üst dudağı dinlenme yerinin de altına indirir (`mouthUpperUp` en çok 2,5 mm karşılığı eksiye iner), kaybolan açıklığı çene verir. 1 mm'ye
+kadar dokunmaz, 2,4 mm'ye yumuşakça yaklaşır. Sayılar her avatarda çizicinin ölçtüğüdür (`upperTeeth`, `lipOpening`), sabit değil.
+
+| 11 klip, ağız açıkken | Dinlenirken açık diş | Görünen üst diş, ortalama | En çok | Ağzı doldurma payı |
+|---|---|---|---|---|
+| IMG_1220 | 3,2 mm | 3,8 → 2,1 mm | 5,5 → 3,0 mm | %83 → %51 |
+| IMG_1183 | 1,6 mm | 2,8 → 2,0 mm | 4,6 → 2,3 mm | %63 → %47 |
+| IMG_1271 | 2,0 mm | 3,3 → 2,1 mm | 5,1 → 2,7 mm | %72 → %51 |
+| IMG_1269 | 0,4 mm | 1,9 → 1,6 mm | 3,9 → 2,3 mm | %42 → %36 |
+| IMG_1267 | 0,5 mm | 2,0 → 1,7 mm | 4,4 → 2,5 mm | %45 → %39 |
+
+- Dudakların kapanması ve ağız açıklığı değişmiyor. Gülümseme, duygular ve canlı kamera dişi önceki gibi gösterir. Üç uygulamada ve video çıktısında aynı.
+- Çizicinin `export` satırı bu ölçüleri `doses.txt`'ye de yazar; `speech_cli`'ye sekizinci değişken olarak verilir.
+- Video: `out/speech_models/tcb3/dis2/on_disler_once_sonra.mp4` (`speech_compare_video.py ... --mouth --uncovered`).
 
 ## Avatar 3B dosya olarak, blendshape'leriyle (`tools/export_avatar_glb.py`, 18 Aralık 2026)
 
@@ -6179,8 +6291,8 @@ ${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8
 - **Yerleştirme** (`filament_renderer/body.h`, `fit`). Beden, kişinin boynuna ve omuzlarına göre taşınıp ölçeklenir. Ellerin rengi kafanın cildinden alınır.
 - **Görünüm.** İş dosyasında `body <klasör>` ve `shot face|half|whole [kat]`. `body` satırı yoksa çizim eskisiyle aynıdır.
 - **Mac uygulaması.** "Beden" kartı (`ios-capture/Sources/Studio/BodyCard.swift`): eklemler, elin çiziminden seçilen parmaklar, sekiz el
-  duruşu, altı beden duruşu, hareketler. iPhone ve Android'de henüz gösterilmiyor; oralarda `assets/core/body` ile `body` ve `ground`
-  malzemelerinin pakete eklenmesi gerekir.
+  duruşu, altı beden duruşu, hareketler. iPhone'da da var (24 Aralık 2026; yürüyüş ve zıplama düğmeleri olmadan). Android'de yok: orada
+  `assets/core/body` ile `body` ve `ground` malzemelerinin pakete eklenmesi gerekir.
 
 ### Hareketler
 
@@ -6275,5 +6387,20 @@ bunlarda zemin, duvar ve eşya var, avatar içinde yürüyor ve gölgesi zemine 
   (`room`); yer kalmayınca mercek genişler. `Renderer::setDistance` uzaklığı avatarı yeniden yüklemeden değiştirir.
 - **Mac uygulaması.** "Sahne" kartında resimli seçim. Mekân seçilince beden kapalıysa Tam boy açılır. Işık kartında yön ve yükseklik avatarın
   ışığını ve gölgesini çevirir; dokuya işlenmiş güneş yerinde kalır. Şiddet, renk ve oda ışığı mekânı da değiştirir.
-- **Telefonlar.** Beden orada olmadığı için mekânlar da yok.
+- **iPhone (24 Aralık 2026).** Beden ve beş mekân uygulamada ("Sahne" ve "Beden" kartları). Yürütme yok: avatar yerinde durur, kamera onun çevresinde döner.
+  - *Kamera* (`Studio/OrbitCamera.swift`, `Renderer::setOrbit`). Bir parmak çevirir (yana sınırsız, yukarı 62°), iki parmak yaklaştırır, çift dokunma sıfırlar.
+    Hareket yumuşatılır, bırakınca biraz sürüp durur. Tam boyda yaklaştıkça bakış gövdenin ortasından yüze kayar. Duvara gelirken kamera
+    sarsılmadan içeri çekilir. Elle çevrilince kendi salınımı durur. Konuşma videosu da o açıdan çizilir.
+  - *Paket.* `body`, `ground`, `place`, `placeleaf` malzemeleri `matc -p mobile -a metal` ile derlenir. `place.mat` oda koordinatlarını `highp` tutar.
+    Uygulama 639 MB; 410 MB'ı mekân dosyaları. Mekân 0,8–1,3 saniyede yüklenir. Bellek 800–880 MB (mekânsız, bedensiz 500 MB).
+  - *Hız.* İlk hâli serin telefonda 60 kare/sn, ısınınca 28–40'tı. Instruments kare süresinin yarısının köşe işlemede geçtiğini gösterdi: 32 kumaş kıvrımı
+    ekran kartında her köşe için her karede toplanıyordu. Artık işlemcide, yalnız duruş değişince ve yalnız etkin olanlar (`foldBody`); resim en çok
+    1/255 farklı. Köşe yükü (gölge bulanıklaştırmasına oranla) 5,2'den 1,3'e indi. Mekân bloklara bölündü, ekranda olmayan çizilmez; saçın ince
+    kenar geçişi uzaktan atlanır (`hairEdges`).
+  - `adapt <pay>`: kart yetişemezse resim genişliğinin bu payına kadar az piksel çizilip büyütülür (telefonda 0,6). `shadowmap <kenar>`: gölge haritası (telefonda 2048).
+    Isınmış telefonda, kamera dönerken ve avatar konuşurken çoğunlukla 55–60 kare/sn, genişliğin %60–100'ü çizilerek.
+  - *Eksik.* Gece sokağının karşı tarafı yapılmamış: kamera arkaya dönünce yalnız gökyüzü görünür.
+  - Denetim (kamera açılmadan): `-open speak -scene kafe -bodyView whole -orbit 140,5,1 -snap 6` ekranı `tmp/snap_6.png`'ye yazar; `-orbit round` sürekli
+    döndürür; `-job "shine 0;msaa 1"` çiziciye satır ekler; `-drawlog` hızı ve çizilen genişliği yazar.
+- **Android.** Beden ve mekânlar yok.
 - **Denetim.** `tests/run.py --only "3D place"`: dosyalar tam mı, yürüdüğü alanda eşya var mı, çizim çıkıyor mu.
