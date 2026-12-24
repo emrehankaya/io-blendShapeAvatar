@@ -451,43 +451,131 @@ int avc_film_choose_round(const avc_film_frame* frames, int count, int most, int
     return int(picked.size());
 }
 
-int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen) {
-    if (count < 1 || most < 1) return 0;
-    const float DOWN = -18, ASIDE = 50;
-    const double PAD = 0.5;
-    auto down = [&](int i) { return frames[i].face.pitch < DOWN; };
-    std::vector<char> bent(size_t(count), 0);
+enum { SHOWN, BENT, AWAY };             // the face is there; the head is bent down; no face, and the head is turned away
+static std::vector<char> kinds_of(const avc_film_frame* given, int count) {
+    // A face that is there for less than half a second between two stretches without one is none: curls or a collar at the back of the head.
+    std::vector<avc_film_frame> frames(given, given + count);
     for (int i = 0; i < count;) {
-        if (frames[i].found) { bent[size_t(i)] = down(i); ++i; continue; }
+        if (!given[i].found) { ++i; continue; }
         int end = i;
-        while (end < count && !frames[end].found) ++end;
-        // Without a face the head is bent when it was before or after, or when it had not been turned away. (A few lost frames are only that.)
-        bool is = false;
-        for (int k : {i - 1, end}) if (k >= 0 && k < count) is = is || down(k) || std::fabs(frames[k].face.yaw) < ASIDE;
-        if (is && end - i >= 5) std::fill(bent.begin() + i, bent.begin() + end, 1);
+        while (end < count && given[end].found) ++end;
+        if (i > 0 && end < count && given[end - 1].seconds - given[i].seconds < 0.45) for (int k = i; k < end; ++k) frames[size_t(k)].found = 0;
         i = end;
     }
-    std::vector<std::pair<double, double>> runs;
-    for (int i = 0; i < count; ++i) if (bent[size_t(i)]) {
-        const double a = std::max(frames[i].seconds - PAD, frames[0].seconds), b = std::min(frames[i].seconds + PAD, frames[count - 1].seconds);
-        if (!runs.empty() && a <= runs.back().second + 1) runs.back().second = b; else runs.push_back({a, b});
+    // How the person holds the head when looking ahead: the middle of the first three seconds that show it so. (tools/head_bends.py)
+    std::vector<float> ahead;
+    double since = 0;
+    for (int i = 0; i < count; ++i) if (frames[size_t(i)].found && std::fabs(frames[size_t(i)].face.yaw) < 12) {
+        if (ahead.empty()) since = frames[size_t(i)].seconds;
+        if (frames[size_t(i)].seconds > since + 3) break;
+        ahead.push_back(frames[size_t(i)].face.pitch);
     }
-    runs.erase(std::remove_if(runs.begin(), runs.end(), [](const std::pair<double, double>& r) { return r.second - r.first < 2; }), runs.end());      // a nod is no bend
-    double all = 0;
-    for (auto& r : runs) all += r.second - r.first;
-    if (all < 3) return 0;
-    const double step = std::max(0.35, all / most);
+    float rest = -8;
+    if (ahead.size() >= 5) { std::nth_element(ahead.begin(), ahead.begin() + long(ahead.size() / 2), ahead.end()); rest = ahead[ahead.size() / 2]; }
+    const float DOWN = std::min(std::max(rest - 10, -30.0f), -18.0f);
+    const double BESIDE = 1.5;
+    auto down = [&](int i) { return frames[size_t(i)].face.pitch < DOWN; };
+    // Whether the faces beside a stretch without one lead to a bent head: they look down, or ahead without the chin raised.
+    auto leads_down = [&](int from, int way) {
+        int first = -1;
+        bool any = false;
+        for (int i = from; i >= 0 && i < count && std::fabs(frames[size_t(i)].seconds - frames[size_t(from)].seconds) < BESIDE; i += way) {
+            if (!frames[size_t(i)].found) continue;
+            if (first < 0) first = i;
+            any = any || down(i);
+        }
+        if (first < 0) return false;
+        const float yaw = std::fabs(frames[size_t(first)].face.yaw);
+        return (any && yaw < 50) || (yaw < 30 && frames[size_t(first)].face.pitch < rest + 8);
+    };
+    std::vector<char> kind(size_t(count), SHOWN);
+    for (int i = 0; i < count;) {
+        if (frames[size_t(i)].found) { kind[size_t(i)] = down(i) ? BENT : SHOWN; ++i; continue; }
+        int end = i;
+        while (end < count && !frames[size_t(end)].found) ++end;
+        if (end - i >= 5) std::fill(kind.begin() + i, kind.begin() + end, char(leads_down(i - 1, -1) || leads_down(end, 1) ? BENT : AWAY));      // (a few lost frames are only that)
+        i = end;
+    }
+    return kind;
+}
+
+int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen) {
+    if (count < 1 || most < 1) return 0;
+    const double PAD = 0.5;
+    const std::vector<char> kind = kinds_of(frames, count);
+    // The stretches of a kind. A nod is no bend; one who turns the head between two bends has not lifted it.
+    using Runs = std::vector<std::pair<double, double>>;
+    auto runs_of = [&](int which, double pad, double bridge, double least) {
+        Runs runs;
+        for (int i = 0; i < count; ++i) if (kind[size_t(i)] == which) {
+            const double a = std::max(frames[i].seconds - pad, frames[0].seconds), b = std::min(frames[i].seconds + pad, frames[count - 1].seconds);
+            if (!runs.empty() && a <= runs.back().second + bridge) runs.back().second = b; else runs.push_back({a, b});
+        }
+        runs.erase(std::remove_if(runs.begin(), runs.end(), [&](const std::pair<double, double>& r) { return r.second - r.first < least; }), runs.end());
+        return runs;
+    };
+    auto length = [](const Runs& runs) { double all = 0; for (auto& r : runs) all += r.second - r.first; return all; };
+    Runs bent = runs_of(BENT, PAD, 5, 2), away = runs_of(AWAY, 0, 0.25, 0.5);
+    if (length(bent) < 3) bent.clear();
+    auto inside = [](const Runs& runs, double t) { return std::any_of(runs.begin(), runs.end(), [&](const std::pair<double, double>& r) { return t >= r.first && t <= r.second; }); };
+    // Where the head is turned away the camera goes on round it: a frame every ten degrees or so, but at least a third for the top.
+    const double seconds_away = length(away), seconds_bent = length(bent);
+    const int for_away = std::min(seconds_bent > 0 ? most * 2 / 3 : most, int(seconds_away / 0.5));
+    const double step_bent = std::max(0.35, seconds_bent / std::max(most - for_away, 1)), step_away = std::max(0.5, seconds_away / std::max(for_away, 1));
     int n = 0;
     double last = -1e9;
     for (int i = 0; i < count && n < most; ++i) {
         const double t = frames[i].seconds;
-        if (t < last + step - 1e-6 || std::none_of(runs.begin(), runs.end(), [&](const std::pair<double, double>& r) { return t >= r.first && t <= r.second; })) continue;
+        const bool is_bent = inside(bent, t), is_away = !is_bent && inside(away, t);
+        if ((!is_bent && !is_away) || t < last + (is_bent ? step_bent : step_away) - 1e-6) continue;
         bool free = true;
         for (int k = 0; k < taken_count; ++k) free = free && std::fabs(frames[taken[k]].seconds - t) >= 0.15;
         if (!free) continue;
         chosen[n++] = i;
         last = t;
     }
+    return n;
+}
+
+int avc_film_choose_links(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen) {
+    if (count < 1 || most < 1) return 0;
+    const std::vector<char> kind = kinds_of(frames, count);
+    const double ROUND = 2.0;           // the last faces before the head is turned away, too: there the chain begins
+    std::vector<double> away, turns;
+    for (int i = 0; i < count; ++i) {
+        if (kind[size_t(i)] == AWAY) away.push_back(frames[i].seconds);
+    }
+    for (int i = 0; i < count;) {               // (where the face comes and goes within a second it is not being lost)
+        if (kind[size_t(i)] != AWAY) { ++i; continue; }
+        int end = i;
+        while (end < count && kind[size_t(end)] == AWAY) ++end;
+        if (frames[end - 1].seconds - frames[i].seconds > 1) for (int k : {i, end}) if (k > 0 && k < count) turns.push_back(frames[k].seconds);
+        i = end;
+    }
+    auto beside = [](const std::vector<double>& of, double t, double by) { return std::any_of(of.begin(), of.end(), [&](double at) { return std::fabs(at - t) < by; }); };
+    // Every fifth of a second, and every tenth where the face is just being lost: there the person still moves, and quickly.
+    // When that is too many they are taken further apart, the still parts first: the chain has to come all the way round.
+    std::vector<int> picked;
+    for (int wider = 0; wider < 60; ++wider) {
+        const double still = 0.2 + 0.1 * ((wider + 1) / 2), quick = 0.1 + 0.1 * (wider / 2);        // (the video is looked at ten times a second)
+        picked.clear();
+        double last = -1e9;
+        for (int i = 0; i < count; ++i) {
+            const double t = frames[i].seconds;
+            bool free = true;
+            for (int k = 0; k < taken_count; ++k) {
+                const double at = frames[taken[k]].seconds;
+                if (at <= t) last = std::max(last, at);
+                free = free && std::fabs(at - t) >= 0.08;
+            }
+            if (!free || !beside(away, t, ROUND) || t < last + (beside(turns, t, 1.5) ? quick : still) - 0.01) continue;
+            picked.push_back(i);
+            last = t;
+        }
+        if (int(picked.size()) <= most) break;
+    }
+    const int n = std::min(int(picked.size()), most);
+    std::copy(picked.begin(), picked.begin() + n, chosen);
     return n;
 }
 

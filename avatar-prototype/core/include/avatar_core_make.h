@@ -24,15 +24,22 @@ void avc_maker_free(avc_maker* maker);
 // Adds a frame (what is needed of it is copied). May be called from several threads at once, and with the frames in any order:
 // they are put in the order of their seconds before the avatar is made. pixels: upright, red green blue first, `channels` (3 or 4; -4: blue green red first, as
 // Apple's video pictures are) bytes a pixel, `row_bytes` a row.
+// clothes, others: the segmenter's two further classes, or NULL: what is worn in the hair (a bow, a clip) is among them and stays with the hair.
 // landmarks: AVC_LANDMARKS x 2, pixels. hair, body, face: how surely each cell is hair, skin of the body and skin of the
 // face (the phones' segmenter), mask_width x mask_height each. All frames are of one size. sharpness: avc_measure_photo's.
 // seconds: when in the video. landmarks NULL: a frame that shows no usable face, taken while the head is bent down to show
-// its top (avc_film_choose_top): only the hair is made with it.
+// its top, or turned away (avc_film_choose_top): only the hair is made with it.
 // eyes: MediaPipe's eyeLookDown, eyeLookUp and eyeBlink in this frame, each the mean of both eyes' (they say whether the person looks
 // into the lens with open eyes: how far the avatar's lids rest is read from such frames), or NULL when they are not known.
 // Some fifty frames that see the head from as many sides as the video has (avc_film_choose_spread). Returns 0, or 1.
 int avc_maker_add(avc_maker* maker, const unsigned char* pixels, int width, int height, int channels, int row_bytes, const float* landmarks,
-                  const float* hair, const float* body, const float* face, int mask_width, int mask_height, float sharpness, double seconds, const float* eyes);
+                  const float* hair, const float* body, const float* face, const float* clothes, const float* others, int mask_width, int mask_height,
+                  float sharpness, double seconds, const float* eyes);
+
+// A frame between two of those that show no face (avc_film_choose_links): nothing of its picture is kept but the points of detail by
+// which the camera is followed from one to the next (some 0.4 MB). As avc_maker_add otherwise.
+int avc_maker_add_link(avc_maker* maker, const unsigned char* pixels, int width, int height, int channels, int row_bytes,
+                       const float* hair, const float* body, const float* face, const float* clothes, const float* others, int mask_width, int mask_height, double seconds);
 
 // A further frame that sees the face from straight on (avc_film_choose_ahead), for the lids alone: among the frames of all sides there may
 // be too few of them. landmarks and eyes as above. May be called from several threads at once.
@@ -75,6 +82,7 @@ typedef struct {
     int teeth_frames;               // that showed the teeth
     double teeth_mm[2];             // how much of the upper and of the lower front teeth the gums leave bare; 0: too few frames, the usual
     double seconds[AVC_MAKE_STEPS];
+    int away_placed;                // of top_placed, the frames that show the head from its side or from behind
 } avc_make_report;
 
 // Makes the avatar in out_dir (as avc_write_avatar does, with the eyes and the skin's grain). points, when not NULL, receives

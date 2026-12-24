@@ -11,6 +11,7 @@ enum HeadMaker {
     static let frames = 48
     static let topFrames = 40
     static let teethFrames = 24, lidFrames = 16
+    static let linkFrames = 200                         // between those of the head turned away: only points of detail are kept of them
     private static let lanes = 3                        // frames read side by side, each with its own reader and models
     private static let mostSide = 1080.0                // a frame's shorter side at most
 
@@ -36,6 +37,9 @@ enum HeadMaker {
         guard count >= 12 else { throw AvatarPipeline.Failure.message("başın çevresini gören \(count) kare var") }
         var above = [Int32](repeating: 0, count: topFrames)
         let aboveCount = Int(avc_film_choose_top(looked.frames, Int32(looked.frames.count), chosen, Int32(count), Int32(topFrames), &above))
+        let taken = Array(chosen.prefix(count)) + Array(above.prefix(aboveCount))
+        var between = [Int32](repeating: 0, count: linkFrames)
+        between.removeLast(linkFrames - Int(avc_film_choose_links(looked.frames, Int32(looked.frames.count), taken, Int32(taken.count), Int32(linkFrames), &between)))
         let picks = (chosen.prefix(count).map { (frame: all[Int($0)], top: false) } + above.prefix(aboveCount).map { (frame: looked.frames[Int($0)], top: true) })
             .sorted { $0.frame.seconds < $1.frame.seconds }
         // Of these one picture each: the face from straight on, for how far the eyes are open, and the teeth bared.
@@ -70,6 +74,12 @@ enum HeadMaker {
                 for n in stride(from: lane, to: single.count, by: lanes) where !state.failed {
                     try autoreleasepool { try tools.glance(reader: reader, at: looked.frames[Int(single[n].0)].seconds, teeth: single[n].1, width: width, to: maker) }
                 }
+                for n in stride(from: lane, to: between.count, by: lanes) where !state.failed {
+                    try autoreleasepool {
+                        guard let ready = try tools.read(reader: reader, at: looked.frames[Int(between[n])].seconds, top: true, width: width, about: 0.03) else { return }
+                        state.link(ready)
+                    }
+                }
             } catch { state.fail(error) }
         }
         if let error = state.error { throw error }
@@ -93,14 +103,14 @@ enum HeadMaker {
         let failed = withExtendedLifetime(told) { avc_maker_make(maker, template, resources, folder.path, &options, nil, &report, &error, error.count) }
         guard failed == 0 else { throw AvatarPipeline.Failure.message(String(cString: error)) }
         for (name, seconds) in zip(["Kameranın yerini bulma (\(report.placed) kare)", "Başın yüzeyini ölçme (\(report.surface_views) kare)", "Yüz şeklini oturtma", "Cilt dokusu (\(report.skin_views) kare)",
-                                    report.top_placed > 0 ? "Saç (tepe için \(report.top_placed) kare)" : "Saç"],
+                                    report.top_placed > 0 ? "Saç (tepe ve arka için \(report.top_placed) kare)" : "Saç"],
                                    [report.seconds.0, report.seconds.1, report.seconds.2, report.seconds.3, report.seconds.4]) { outcome.stages.append(.init(name: name, seconds: seconds)) }
         clock = CFAbsoluteTimeGetCurrent()
         print(String(format: "HEAD %d of %d frames placed, %.2f px, focal %.0f; surface from %d, %d vertices; face %.2f mm from it, ears %.2f and %.2f; skin from %d, %.0f%% covered",
                      report.placed, report.frames, report.camera_error, report.focal, report.surface_views, report.surface_vertices, report.surface_mm, report.ears_mm.0, report.ears_mm.1,
                      report.skin_views, 100 * report.coverage))
-        print(String(format: "HAIR %@, %d triangles; %d of %d frames of the bent head placed, %.2f px", report.hair == 2 ? "whole" : report.hair == 1 ? "without a cap" : "none",
-                     report.hair_triangles, report.top_placed, report.top_frames, report.top_error))
+        print(String(format: "HAIR %@, %d triangles; %d of %d frames without a face placed, %.2f px (%d of the head turned away)", report.hair == 2 ? "whole" : report.hair == 1 ? "without a cap" : "none",
+                     report.hair_triangles, report.top_placed, report.top_frames, report.top_error, report.away_placed))
         print(String(format: "LIDS %.3f open in %d frames (%d look into the lens), the avatar's %.3f: %.2f of the blink at rest; TEETH in %d frames, bare %.1f and %.1f mm", report.eyes_person, report.eye_frames,
                      report.looking, report.eyes_avatar, report.lids, report.teeth_frames, report.teeth_mm.0, report.teeth_mm.1))
         try state.save(to: session, film: film, focal: report.focal)
@@ -156,16 +166,16 @@ enum HeadMaker {
             }
         }
 
-        func read(reader: VideoReader, at: Double, top: Bool, width: Int) throws -> Ready? {
+        func read(reader: VideoReader, at: Double, top: Bool, width: Int, about: Double = 0.05) throws -> Ready? {
             var best: (picture: CVPixelBuffer, points: [Float]?, eyes: [Float]?, score: Float, seconds: Double)?
-            try reader.read(from: at - 0.05, to: at + 0.05, width: width) { picture, seconds in
+            try reader.read(from: at - about, to: at + about, width: width) { picture, seconds in
                 if top {
                     let sharp = HeadMaker.sharpness(picture)
                     if sharp > (best?.score ?? -1) { best = (picture, nil, nil, sharp, seconds) }
                 } else if let look = faces.look(picture), let quality = VideoFrames.measure(picture, look.points), quality.score > (best?.score ?? -1) { best = (picture, look.points, look.eyes, quality.score, seconds) }
                 return true
             }
-            guard let best, let masks = try segmenter.segment(image: MPImage(pixelBuffer: best.picture)).confidenceMasks, masks.count > 3 else { return nil }
+            guard let best, let masks = try segmenter.segment(image: MPImage(pixelBuffer: best.picture)).confidenceMasks, masks.count > 5 else { return nil }
             return Ready(picture: best.picture, points: best.points, eyes: best.eyes, masks: masks, score: best.score, seconds: best.seconds)
         }
     }
@@ -191,7 +201,17 @@ enum HeadMaker {
             guard let base = CVPixelBufferGetBaseAddress(ready.picture)?.assumingMemoryBound(to: UInt8.self) else { return }
             let m = ready.masks
             if avc_maker_add(maker, base, Int32(CVPixelBufferGetWidth(ready.picture)), Int32(CVPixelBufferGetHeight(ready.picture)), -4, Int32(CVPixelBufferGetBytesPerRow(ready.picture)), ready.points,
-                             m[1].float32Data, m[2].float32Data, m[3].float32Data, Int32(m[1].width), Int32(m[1].height), ready.score, ready.seconds, ready.eyes) == 0 { locked { added += 1 } }
+                             m[1].float32Data, m[2].float32Data, m[3].float32Data, m[4].float32Data, m[5].float32Data, Int32(m[1].width), Int32(m[1].height), ready.score, ready.seconds, ready.eyes) == 0 { locked { added += 1 } }
+        }
+
+        /// A frame between two of those that show no face: the camera is followed over it, and its picture is not kept.
+        func link(_ ready: Ready) {
+            CVPixelBufferLockBaseAddress(ready.picture, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(ready.picture, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(ready.picture)?.assumingMemoryBound(to: UInt8.self) else { return }
+            let m = ready.masks
+            _ = avc_maker_add_link(maker, base, Int32(CVPixelBufferGetWidth(ready.picture)), Int32(CVPixelBufferGetHeight(ready.picture)), -4, Int32(CVPixelBufferGetBytesPerRow(ready.picture)),
+                                   m[1].float32Data, m[2].float32Data, m[3].float32Data, m[4].float32Data, m[5].float32Data, Int32(m[1].width), Int32(m[1].height), ready.seconds)
         }
 
         func save(to session: URL, film: FilmInfo, focal: Double) throws {

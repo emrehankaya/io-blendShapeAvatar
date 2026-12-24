@@ -45,6 +45,8 @@ MOTTLE_MM = 14.0     # the blotches: between GRAIN_MM and this
 MOTTLE_PATCH_MM = 30.0
 MOTTLE_GAIN = 0.15   # of the forehead's blotches: they also hold its light and its lines; at full strength the neck
                      # came out spotted, and at 0.3 the user still saw stains
+MOST_GRAIN = 0.020   # (log) no plain skin's grain is stronger (0.011 to 0.020 on ten people). Under a fringe the forehead carries the locks'
+                     # shadows, twice as strong, and the neck came out mottled
 INSIDE_MM = 8.0      # how far inside the plain forehead the grain is taken: away from the brows and the hairline
 
 
@@ -267,6 +269,9 @@ def main():
         calm = np.argsort([float((g @ np.array([0.2126, 0.7152, 0.0722], np.float32)).std()) for g in samples])
         samples = [samples[i] for i in calm[:max(20, int(0.6 * len(samples)))]]
         strength = float(np.mean([s.std() for s in samples]))
+        if strength > MOST_GRAIN:
+            samples = [s * (MOST_GRAIN / strength) for s in samples]
+            strength = MOST_GRAIN
         tile = grain_tile(samples, 1024, rng)
         samples = [tile[y:y + p, x:x + p] for y, x in rng.integers(0, 1024 - p, size=(400, 2))]
         # The blotches: the same, a band coarser, on a picture four times smaller.

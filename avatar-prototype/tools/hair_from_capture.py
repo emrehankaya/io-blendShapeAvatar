@@ -310,20 +310,26 @@ def lay_by_surface(lay: Lay, v: np.ndarray, tris: np.ndarray, tpl, points: np.nd
     return lay, face
 
 
-def seen_as(laid: np.ndarray, normals: np.ndarray, item: DrawItem, middle: np.ndarray, classes: tuple, shown: Path | None = None):
+def seen_as(laid: np.ndarray, normals: np.ndarray, item: DrawItem, middle: np.ndarray, classes: tuple, shown: Path | None = None, below: bool = False):
     """What the segmenter (the phones' model) takes each of the laid-on model's vertices for: pictures of the model from
     all round are marked, and a vertex takes the mean of what the pictures that see it say. One row of scores (0..1)
     for each of `classes` (1 hair, 2 the body's skin, 3 the face's skin), and how much each vertex was seen.
-    shown: a picture of the first class marked on six of the views, for looking at."""
+    shown: a picture of the first class marked on six of the views, for looking at.
+    below: the pictures end some 20 cm under the head's middle. Long hair goes on under them; what none of them saw is asked again of
+    pictures from further away, which show the head and the shoulders. (Unseen it counted as no hair, and the hair ended in rags.)"""
     total, weight = np.zeros((len(classes), len(laid))), np.zeros(len(laid))
-    views = [(yaw, pitch) for pitch in (-15, 10, 35, 60) for yaw in range(0, 360, 20)] + [(0, 88), (180, 88)]
+    near_views = [(yaw, pitch) for pitch in (-15, 10, 35, 60) for yaw in range(0, 360, 20)] + [(0, 88), (180, 88)]
+    wide_views = [(yaw, pitch) for pitch in (-10, 15) for yaw in range(0, 360, 20)] if below else []
+    wide_total, wide_weight = np.zeros_like(total), np.zeros_like(weight)
+    views = [(yaw, pitch, False) for yaw, pitch in near_views] + [(yaw, pitch, True) for yaw, pitch in wide_views]
     pictures = []
 
     def drawn():                                # (drawn here, one after the other; marked beside it)
-        for yaw, pitch in views:
-            cam = orbit_camera(middle, yaw, pitch, distance=0.9, fov_y_deg=28, width=768, height=768)
-            yield yaw, pitch, cam, render([item], cam, ambient=1.0, light_dir=(0, 0, 1))
-    for (yaw, pitch, cam, rr), marks in spread.stream(drawn(), lambda x: class_masks(x[3].color, classes), workers=5):
+        for yaw, pitch, wide in views:
+            cam = (orbit_camera(middle - [0, 0, 0.12], yaw, pitch, distance=1.5, fov_y_deg=30, width=1024, height=1024) if wide else
+                   orbit_camera(middle, yaw, pitch, distance=0.9, fov_y_deg=28, width=768, height=768))
+            yield yaw, pitch, cam, render([item], cam, ambient=1.0, light_dir=(0, 0, 1)), wide
+    for (yaw, pitch, cam, rr, wide), marks in spread.stream(drawn(), lambda x: class_masks(x[3].color, classes), workers=5):
         px, _ = cam.project(laid)
         col, row = np.floor(px[:, 0]).astype(int), np.floor(px[:, 1]).astype(int)
         inside = (col >= 0) & (col < cam.width) & (row >= 0) & (row < cam.height)
@@ -331,14 +337,16 @@ def seen_as(laid: np.ndarray, normals: np.ndarray, item: DrawItem, middle: np.nd
         facing = (cam.view_dirs(laid) * normals).sum(1)
         seen = inside & (np.linalg.norm(rr.position[row, col] - laid, axis=1) < 0.003) & (facing > 0.25)
         for k, mark in enumerate(marks):
-            total[k] += np.where(seen, facing * mark[row, col], 0.0)
-        weight += np.where(seen, facing, 0.0)
-        if shown is not None and pitch == 10 and yaw % 60 == 0:
+            (wide_total if wide else total)[k] += np.where(seen, facing * mark[row, col], 0.0)
+        (wide_weight if wide else weight)[:] += np.where(seen, facing, 0.0)
+        if not wide and shown is not None and pitch == 10 and yaw % 60 == 0:
             marked = rr.color.astype(float)
             marked[marks[0] > 0.5] = 0.5 * marked[marks[0] > 0.5] + 0.5 * np.array([255.0, 0.0, 255.0])
             pictures.append(np.concatenate([rr.color, marked.astype(np.uint8)])[::2, ::2])
     if shown is not None:
         Image.fromarray(np.concatenate(pictures, axis=1)).save(shown, quality=88)
+    missed = weight <= 0
+    total[:, missed], weight[missed] = wide_total[:, missed], wide_weight[missed]
     return np.where(weight > 0, total / np.maximum(weight, 1e-9), 0.0), weight
 
 
@@ -753,7 +761,7 @@ def main():
     middle = points[on_head][points[on_head, 2] > mine[13, 2]].mean(0)
     near = (np.linalg.norm(laid - middle, axis=1) < 0.40)[tris].all(1)
     item = item_of(laid, tris[near], vt, tri_uv[near], turned_n, small)
-    (score,), weight = seen_as(laid, turned_n, item, middle, (1,), debug / "hair_marked.jpg")
+    (score, on_face, on_clothes), weight = seen_as(laid, turned_n, item, middle, (1, 3, 4), debug / "hair_marked.jpg", below=True)
     print("hair: %d of %d vertices (seen by a picture: %d)" % ((score > 0.5).sum(), len(v), (weight > 0).sum()))
 
     # A small patch that is not hair but has hair all round it is hair (a highlight, a gap in the pictures).
@@ -781,6 +789,53 @@ def main():
     hairy = closed & (border[0][patch] > 0.8 * np.maximum(border[1][patch], 1))
     score[hairy] = 1.0
     print("patches closed inside the hair: %d vertices" % hairy.sum())
+    # What is worn in the hair behind the head (a bow, a clip) belongs to it, however large: cut out, it left a hole with the bare
+    # head in it. Told by its place: behind the ears, above the shoulders, nearly all of its border hair.
+    ears_at = points[shell_hair.ear_vertices(tpl, points)]
+    behind_ears, lobes = np.percentile(ears_at[:, 1], 90), ears_at[:, 2].min()
+    left = score <= 0.5
+    worn = np.zeros(len(v), bool)
+    reach_ = np.bincount(patch[left], minlength=len(v))
+    for one in np.nonzero(reach_ >= 40)[0]:
+        inside_it = left & (patch == one)
+        if reach_[one] > 0.25 * (score > 0.5).sum() or np.percentile(laid[inside_it, 1], 10) < behind_ears or np.percentile(laid[inside_it, 2], 10) < lobes - 0.10:
+            continue
+        rim = np.concatenate([touch[inside_it[touch[:, 0]] & ~inside_it[touch[:, 1]], 1], touch[inside_it[touch[:, 1]] & ~inside_it[touch[:, 0]], 0]])
+        if len(rim) and (score[rim] > 0.5).mean() > 0.8:
+            worn |= inside_it
+    score[worn] = 1.0
+    print("worn in the hair: %d vertices" % worn.sum())
+    # Lower than the jaw the hair lies on the shoulders, and the model has the two in one surface: narrow strips and rags of it, half
+    # collar and shadow, stood round the shoulders' edge. There only what is wide enough to be a lock stays: an opening, the places
+    # 9 mm and more inside the hair and what lies within 12 mm of them.
+    low_down = (laid[:, 2] < lobes - 0.05) & (weight > 0)
+    long_hair = ((score > 0.5) & low_down).sum() > 0.08 * (score > 0.5).sum()
+    if not long_hair:                             # a dark collar taken for hair: black strokes on the back of the neck
+        score[low_down] = 0.0
+    # (Not of what hangs down the back, seen from behind: there it lies on no shoulder. Nor of what is worn in it.)
+    down_back = (score > 0.5) & (laid[:, 1] > behind_ears) & (turned_n[:, 1] > 0.2)
+    if worn.any():
+        down_back |= (score > 0.5) & (cKDTree(laid[worn]).query(laid)[0] < 0.03)
+    kept_ = (score > 0.5) & ((on_clothes < 0.25) | down_back)
+    if (kept_ & low_down).sum() > 100:
+        within_ = np.zeros(len(v))
+        within_[kept_] = cKDTree(laid[~kept_]).query(laid[kept_])[0]
+        # What is coloured like the clothes there, not like the hair that hangs there, is no lock either.
+        shade_uv = np.zeros((len(v), 2))
+        shade_uv[tris.ravel()] = vt[tri_uv.ravel()]
+        texel = np.clip((np.stack([1 - shade_uv[:, 1], shade_uv[:, 0]], 1) * small.shape[0]).astype(int), 0, small.shape[0] - 1)
+        soft = cv2.cvtColor(cv2.GaussianBlur(small, (0, 0), 3), cv2.COLOR_RGB2LAB).astype(np.float64)[texel[:, 0], texel[:, 1]]
+        hanging, cloth = low_down & kept_ & (within_ > 0.025), low_down & (on_clothes > 0.5) & (score < 0.2)
+        if hanging.sum() > 200 and cloth.sum() > 200:
+            as_hair = like_hair_colour(soft, soft[hanging], soft[cloth])
+            down_back &= ~low_down | worn | (within_ > 0.03) | (as_hair > 0.35)
+            kept_ &= ~low_down | down_back | (within_ > 0.03) | (as_hair > 0.5)
+            within_[:] = 0
+            within_[kept_] = cKDTree(laid[~kept_]).query(laid[kept_])[0]
+        solid = kept_ & (within_ > 0.009)
+        rag = low_down & ~down_back & (score > 0.2) & (cKDTree(laid[solid]).query(laid)[0] > 0.012)
+        score[rag] = 0.0
+        print("rags about the shoulders: %d vertices" % rag.sum())
 
     # 4. The hair's part, in the renderer's layout; the cut runs through the texture's alpha.
     # How far inside the hair each vertex is (metres along a straight line to the nearest vertex of the other kind;
@@ -808,6 +863,13 @@ def main():
     big = sizes >= max(20, 0.1 * sizes.max())
     kt, kuv = kt[big[piece]], tri_uv[keep][big[piece]]
     print("hair mesh: %d triangles in %d pieces (%d specks left out)" % (len(kt), big.sum(), (sizes > 0).sum() - big.sum()))
+    # Long hair ends where the model ends, or at the reach of what is looked at (40 cm): a straight cut. How far each vertex is
+    # from that lower edge: over the last 4 cm the hair thins out, strand by strand (below, with the edge's colours).
+    sides_ = np.sort(np.concatenate([kt[:, [0, 1]], kt[:, [1, 2]], kt[:, [2, 0]]]), axis=1)
+    rims, times = np.unique(sides_, axis=0, return_counts=True)
+    end = np.unique(rims[times == 1])
+    end = end[(laid[end, 2] < lobes - 0.12) & (score[end] > 0.5)]
+    to_end = cKDTree(laid[end]).query(laid)[0] if len(end) > 20 else np.full(len(v), 1.0)
 
     # Alpha over the whole texture, from every triangle's vertices; then alpha and colour are carried a few pixels
     # past each patch's edge, so that the texture's seams do not open as cracks.
@@ -853,7 +915,10 @@ def main():
         # Far inside it is hair whatever its colour (a glint is not skin). Not sooner than 30 mm in, though: hair cut
         # short at the sides thins out to bare skin over centimetres, and kept solid there it was a pale patch of the
         # photographed skin lying on the avatar's own. Left to its colour it comes out thin, and the head shows through.
-        surely = step(0.030, 0.045, deep)
+        # Hair that hangs below the jaw (long_hair) is not cut short at the sides: what shows skin inside it is its parting, and that belongs to the
+        # picture. Painted over in the hair's colour like a thin side, the parting was a brown smear, and the hairline beside it mud.
+        band = (0.008, 0.016) if long_hair else (0.030, 0.045)
+        surely = step(*band, deep)
         # Inside the hair, a texel between the two colours is short hair with skin showing through it, and how dark it
         # is says how much hair: halfway from the skin's lightness to the hair's is half hair. Drawn so thin in the
         # hair's own colour, it lies on the avatar's skin as the same shade it had in the photo, and hair cut short at
@@ -875,12 +940,18 @@ def main():
         sure_hair = np.clip((amount.position[..., 0] - 0.6) / 0.3, 0.0, 1.0) * step(0.0, 0.008, deep)
         strand = np.maximum(np.maximum(like_hair, shade), 0.45 * sure_hair) * (1 - surely) + surely
         strand *= step(-0.006, -0.004, deep)                     # outside the band: not hair
+        if to_end.min() < 0.04:
+            grey = cv2.cvtColor(colour, cv2.COLOR_RGB2GRAY).astype(np.float32)
+            fine = cv2.GaussianBlur(grey, (0, 0), 1.0 * side / 2048) - cv2.GaussianBlur(grey, (0, 0), 6.0 * side / 2048)
+            fine = np.clip(fine / max(float(fine[maps.mask].std()), 1e-3), -2, 2)
+            ending = in_uv(np.repeat(to_end[:, None], 3, axis=1)).position[..., 0]
+            strand *= step(0.25, 0.75, ending / 0.04 + 0.22 * fine * (ending < 0.04))
         print("the edge by colour: hair %s, skin %s (L a b); in the band %.0f %% of the texels stay" % (
             np.round(hm).astype(int), np.round(sm).astype(int), 100 * (strand[maps.mask & (deep > -0.006) & (deep < 0.030)] > 0.5).mean()))
         # A texel half hair and half skin holds a mix of the two colours, and would edge every strand with skin; so
         # would the skin's texels beside the hair, which the renderer blends in between texels. In and outside the
         # band, whatever is not hair alone takes the colour of the nearest texel that is.
-        mixed = maps.mask & (like_hair < 0.6) & (deep < 0.045)
+        mixed = maps.mask & (like_hair < 0.6) & (deep < band[1])
         pure = maps.mask & (like_hair >= 0.6)
         _, (py, px_) = distance_transform_edt(~pure, return_indices=True)
         colour = np.where(mixed[..., None], colour[py, px_], colour)

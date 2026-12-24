@@ -13,7 +13,11 @@ camera with the teeth together and bared, in a broad grin); without such frames 
 When the person bends the head down to show its top (tools/head_bends.py finds where), two models are made, one without those
 seconds and one of the whole video, and their hair is joined (tools/join_hair.py): short hair that stands up falls forwards
 meanwhile, and one model of both came out as a lump. Long hair is not joined, and neither is anything when one of those
-steps fails: then the whole video's model gives everything, as for a video without such seconds.
+steps fails: then the whole video's model gives the hair, as for a video without such seconds. The face comes from the first model,
+unless the whole video's shows it clearly better (tools/model_likeness.py holds both against the frames): Object Capture at times
+lays the pictures of a face wrongly over each other, and says nothing of it. Where neither is good the seconds with the chin raised are
+left out as well and a third model is made: of a face that smiles, or bares its nostrils, in one part of the video only, the nose or the
+mouth's corner came out twice.
 adopt: the finishing alone, for an avatar already made by the tools by hand (copies it into the item folder).
 
 The item folder, as the app reads it: avatar/ (what the renderer draws), info.json (name, when, from what video),
@@ -161,10 +165,14 @@ def run(step: int, command: list, what: str) -> None:
             raise Failed(f"{what}: " + (tail[-1] if tail else f"çıkış {status}"))
 
 
-def attempt(step: int, command: list, what: str) -> bool:
-    """As run, but a failure is only told (False): there is another way."""
+def attempt(step: int, command: list, what: str, not_for: tuple = ()) -> bool:
+    """As run, but a failure is only told (False): there is another way. not_for: an exit status with which the tool says that
+    its work does not apply to this person, and what to tell then: False as well, but nothing went wrong."""
     with timings.task(step, tool_name(command), what) as result:
         status, _ = listen(command)
+        if not_for and status == not_for[0]:
+            say("LOG", not_for[1])
+            return False
         result["ok"] = status == 0
         if status != 0 and not stopping.is_set():
             say("LOG", f"{what}: olmadı (çıkış {status}), tek modelle devam ediliyor")
@@ -250,7 +258,7 @@ def adopt_avatar(made: Path, capture: Path, item: Path, name: str) -> None:
 
 def make_avatar(video: Path, item: Path, name: str) -> None:
     """All of it. What does not wait for something else runs beside it: the two models (each as soon as its pictures are
-    chosen), the face on the first while the second is still being made, the two hairs."""
+    chosen), then the two held against the frames, then the two hairs."""
     work = item / "work"
     frames, capture = work / "frames", work / "oc"
     work.mkdir(parents=True, exist_ok=True)
@@ -289,7 +297,7 @@ def make_avatar(video: Path, item: Path, name: str) -> None:
         # Two models when the person bends the head down to show its top: see above.
         bends = json.loads(bends_file.read_text()) if bends_file.exists() else {"split": False, "bent": []}
         split = bool(bends["split"])
-        timings.expect({1: 4, 2: 2, 3: 1, 4: 3, 5: 4} if split else {1: 3, 2: 1, 3: 1, 4: 1, 5: 4})
+        timings.expect({1: 4, 2: 2, 3: 3, 4: 3, 5: 4} if split else {1: 3, 2: 1, 3: 1, 4: 1, 5: 4})
         bent = " ".join("%.2f-%.2f" % tuple(b) for b in bends["bent"])
         whole_frames, whole = (work / "frames_whole", work / "oc_whole") if split else (frames, capture)
         pick = [PY, ROOT / "tools/video_frames.py", video]
@@ -308,7 +316,7 @@ def make_avatar(video: Path, item: Path, name: str) -> None:
             """The face and the head, on the model without the bent seconds."""
             return (attempt(1, pick + [frames, "--count", 200, "--masks", "head", "--skip", bent] + end, "Kareler: başın dik olduğu bölüm")
                     and attempt(2, model(frames, capture), "3B model: başın dik olduğu bölüm")
-                    and attempt(3, fit(capture, frames), "Yüz, kafa, kulaklar ve doku"))
+                    and attempt(3, fit(*face_from()), "Yüz, kafa, kulaklar ve doku"))
 
         def all_of_it() -> None:
             run(1, pick + [whole_frames, "--count", 300 if split else 150, "--masks", "head"] + (["--sparse", bent] if split else []) + end, "Kareler: bütün video")
@@ -321,6 +329,35 @@ def make_avatar(video: Path, item: Path, name: str) -> None:
             old.unlink()
 
         copied, ready = threading.Event(), []            # the bald avatar's copy, for the whole video's hair
+        modelled, made = threading.Event(), []           # the whole video's model
+
+        def likeness(model_: Path, frames_: Path) -> float:
+            said = model_ / "likeness.json"
+            said.unlink(missing_ok=True)
+            if not attempt(3, [PY, ROOT / "tools/model_likeness.py", model_, "--frames", frames_, "--save", said], "Yüz videoya ne kadar benziyor: "
+                           + ("bütün video" if model_ == whole else "başın dik olduğu bölüm" if model_ == capture else "çene aşağıda")):
+                return 0.0
+            return float(json.loads(said.read_text())["likeness"])
+
+        def face_from() -> tuple:
+            """The model the face is taken from."""
+            modelled.wait()
+            if not made:
+                return capture, frames
+            own, other = both(lambda: likeness(capture, frames), lambda: likeness(whole, whole_frames))
+            say("LOG", "yüzün videoya benzerliği: başın dik olduğu bölüm %.2f, bütün video %.2f" % (own, other))
+            best, at = (other, (whole, whole_frames)) if other > own + 0.03 else (own, (capture, frames))
+            raised = " ".join("%.2f-%.2f" % tuple(r) for r in bends.get("raised", []))
+            if best < 0.78 and raised:
+                say("LOG", "ikisi de iyi değil; çenenin yukarıda olduğu saniyeler çıkarılıp yüz için üçüncü model kuruluyor")
+                face, face_frames = work / "oc_face", work / "frames_face"
+                if (attempt(1, pick + [face_frames, "--count", 200, "--masks", "head", "--skip", bent + " " + raised] + end, "Kareler: çene aşağıda")
+                        and attempt(2, model(face_frames, face), "3B model: çene aşağıda")):
+                    third = likeness(face, face_frames)
+                    say("LOG", "üçüncü modelin yüzü: %.2f" % third)
+                    if third > best + 0.03:
+                        at = (face, face_frames)
+            return at
 
         def first() -> bool:
             """The avatar with the first model's hair; a copy of it without, for the whole video's."""
@@ -340,7 +377,11 @@ def make_avatar(video: Path, item: Path, name: str) -> None:
 
         def second() -> bool:
             """The whole video's model, and its hair once there is an avatar to lay it on."""
-            all_of_it()
+            try:
+                all_of_it()
+                made.append(True)
+            finally:
+                modelled.set()
             copied.wait()
             return bool(ready) and attempt(4, hair(whole, whole_frames, crown, "crownscan"), "Saç: bütün video")
 
@@ -348,7 +389,8 @@ def make_avatar(video: Path, item: Path, name: str) -> None:
         if split:
             two = (all(both(first, second))
                    and attempt(4, [PY, ROOT / "tools/join_hair.py", item / "avatar", capture, "--name", "scan", "--crown", crown / "avatar",
-                                   "--crown-capture", whole, "--crown-name", "crownscan"], "İki saçın birleştirilmesi"))
+                                   "--crown-capture", whole, "--crown-name", "crownscan"], "İki saçın birleştirilmesi",
+                                  (3, "saç uzun: birleştirme kısa saç için, saç bütün videonun modelinden alınıyor")))
             shutil.rmtree(crown, ignore_errors=True)
         else:
             all_of_it()

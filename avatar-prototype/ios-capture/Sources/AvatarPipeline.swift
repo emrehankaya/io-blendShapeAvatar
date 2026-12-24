@@ -192,10 +192,14 @@ final class AvatarPipeline {
                     var made = try HeadMaker.make(session: folder, film: film, looked: looked, progress: progress)
                     made.stages = looked.report.stages.map { StageTime(name: $0.name, seconds: $0.seconds) } + made.stages
                     return made
-                } catch { print("HEAD not from the whole video (\(error.localizedDescription)); from three frames instead") }
+                } catch {
+                    // Kept with the avatar (timings.json): on a phone no one sees what is printed, and why an avatar came out without hair could not be told.
+                    outcome.stages.append(StageTime(name: "Bütün videodan olmadı: \(error.localizedDescription)", seconds: 0))
+                    print("HEAD not from the whole video (\(error.localizedDescription)); from three frames instead")
+                }
             }
             let report = try VideoFrames.choose(session: folder, from: looked)
-            outcome.stages = report.stages.map { StageTime(name: $0.name, seconds: $0.seconds) }
+            outcome.stages = report.stages.map { StageTime(name: $0.name, seconds: $0.seconds) } + outcome.stages
             print(String(format: "FILM %d pictures looked at, %d with a face; focal %.0f (%@); %@", report.looked, report.withFace, report.focal, report.lens, report.photos.joined(separator: ", ")))
         }
         progress?(.photos)

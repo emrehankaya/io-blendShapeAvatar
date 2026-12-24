@@ -461,6 +461,8 @@ struct HairMaker {
     // How squarely frame k sees a place of a surface (0: not at all) whose depth in it is known.
     double sees(const HairSurface& s, int k, V3 p, V3 n, double& u, double& v) const {
         const Camera& c = (*in.cams)[size_t(k)];
+        // (With the head bent long hair hangs elsewhere: such a frame tells of the crown alone.)
+        if (in.long_hair && (*in.bent)[size_t(k)] && unit(p - disc.c).z < 0.6) return 0;
         const V3 q = c.to(p);
         if (q.z < 0.02) return 0;
         u = in.f * q.x / q.z + in.cx; v = in.f * q.y / q.z + in.cy;
@@ -544,6 +546,42 @@ struct HairMaker {
         for (size_t i = 0; i < N; ++i) if (score[i] <= 0.5f) { const size_t t = size_t(top(int(i))); shut[i] = count[t] < 0.03 * double(std::max<size_t>(hairs, 1)) && hairy[t] > 0; }
         for (size_t i = 0; i < N; ++i) if (shut[i]) score[i] = 1;
 
+        // ---- a lock that moved about on the forehead is measured as a lump that touches no other hair: islands are none, but for large ones
+        if (in.long_hair) {
+            for (size_t i = 0; i < N; ++i) root[i] = int(i);
+            for (auto& e : edges) if (score[size_t(e[0])] > 0.5f && score[size_t(e[1])] > 0.5f) root[size_t(top(e[0]))] = top(e[1]);
+            std::fill(count.begin(), count.end(), 0);
+            for (size_t i = 0; i < N; ++i) if (score[i] > 0.5f) ++count[size_t(top(int(i)))];
+            const int main = *std::max_element(count.begin(), count.end());
+            vector<V3> lone;
+            for (size_t i = 0; i < N; ++i) if (score[i] > 0.5f && 40 * count[size_t(top(int(i)))] < main) lone.push_back(s.P[i]);
+            if (!lone.empty()) {                // with its soft edge
+                vector<V3> rest;
+                for (size_t i = 0; i < N; ++i) if (score[i] > 0.5f && 40 * count[size_t(top(int(i)))] >= main) rest.push_back(s.P[i]);
+                const Dots dlone(lone, 0.01), drest(rest, 0.01);
+                for (size_t i = 0; i < N; ++i) if (score[i] > 0.05f) { const double far = dlone.nearest(s.P[i], 0.012); if (far < 0.012 && far < drest.nearest(s.P[i], 0.013)) score[i] = 0; }
+            }
+        }
+
+        // ---- long hair lies on the shoulders and the clothes, and is measured with them: narrow strips and rags of it stood about its ends. Below
+        // the jaw only what is wide enough to be a lock stays: the places 9 mm and more inside the hair, and what lies within 12 mm of them.
+        // (Not of what hangs down the back, seen from behind.) tools/hair_from_capture.py does the same for the Mac.
+        double lobe = 1e9, behind = 0;
+        { vector<double> back; for (int v : head.verts) if (ear[size_t(v)]) { lobe = std::min(lobe, head.P[size_t(v)].z); back.push_back(head.P[size_t(v)].y); } behind = middle_of(back, 0.9); }
+        if (in.long_hair) {
+            vector<V3> on, off;
+            for (size_t i = 0; i < N; ++i) (score[i] > 0.5f ? on : off).push_back(s.P[i]);
+            const Dots doff(off, 0.01);
+            vector<V3> solid;
+            for (size_t i = 0; i < N; ++i) if (score[i] > 0.5f && doff.nearest(s.P[i], 0.012) > 0.009) solid.push_back(s.P[i]);
+            const Dots dsolid(solid, 0.01);
+            if (solid.size() > 300) for (size_t i = 0; i < N; ++i) {
+                const V3 p = s.P[i];
+                if (p.z > lobe - 0.03 || score[i] <= 0.2f || (p.y > behind && s.N[i].y > 0.2)) continue;
+                if (dsolid.nearest(p, 0.013) > 0.012) score[i] = 0;
+            }
+        }
+
         // ---- how far inside the hair each place is; outside it, less than nothing
         vector<V3> ins, outs;
         for (size_t i = 0; i < N; ++i) (score[i] > 0.5f ? ins : outs).push_back(s.P[i]);
@@ -575,12 +613,27 @@ struct HairMaker {
             }
         });
 
-        // A few steps on from what was seen the colour is its neighbours': else small folds were holes.
-        vector<char> shown = coloured;
-        for (int round = 0; round < 5; ++round) {
+        // A few steps on from what was seen the colour is its neighbours': else small folds were holes. (Long hair: only where hair that was seen
+        // lies all round. A patch no frame saw that is open to one side is no hair but the measured surface going on without it, and stood
+        // on the forehead and about the ends as flat, single-coloured flakes: of those one step.)
+        vector<char> shown = coloured, open(N, 0);
+        if (in.long_hair) {
+            for (size_t i = 0; i < N; ++i) root[i] = int(i);
+            for (auto& e : edges) if (!coloured[size_t(e[0])] && !coloured[size_t(e[1])] && deep[size_t(e[0])] > 0 && deep[size_t(e[1])] > 0) root[size_t(top(e[0]))] = top(e[1]);
+            vector<int> size(N, 0), sides(N, 0), free(N, 0);
+            for (size_t i = 0; i < N; ++i) if (!coloured[i] && deep[i] > 0) ++size[size_t(top(int(i)))];
+            for (auto& e : edges) for (size_t j = 0; j < 2; ++j) {
+                const size_t a = size_t(e[j]), b = size_t(e[1 - j]);
+                if (coloured[a] || deep[a] <= 0 || (!coloured[b] && deep[b] > 0)) continue;
+                ++sides[size_t(top(int(a)))];
+                free[size_t(top(int(a)))] += deep[b] <= 0;
+            }
+            for (size_t i = 0; i < N; ++i) if (!coloured[i]) { const size_t t = size_t(top(int(i))); open[i] = deep[i] <= 0 || 5 * free[t] > sides[t]; }
+        }
+        for (int round = 0; round < (in.long_hair ? 40 : 5); ++round) {      // (under a bow, between two locks: some centimetres)
             vector<V3> sum(N);
             vector<int> n(N, 0);
-            for (auto& e : edges) for (size_t j = 0; j < 2; ++j) if (!shown[size_t(e[j])] && shown[size_t(e[1 - j])]) { sum[size_t(e[j])] = sum[size_t(e[j])] + mk.colour[size_t(e[1 - j])]; ++n[size_t(e[j])]; }
+            for (auto& e : edges) for (size_t j = 0; j < 2; ++j) if (!shown[size_t(e[j])] && shown[size_t(e[1 - j])] && (round < 1 || !open[size_t(e[j])])) { sum[size_t(e[j])] = sum[size_t(e[j])] + mk.colour[size_t(e[1 - j])]; ++n[size_t(e[j])]; }
             for (size_t i = 0; i < N; ++i) if (n[i]) { mk.colour[i] = sum[i] * (1.0 / n[i]); shown[i] = 1; }
         }
 
@@ -596,7 +649,7 @@ struct HairMaker {
         if (keep.size() < 500) return out;
         vector<int> tri;
         for (int k : keep) for (size_t j = 0; j < 3; ++j) tri.push_back(s.T[3 * size_t(k) + j]);
-        thin(s.P, tri, TRIANGLES);
+        thin(s.P, tri, in.long_hair ? TRIANGLES * 4 / 3 : TRIANGLES);
         const int T = int(tri.size() / 3);
         out.per = int(std::ceil(std::sqrt((T + 1) / 2)));
         out.q = out.side / out.per;
@@ -703,6 +756,19 @@ struct HairMaker {
                 if (f2 < 0.03) { V3 c; double m = 0; dplain.within(s.P[size_t(i)], f2 + 0.003, [&](int j) { c = c + mk.colour[size_t(plain_at[size_t(j)])]; m += 1; }); if (m > 0) mk.pure[size_t(i)] = c * (1 / m); }
             }
         });
+        // Long hair ends where the frames end or the clothes begin, in a straight cut: how far each place is from where, going down, the hair is over.
+        // Over the last 3 cm it thins out strand by strand.
+        vector<float> tail(N, 1);
+        if (in.long_hair) side_by_side(int(N), in.threads, [&](int a, int b) {
+            for (int i = a; i < b; ++i) {
+                const V3 p = s.P[size_t(i)];
+                if (p.z > lobe - 0.02 || score[size_t(i)] <= 0.2f) continue;
+                // (Hair again further down: a gap between curls, no end.)
+                int last = 0;
+                for (int k = 1; k <= 20; ++k) if (din.nearest({p.x, p.y, p.z - 0.006 * k - 0.004}, 0.007) <= 0.006) last = k;
+                if (last < 6) tail[size_t(i)] = float(last / 5.0 < 1 ? last / 5.0 : 1.0);
+            }
+        });
         // How high the hair stands over the head: what lies on it is the skin's to carry, what stands off it the mesh's.
         vector<float> stands(N, 1);
         side_by_side(int(N), in.threads, [&](int a, int b) {
@@ -727,7 +793,15 @@ struct HairMaker {
                     for (int j = 0; j < 3; ++j) { const Lab& q = next_skin[size_t(v[j])]; k.L += w[j] * q.L; k.a += w[j] * q.a; k.b += w[j] * q.b; }
                     const double way = ((k.L - c.L) / std::max(k.L - hm.L, 25.0) + (k.a - c.a) / std::max(k.a - hm.a, 8.0) + (k.b - c.b) / std::max(k.b - hm.b, 8.0)) / 3;
                     const double surely = step(0.030, 0.045, d), shade = std::pow(clamp01(way / 0.9), 0.7) * step(0, 0.008, d), sure = clamp01((amount - 0.6) / 0.3) * step(0, 0.008, d);
-                    const double strand = (std::max({like, shade, 0.45 * sure}) * (1 - surely) + surely) * step(-0.006, -0.004, d);
+                    double strand = (std::max({like, shade, 0.45 * sure}) * (1 - surely) + surely) * step(-0.006, -0.004, d);
+                    if (in.long_hair) {
+                        const double left = mix(tail, w);
+                        if (left < 0.999) {             // a strand is a little lighter or darker than the hair about it
+                            const V3 about = mk.colour[size_t(v[0])] * w[0] + mk.colour[size_t(v[1])] * w[1] + mk.colour[size_t(v[2])] * w[2];
+                            const double fine = std::log((p[0] + p[1] + p[2] + 12.0) / (about.x + about.y + about.z + 12.0));
+                            strand *= step(0.15, 0.75, left + std::min(std::max(1.2 * fine, -0.3), 0.3));
+                        }
+                    }
                     V3 rgb{double(p[0]), double(p[1]), double(p[2])};
                     if (like < 0.6 && d < 0.045) rgb = mk.pure[size_t(v[0])] * w[0] + mk.pure[size_t(v[1])] * w[1] + mk.pure[size_t(v[2])] * w[2];
                     const double held = std::max(high, clamp01((strand - 0.75) / 0.2));
@@ -816,9 +890,9 @@ struct HairMaker {
     // A window also shows in the hair as a sheen, which no skin tells of: dark hair is blue there. The hair's own tone is that of its warmer
     // texels; what is bluer than that by more than hair varies is drawn back to it, and loses the light the window added. (Hair that is dyed
     // blue has that tone all over and is left.)
-    double tone_a = 0, tone_b = -200;
+    double tone_a = 0, tone_b = -200, tone_l = 0;
     void learn_tone(const Piece& piece) {
-        vector<double> a, b;
+        vector<double> a, b, l;
         for (int t = 0; t < piece.count(); ++t) {
             const double w[3] = {0.34, 0.33, 0.33};
             const size_t at = piece.texel(t, w);
@@ -827,17 +901,19 @@ struct HairMaker {
             double c[3];
             for (size_t j = 0; j < 3; ++j) c[j] = piece.rgba[4 * at + j] * (light[j].empty() ? 1.0 : (light[j][size_t(v[0])] + light[j][size_t(v[1])] + light[j][size_t(v[2])]) / 3.0);
             const Lab q = lab_of(c[0], c[1], c[2]);
-            a.push_back(q.a); b.push_back(q.b);
+            a.push_back(q.a); b.push_back(q.b); l.push_back(q.L);
         }
         if (a.size() < 200) return;
+        tone_l = middle_of(l, 0.25);
         tone_a = middle_of(a); tone_b = middle_of(b, 0.7);
     }
     V3 toned(V3 c) const {
         const Lab q = lab_of(c.x, c.y, c.z);
         const double over = tone_b - 2 - q.b;
         if (over <= 0) return c;
-        const double how = clamp01(over / 6), keep = 1 - 0.85 * how;
-        return rgb_of({q.L * (1 - std::min(0.012 * over, 0.3)), tone_a + (q.a - tone_a) * keep, tone_b - 2 - over * keep});
+        // (What is black in hair that is not is no hair in a window's light but a bow or a clip, and stays black. tone_l: the hair's own dark.)
+        const double how = clamp01(over / 6) * (in.long_hair ? clamp01((q.L - 0.55 * tone_l) / (0.35 * tone_l + 1e-6)) : 1.0), keep = 1 - 0.85 * how;
+        return rgb_of({q.L * (1 - std::min(0.012 * over, 0.3) * (how > 0 ? 1.0 : 0.0)), tone_a + (q.a - tone_a) * keep, tone_b - 2 - over * keep});
     }
     void tone(vector<unsigned char>& rgba) const {
         side_by_side(int(rgba.size() / 4), in.threads, [&](int a, int b) {
@@ -1013,7 +1089,7 @@ struct HairMaker {
             return a;
         };
         // Where the frames hardly saw a surface it has no strands, only a smear: behind, that is as good as not seen.
-        for (auto [m, f] : {std::pair<Mask*, Flat*>{&F, &A}, {&C, &B}}) {
+        if (!in.long_hair) for (auto [m, f] : {std::pair<Mask*, Flat*>{&F, &A}, {&C, &B}}) {
             Field light(M);
             for (size_t i = 0; i < M; ++i) light[i] = std::log((f->c[0][i] + f->c[1][i] + f->c[2][i]) / 3 + 4);
             Field low = within(light, *m, px(2.5)), d(M);
@@ -1051,7 +1127,9 @@ struct HairMaker {
         for (int v : head.verts) { const V3 p = head.P[size_t(v)]; if (std::fabs(p.x) > 0.072 && p.z > -0.085 && p.y < 0.11) lobes.push_back(p.z); }
         for (size_t i = 0; i < front.P.size(); i += 3) low_f.push_back(front.P[i].z);
         const double nape_height = lobes.empty() ? -0.045 : middle_of(lobes, 0.02);
-        if (middle_of(low_f, 0.02) < nape_height - 0.035) { refused = "long hair"; return cap; }                   // hangs lower than a short haircut's back
+        // (Long hair: what the cap makes lies under what hangs, and only closes the crown and what no frame saw behind; without it, a
+        // person who was not filmed from behind had a bald back between two curtains of hair.)
+        if (!in.long_hair && middle_of(low_f, 0.02) < nape_height - 0.035) { refused = "long hair"; return cap; }       // hangs lower than a short haircut's back
         Field nape(M), ear_line(M);
         Mask unseen(M, 0);
         cv.rows([&](int a, int b) {
@@ -1215,6 +1293,7 @@ struct HairMaker {
         for (size_t i = 0; i < M; ++i) { thick[i] = float(clamp01((thick[i] - 0.0035) / 0.005)); if (i % 3 == 0 && F[i] && thick[i] > 0.7f && std::fabs(phi[i]) > 100) fronts.push_back((K[0][i] + K[1][i] + K[2][i]) / 3); }
         const double middle = fronts.size() > 170 ? middle_of(fronts) : deep, haze = clamp01((middle / std::max(deep, 1.0) - 1.15) / 0.45);
         auto darker = [&](double* c, double how, double strand) {
+            if (in.long_hair) return;                   // (nor is it one dark: what hangs is paler at its ends, and its strands are seen)
             const double light = std::max((c[0] + c[1] + c[2]) / 3, 1.0), want = (light > deep ? deep + (light - deep) * (1 - 0.6 * haze * how) : light) * std::exp((0.09 + 0.09 * haze) * how * strand);
             for (int k = 0; k < 3; ++k) c[k] = std::min(std::max(c[k] * want / light, 0.0), 255.0);
         };
@@ -1234,7 +1313,7 @@ struct HairMaker {
         for (size_t i = 0; i < M; ++i) {
             const double d = std::fabs(phi[i]);
             T[i] = std::max(T[i] - (F[i] ? float(clamp01(din[i] / px(8)) * 0.0016) : 0.0f), 0.0006f);
-            if (d > 45 && d < 118) T[i] = std::min(T[i], most(ear_line[i], rho[i]));
+            if (d > 45 && d < 118 && !in.long_hair) T[i] = std::min(T[i], most(ear_line[i], rho[i]));
         }
         Field dc, dcf, alpha(M);
         cv.away(Canvas::no(cover), dc);
@@ -1289,7 +1368,7 @@ struct HairMaker {
                 double al = o[3] * fade;
                 if (fade >= 1) al = std::max(al, 255 * clamp01((din[i] - px(3)) / px(3)) * clamp01((thick[i] - 0.6) / 0.3));
                 al *= 1 - under_nape(phi[i], nape[i]);
-                if (d > 45 && d < 118) al *= clamp01((most(ear_line[i], rho[i]) + 0.0015 - (r - skull[i])) / 0.0015);
+                if (d > 45 && d < 118 && !in.long_hair) al *= clamp01((most(ear_line[i], rho[i]) + 0.0015 - (r - skull[i])) / 0.0015);
                 double c[3] = {double(o[0]), double(o[1]), double(o[2])};
                 darker(c, thick[i], run[i]);
                 for (int k = 0; k < 3; ++k) o[k] = (unsigned char)std::lround(c[k]);
@@ -1311,6 +1390,7 @@ struct HairMaker {
                     if (x < 0 || y < 0 || x > SIDE - 1 || y > SIDE - 1) continue;
                     const size_t i = size_t(std::lround(y)) * size_t(SIDE) + size_t(std::lround(x));
                     if (r < skull[i] - 0.004) continue;
+                    if (in.long_hair && map.mixed(at, head.P).z < nape_height - 0.02) continue;        // the neck and the shoulders under what hangs
                     const double low = under_nape(phi[i], nape[i]);
                     if (low > 0) for (size_t k = 0; k < 4; ++k) picture[part][4 * at + k] = (unsigned char)std::lround(picture[part][4 * at + k] * (1 - low) + plain[part][4 * at + k] * low);
                     const double under = std::max(cover[i] && !F[i] ? double(alpha[i]) : 0.0, ramp((inside[i] - px(5)) / px(6)) * (F[i] ? 1.0 - low : double(nape[i])));
@@ -1325,7 +1405,7 @@ struct HairMaker {
     }
     // Behind the ears, under the line the hair is cut to, the measured surface is a guess, and what the frames show on it a smear of
     // hair, collar and wall: nothing of it is kept. 1: under the line.
-    static double under_nape(double phi, double nape) { return (1 - ramp(nape / 0.5)) * clamp01((110 - std::fabs(phi)) / 6); }
+    double under_nape(double phi, double nape) const { return in.long_hair ? 0 : (1 - ramp(nape / 0.5)) * clamp01((110 - std::fabs(phi)) / 6); }
     float most(double ear_line, double rho) const { return float(0.0025 + std::max(ear_line + 0.02 - rho, 0.0) * disc.REACH * 0.11 * 0.25); }
 
     // The wall taken out of the hair's texture: pale, colourless texels are no hair and no skin.

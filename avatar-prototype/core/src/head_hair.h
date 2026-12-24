@@ -38,6 +38,8 @@ struct HairInput {
     const vector<unsigned char>* reached;               // the frames' share of the face's texels
     std::string out_dir;
     int threads;
+    bool long_hair;                     // it hangs below the jaw: front_surface is then measured from all the frames, if there are enough
+    const vector<char>* bent;           // the frames of the bent head
 };
 struct HairOutcome { bool made = false, cap = false; int triangles = 0; std::string lines; };
 

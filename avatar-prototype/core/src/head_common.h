@@ -487,12 +487,16 @@ inline double eyes_open(const float* marks) {
 // Whether they look into the lens (eyeLookDown, eyeLookUp, eyeBlink).
 inline bool into_lens(const float* eyes) { return eyes[0] < 0.15f && eyes[1] < 0.15f && eyes[2] < 0.2f; }
 
+// A point of detail and what it looks like about it (head_track.cpp).
+struct Spot { float x, y; std::array<uint8_t, 128> d; };
+
 struct Frame {
     // Of the picture only the part round the head is kept, from (x0, y0) on, w x h: an avatar takes some eighty frames, and
     // with whole ones an iPhone ran out of the 2 GB an app may have (README, "3B model telefonda").
     int x0 = 0, y0 = 0, w = 0, h = 0;                   // x0 and y0 are even
     vector<unsigned char> rgb;                          // that part, full size
-    vector<unsigned char> small, mask;                  // half size, the whole picture (measuring the surface looks beyond the head, too), and where the head is
+    vector<unsigned char> small, mask;                  // half size, the whole picture (measuring the surface looks beyond the head, too), and where the head
+                                                        // is: over 127; AVC_SCAN_COVERED where clothes are, which may lie before hair
     vector<unsigned char> part[3];                      // the same part, half size, 0..255: hair, skin of the body, skin of the face
     vector<float> marks;                                // 478 x 2
     float sharpness = 0;
@@ -500,6 +504,8 @@ struct Frame {
     bool gaze = false;                                  // eyes is known
     float eyes[3] = {0, 0, 0};                          // eyeLookDown, eyeLookUp, eyeBlink, both eyes' mean
     bool face = true;                                   // its landmarks are known; otherwise it is there for the hair
+    bool link = false;                                  // only its spots are kept: it leads the camera on to the next frame
+    vector<Spot> spots;
 
     // How surely a place of the half-size picture is hair, skin of the body or of the face (c), 0..255; next to nothing beyond the part.
     int part_at(int c, int x, int y) const {
@@ -557,6 +563,7 @@ inline void draw_depth(const vector<V3>& p, const vector<int>& t, const Camera& 
 // The cameras of frames whose face is not seen (the head bent down to show its top), from the detail of hair and skin they share
 // with frames whose cameras are known (head_track.cpp). cams: head -> camera; placed: those that are known, and then those
 // that were found. Returns how many were found; error: the sightings' median distance from where the cameras put them, pixels.
+vector<Spot> find_spots(const Frame& frame, int width, int height);
 int track_frames(const avc_maker& maker, double f, double cx, double cy, vector<Camera>& cams, vector<char>& placed, int threads, double& error);
 
 } // namespace avc::head

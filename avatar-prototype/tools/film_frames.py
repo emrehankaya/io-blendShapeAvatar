@@ -77,9 +77,9 @@ def main(video: str, out: str, most: int = 48) -> None:
     said = subprocess.run([ROOT / "core/build/film_cli", folder / "film.pack", str(most)], check=True, capture_output=True, text=True).stdout
     chosen = [(float(x), False) for x in re.search(r"^round \d+:(.*)$", said, re.M)[1].split()[::2]] + [(float(x), True) for x in re.search(r"^top \d+:(.*)$", said, re.M)[1].split()]
     ahead, bare = ([float(x) for x in re.search(rf"^{n} \d+:(.*)$", said, re.M)[1].split()] for n in ("ahead", "teeth"))
-    print(re.search(r"^round.*$", said, re.M)[0], re.search(r"^ahead.*$", said, re.M)[0], re.search(r"^teeth.*$", said, re.M)[0], re.search(r"^top.*$", said, re.M)[0], sep="\n", flush=True)
+    print(re.search(r"^links.*$", said, re.M)[0], re.search(r"^round.*$", said, re.M)[0], re.search(r"^ahead.*$", said, re.M)[0], re.search(r"^teeth.*$", said, re.M)[0], re.search(r"^top.*$", said, re.M)[0], sep="\n", flush=True)
 
-    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "sharpness", "seconds", "usable", "eyes")}
+    full, got = landmarker(False), {n: [] for n in ("rgb", "landmarks", "hair", "body", "face", "worn", "sharpness", "seconds", "usable", "eyes")}
     for at, top in sorted(chosen):
         film.set(cv2.CAP_PROP_POS_FRAMES, max(0, round((at - 0.05) * rate)))
         pictures, marks, shapes = [], [], []
@@ -106,7 +106,8 @@ def main(video: str, out: str, most: int = 48) -> None:
         got["rgb"].append(pictures[best]); got["landmarks"].append(marks[best]); got["sharpness"].append(score[best])
         got["seconds"].append(at); got["usable"].append(not top)
         got["eyes"].append(eyes_of(shapes[best]))
-        for name, mask in zip(("hair", "body", "face"), class_masks(pictures[best], (1, 2, 3))):
+        hair_, body_, face_, clothes_, others_ = class_masks(pictures[best], (1, 2, 3, 4, 5))
+        for name, mask in zip(("hair", "body", "face", "worn"), (hair_, body_, face_, np.minimum(clothes_ + others_, 1))):
             got[name].append((cv2.resize(mask.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA) * 255).round().astype(np.uint8))
     # One picture of each: from straight on for the lids, and those that may show the teeth.
     more = {n: [] for n in ("look_landmarks", "look_eyes", "teeth_rgb", "teeth_landmarks", "teeth_jaw")}
@@ -124,7 +125,23 @@ def main(video: str, out: str, most: int = 48) -> None:
         if shows == "look": more["look_eyes"].append(eyes_of(shape))
         else: more["teeth_rgb"].append(picture); more["teeth_jaw"].append(shape["jawOpen"])
     got.update({k: v for k, v in more.items() if v})
-    write_pack(out, {k: np.array(v, np.float32) if k in ("sharpness", "seconds", "eyes", "look_eyes", "teeth_jaw") else np.array(v, np.uint8) if k == "usable" else np.stack(v) for k, v in got.items()})
+    # Those between the frames of the head turned away, by which the camera is followed (avc_film_choose_links).
+    link = {n: [] for n in ("link_rgb", "link_hair", "link_body", "link_face", "link_worn", "link_seconds")}
+    for at in [float(x) for x in re.search(r"^links \d+:(.*)$", said, re.M)[1].split()]:
+        film.set(cv2.CAP_PROP_POS_FRAMES, max(0, round((at - 0.03) * rate)))
+        pictures = [film.read() for _ in range(max(1, int(0.06 * rate)))]
+        pictures = [p[1] for p in pictures if p[0]]
+        if not pictures: continue
+        picture = max(pictures, key=lambda p: cv2.Laplacian(p[::2, ::2, 1], cv2.CV_64F).std())[..., ::-1]
+        scale = min(1, 1080 / min(picture.shape[:2]))
+        picture = np.ascontiguousarray(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture)
+        h, w = picture.shape[:2]
+        link["link_rgb"].append(picture); link["link_seconds"].append(at)
+        hair_, body_, face_, clothes_, others_ = class_masks(picture, (1, 2, 3, 4, 5))
+        for name, mask in zip(("link_hair", "link_body", "link_face", "link_worn"), (hair_, body_, face_, np.minimum(clothes_ + others_, 1))):
+            link[name].append((cv2.resize(mask.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA) * 255).round().astype(np.uint8))
+    got.update({k: v for k, v in link.items() if v})
+    write_pack(out, {k: np.array(v, np.float32) if k in ("sharpness", "seconds", "eyes", "look_eyes", "teeth_jaw", "link_seconds") else np.array(v, np.uint8) if k == "usable" else np.stack(v) for k, v in got.items()})
     for f in folder.iterdir(): f.unlink()
     folder.rmdir()
 

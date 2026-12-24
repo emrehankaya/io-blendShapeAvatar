@@ -88,6 +88,12 @@ int main(int argc, char** argv) {
         std::printf("top %d:", above);                  // seconds
         for (int j = 0; j < above; ++j) std::printf(" %.3f", seconds[top[size_t(j)]]);
         std::printf("\n");
+        std::vector<int> have(round.begin(), round.begin() + k), links(200);
+        have.insert(have.end(), top.begin(), top.begin() + above);
+        const int between = avc_film_choose_links(frames.data(), n, have.data(), int(have.size()), int(links.size()), links.data());
+        std::printf("links %d:", between);              // seconds
+        for (int j = 0; j < between; ++j) std::printf(" %.3f", seconds[links[size_t(j)]]);
+        std::printf("\n");
         int ahead[16];
         const int straight = avc_film_choose_ahead(frames.data(), n, 16, ahead);
         std::printf("ahead %d:", straight);             // seconds

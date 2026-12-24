@@ -18,13 +18,26 @@
 extern "C" {
 #endif
 
+// What a view cannot tell: its clothes hide the hair that hangs down the back. Nothing is concluded from such a pixel, where background
+// says that no head is there. (Long hair ended at the shoulders: the views from the front cut off all below.)
+#define AVC_SCAN_COVERED 64
+
 typedef struct {
     const unsigned char* rgb;       // width x height x 3, top row first
-    const unsigned char* mask;      // width x height, over 127 where the head is
+    const unsigned char* mask;      // width x height, over 127 where the head is, AVC_SCAN_COVERED where something may stand before it
     int width, height;
     double fx, fy, cx, cy;          // pixels
     double R[9], t[3];              // world -> camera, row by row; the camera looks along +z, y down
+    int picture;                    // which picture this is, for avc_scan_options.memory: over 0 (0: not remembered)
 } avc_scan_view;
+
+// The depths of the pictures measured so far, for a second scan with some of the same pictures: they are what takes the time. Each is
+// kept in some 1 MB. When the world has been given another size in between (every camera moved with it), its scale has to be told.
+typedef struct avc_scan_memory avc_scan_memory;
+avc_scan_memory* avc_scan_memory_create(void);
+void avc_scan_memory_scale(avc_scan_memory* memory, double scale);
+int avc_scan_memory_has(const avc_scan_memory* memory, int picture);
+void avc_scan_memory_free(avc_scan_memory* memory);
 
 // Where the cameras stood, from the frames themselves. The face's landmarks give a first guess (avc_fit: the template's
 // head and a camera for every frame). Then small patches of skin, their shape in every frame known from that head, are
@@ -74,6 +87,8 @@ typedef struct {
     int agree;                      // how many other views have to agree with a depth (2)
     int grid;                       // cells along the longest side (256)
     int threads;                    // 0: as many as the processor has
+    int covered;                    // 1: nothing is concluded from AVC_SCAN_COVERED; 0: it is background (0)
+    avc_scan_memory* memory;        // depths known from it are taken, new ones added (NULL)
 } avc_scan_options;
 avc_scan_options avc_scan_default_options(void);
 

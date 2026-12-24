@@ -8,10 +8,18 @@
 
 #include "head_common.h"
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
+#endif
+#define AVC_DOTS 1
+#endif
+
 namespace avc::head {
 namespace {
-
-struct Spot { float x, y; std::array<uint8_t, 128> d; };
 
 struct Picture { int w = 0, h = 0; vector<float> v; float at(int x, int y) const { return v[size_t(y) * size_t(w) + size_t(x)]; } };
 
@@ -26,12 +34,14 @@ void blur(const Picture& in, Picture& out, double sigma) {
     for (int y = 0; y < h; ++y) {
         const float* p = &in.v[size_t(y) * size_t(w)];
         float* q = &mid[size_t(y) * size_t(w)];
+        const int inner = std::max(r, w - r);
         for (int x = 0; x < w; ++x) {
+            if (x >= r && x < inner) { x = inner - 1; continue; }
             float s = 0;
-            if (x >= r && x < w - r) for (int i = -r; i <= r; ++i) s += k[size_t(i + r)] * p[x + i];
-            else for (int i = -r; i <= r; ++i) s += k[size_t(i + r)] * p[std::clamp(x + i, 0, w - 1)];
+            for (int i = -r; i <= r; ++i) s += k[size_t(i + r)] * p[std::clamp(x + i, 0, w - 1)];
             q[x] = s;
         }
+        for (int i = -r; i <= r; ++i) { const float g = k[size_t(i + r)]; for (int x = r; x < inner; ++x) q[x] += g * p[x + i]; }
     }
     out.w = w; out.h = h; out.v.assign(in.v.size(), 0);
     for (int y = 0; y < h; ++y) {
@@ -72,6 +82,8 @@ void describe(const Picture& g, double x, double y, double sigma, double angle, 
     for (float& q : d) { q = std::min(q / n, 0.2f); sum += q; }
     for (int k = 0; k < 128; ++k) out.d[size_t(k)] = uint8_t(std::min(std::lround(512 * std::sqrt(d[k] / std::max(sum, 1e-9f))), 255L));
 }
+
+} // namespace
 
 vector<Spot> find_spots(const Frame& fr, int W, int H) {
     const int hw = W / 2, hh = H / 2;
@@ -168,6 +180,8 @@ vector<Spot> find_spots(const Frame& fr, int W, int H) {
     return out;
 }
 
+namespace {
+
 // The eigenvector of the smallest eigenvalue of a symmetric n x n matrix (Jacobi).
 void least_eigen(double* A, int n, double* v) {
     vector<double> V(size_t(n) * size_t(n), 0);
@@ -194,18 +208,53 @@ using Match = std::pair<int, int>;
 
 // Which of a's spots is which of b's: each the other's best, clearly better than the next, and all of them the picture of one
 // stiff thing from two sides (epipolar geometry).
-vector<Match> match(const vector<Spot>& a, const vector<Spot>& b, double f, double cx, double cy, unsigned seed) {
+// How alike two spots are: the sum of the products of their 128 numbers.
+int alike(const uint8_t* p, const uint8_t* q) {
+    int s = 0;
+    for (int k = 0; k < 128; ++k) s += int(p[k]) * int(q[k]);
+    return s;
+}
+
+#ifdef AVC_DOTS
+// The same with the instruction made for it, which nearly every phone since 2018 has: four spots of b at once.
+__attribute__((target("dotprod"))) void alike4(const uint8_t* p, const Spot* q, int* out) {
+    uint32x4_t s[4] = {vdupq_n_u32(0), vdupq_n_u32(0), vdupq_n_u32(0), vdupq_n_u32(0)};
+    for (int k = 0; k < 128; k += 16) {
+        const uint8x16_t a = vld1q_u8(p + k);
+        for (int i = 0; i < 4; ++i) s[i] = vdotq_u32(s[i], a, vld1q_u8(q[i].d.data() + k));
+    }
+    for (int i = 0; i < 4; ++i) out[i] = int(vaddvq_u32(s[i]));
+}
+bool has_dots() {
+#if defined(__APPLE__)
+    int on = 0;
+    size_t size = sizeof(on);
+    return sysctlbyname("hw.optional.arm.FEAT_DotProd", &on, &size, nullptr, 0) == 0 && on;
+#elif defined(__linux__)
+    return getauxval(AT_HWCAP) & (1ul << 20);           // HWCAP_ASIMDDP
+#else
+    return false;
+#endif
+}
+#endif
+
+// Spots of a and b that are each other's most alike, and clearly more so than the next one.
+vector<Match> couples(const vector<Spot>& a, const vector<Spot>& b) {
     const size_t A = a.size(), B = b.size();
     vector<Match> m;
     if (A < 20 || B < 20) return m;
-    vector<int> best_b(B, -1), top_b(B, -1), to(A), top(A), next(A);
+    vector<int> best_b(B, -1), top_b(B, -1), to(A), top(A), next(A), like(B);
     for (size_t i = 0; i < A; ++i) {
         int t0 = -1, t1 = -1, at = -1;
         const uint8_t* p = a[i].d.data();
+        size_t done = 0;
+#ifdef AVC_DOTS
+        static const bool dots = has_dots();
+        if (dots) for (; done + 4 <= B; done += 4) alike4(p, &b[done], &like[done]);
+#endif
+        for (; done < B; ++done) like[done] = alike(p, b[done].d.data());
         for (size_t j = 0; j < B; ++j) {
-            const uint8_t* q = b[j].d.data();
-            int s = 0;
-            for (int k = 0; k < 128; ++k) s += int(p[k]) * int(q[k]);
+            const int s = like[j];
             if (s > t0) { t1 = t0; t0 = s; at = int(j); } else if (s > t1) t1 = s;
             if (s > top_b[j]) { top_b[j] = s; best_b[j] = int(i); }
         }
@@ -216,6 +265,11 @@ vector<Match> match(const vector<Spot>& a, const vector<Spot>& b, double f, doub
         const double c0 = std::acos(std::min(top[i] / 262144.0, 1.0)), c1 = std::acos(std::min(next[i] / 262144.0, 1.0));
         if (c0 < 0.85 * c1) m.push_back({int(i), to[i]});
     }
+    return m;
+}
+
+vector<Match> match(const vector<Spot>& a, const vector<Spot>& b, double f, double cx, double cy, unsigned seed) {
+    const vector<Match> m = couples(a, b);
     if (m.size() < 12) return {};
     std::mt19937 rng(seed);
     const size_t n = m.size();
@@ -249,7 +303,8 @@ vector<Match> match(const vector<Spot>& a, const vector<Spot>& b, double f, doub
             rounds = std::min(rounds, int(std::ceil(std::log(0.001) / std::log(std::max(1 - std::pow(share, 8), 1e-9)))) + r / 2 + 20);
         }
     }
-    if (most < 12) return {};
+    // (Up to 15 spots of two pictures that share nothing lie by chance as those of one thing would; such matches tied right tracks to wrong ones.)
+    if (most < 18) return {};
     vector<Match> out;
     for (size_t k = 0; k < n; ++k) if (keep[k]) out.push_back(m[k]);
     return out;
@@ -482,6 +537,115 @@ struct Web {
     }
 };
 
+// A small rigid turn about the middle of the head, and a shift: x -> turn(x - middle) + middle + shift.
+struct Bend {
+    V3 w, shift;                                        // axis times angle; metres
+    static V3 middle() { return {0, 0.04, 0.05}; }
+    Bend part(double s) const { return {w * s, shift * s}; }
+    Camera after(const Camera& c) const {               // the camera that sees at x what c saw at the bent place
+        const double a = length(w), x = a > 1e-12 ? w.x / a : 0, y = a > 1e-12 ? w.y / a : 0, z = a > 1e-12 ? w.z / a : 1, s = std::sin(a), k = 1 - std::cos(a), e = std::cos(a);
+        const double Q[9] = {e + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, e + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, e + z * z * k};
+        Camera o;
+        for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) { o.R[3 * i + j] = 0; for (int q = 0; q < 3; ++q) o.R[3 * i + j] += c.R[3 * i + q] * Q[3 * q + j]; }
+        const V3 m = middle(), to = c.to(m + shift);
+        for (int i = 0; i < 3; ++i) o.t[i] = (i == 0 ? to.x : i == 1 ? to.y : to.z) - (o.R[3 * i] * m.x + o.R[3 * i + 1] * m.y + o.R[3 * i + 2] * m.z);
+        return o;
+    }
+};
+
+// Going round the back of the head every step adds its error. On dark, smooth hair they all lean one way: what is followed there is partly the
+// lamps' gleam, which goes along with the camera, and one round came out forty degrees short: the last frames, which see the
+// other cheek, lay behind the ear. So the end is held against the frames that saw that side with the face in them, at the video's
+// beginning; when a good number of points agree on a turn that brings them together, it is shared out over the whole round.
+// Returns that turn in degrees, 0 when nothing was done.
+double close_round(const avc_maker& m, const vector<int>& order, const vector<vector<Spot>>& spots, double f, double cx, double cy, vector<Camera>& cams, const vector<char>& placed, int threads, vector<int>& round) {
+    const V3 middle = Bend::middle();
+    const auto azimuth = [&](int k) { const V3 e = cams[size_t(k)].eye() - middle; return std::atan2(e.x, -e.y); };
+    size_t from = order.size();
+    while (from > 0 && !(m.frames[size_t(order[from - 1])].face && placed[size_t(order[from - 1])])) --from;
+    if (from == 0) return 0;
+    round.clear();
+    vector<double> gone;
+    double angle = azimuth(order[from - 1]), sum = 0;
+    for (size_t i = from; i < order.size(); ++i) if (placed[size_t(order[i])]) {
+        const double a = azimuth(order[i]);
+        sum += std::remainder(a - angle, 6.283185307);
+        angle = a;
+        round.push_back(order[i]); gone.push_back(std::fabs(sum));
+    }
+    if (round.size() < 20 || std::fabs(sum) < 100 / 57.29578) return 0;
+    vector<int> ends, sides;
+    for (size_t i = 0; i < round.size(); ++i) if (gone[i] > gone.back() - 20 / 57.29578 && gone[i] > 0.8 * gone.back()) ends.push_back(round[i]);
+    for (size_t i = 0; i < from; ++i) if (m.frames[size_t(order[i])].face && placed[size_t(order[i])] && std::fabs(azimuth(order[i])) > 35 / 57.29578 && azimuth(order[i]) * sum < 0) sides.push_back(order[i]);
+    const auto few = [](vector<int>& of, size_t most) { if (of.size() <= most) return; vector<int> o; for (size_t i = 0; i < most; ++i) o.push_back(of[i * (of.size() - 1) / (most - 1)]); of = o; };
+    few(ends, 6); few(sides, 8);
+    vector<std::pair<int, int>> pairs;
+    for (int a : sides) for (int b : ends) pairs.push_back({a, b});
+    vector<vector<Match>> found(pairs.size());
+    side_by_side(int(pairs.size()), threads, [&](int a, int b) { for (int i = a; i < b; ++i) found[size_t(i)] = match(spots[size_t(pairs[size_t(i)].first)], spots[size_t(pairs[size_t(i)].second)], f, cx, cy, unsigned(i) * 104729u + 5u); });
+    struct Both { int a, b; V3 p, q; };
+    vector<Both> both;
+    for (size_t k = 0; k < pairs.size(); ++k) for (auto& [i, j] : found[k]) {
+        const Spot &p = spots[size_t(pairs[k].first)][size_t(i)], &q = spots[size_t(pairs[k].second)][size_t(j)];
+        both.push_back({pairs[k].first, pairs[k].second, {(p.x - cx) / f, (p.y - cy) / f, 1}, {(q.x - cx) / f, (q.y - cy) / f, 1}});
+    }
+    if (both.size() < 40) return 0;
+    // How far, in pixels, each pair of spots is from being one place on the head.
+    const auto off = [&](const Bend& bend, const Both& o, const std::map<int, Camera>& turned) {
+        (void)bend;
+        const Camera &A = cams[size_t(o.a)], &B = turned.at(o.b);
+        const auto ray = [](const Camera& c, V3 d) { return unit(V3{c.R[0] * d.x + c.R[3] * d.y + c.R[6] * d.z, c.R[1] * d.x + c.R[4] * d.y + c.R[7] * d.z, c.R[2] * d.x + c.R[5] * d.y + c.R[8] * d.z}); };
+        const V3 ea = A.eye(), eb = B.eye(), da = ray(A, o.p), db = ray(B, o.q), g = eb - ea;
+        const double c = dot(da, db), den = std::max(1 - c * c, 1e-6), ta = (dot(g, da) - c * dot(g, db)) / den, tb = (c * dot(g, da) - dot(g, db)) / den;
+        const V3 pa = ea + da * ta, pb = eb + db * tb;
+        if (ta < 0.1 || tb < 0.1 || length((pa + pb) * 0.5 - middle) > 0.22) return 40.0;
+        return length(pa - pb) / (0.5 * (ta + tb)) * f * 0.5;
+    };
+    const auto cost = [&](const Bend& bend, int* good) {
+        std::map<int, Camera> turned;
+        for (int b : ends) turned[b] = bend.after(cams[size_t(b)]);
+        double s = 0;
+        int n = 0;
+        for (const Both& o : both) { const double d = off(bend, o, turned); s += std::log1p(d * d / 9); n += d < 4; }
+        if (good) *good = n;
+        return s;
+    };
+    int before = 0, after = 0;
+    Bend best{{0, 0, 0}, {0, 0, 0}};
+    double least = cost(best, &before);
+    // From many turns: seen from one side a turn and a shift look much alike, and a search from the best turn alone stuck halfway.
+    vector<std::pair<double, Bend>> tries(33);
+    side_by_side(int(tries.size()), threads, [&](int from_, int to_) {
+        for (int n = from_; n < to_; ++n) {
+            Bend b{{0, 0, (4 * n - 64) / 57.29578}, {0, 0, 0}};
+            double c = cost(b, nullptr), step = 2 / 57.29578, move = 0.008;
+            for (int go = 0; go < 120 && step > 0.001; ++go) {
+                bool better = false;
+                for (int k = 0; k < 12; ++k) {
+                    Bend q = b;
+                    double* at[6] = {&q.w.x, &q.w.y, &q.w.z, &q.shift.x, &q.shift.y, &q.shift.z};
+                    *at[k / 2] += (k % 2 ? 1 : -1) * (k < 6 ? step : move);
+                    const double now_ = cost(q, nullptr);
+                    if (now_ < c) { c = now_; b = q; better = true; }
+                }
+                if (!better) { step /= 2; move /= 2; }
+            }
+            // (Of alike fits the one that moves the cameras least.)
+            tries[size_t(n)] = {c * (1 + 0.5 * length(b.w) + 1.5 * length(b.shift)), b};
+        }
+    });
+    int slight = before;                                // what is reached without moving much: when that does as well there is nothing to mend
+    for (auto& [c, b] : tries) {
+        if (c < least) { least = c; best = b; }
+        if (length(b.w) * 57.29578 < 8 && length(b.shift) < 0.04) { int n = 0; cost(b, &n); slight = std::max(slight, n); }
+    }
+    cost(best, &after);
+    const double turned = best.w.z * 57.29578;
+    if (after < 40 || after < 1.4 * slight || std::fabs(turned) < 6 || length(best.w - V3{0, 0, best.w.z}) * 57.29578 > 20 || length(best.shift) > 0.10) return 0;
+    for (size_t i = 0; i < round.size(); ++i) cams[size_t(round[i])] = best.part(std::min(gone[i] / gone.back(), 1.0)).after(cams[size_t(round[i])]);
+    return turned;
+}
+
 } // namespace
 
 int track_frames(const avc_maker& m, double f, double cx, double cy, vector<Camera>& cams, vector<char>& placed, int threads, double& error) {
@@ -491,9 +655,35 @@ int track_frames(const avc_maker& m, double f, double cx, double cy, vector<Came
     for (int i = 0; i < n; ++i) order[size_t(i)] = i;
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return m.frames[size_t(a)].seconds < m.frames[size_t(b)].seconds; });
     vector<vector<Spot>> spots(static_cast<size_t>(n));
-    side_by_side(n, threads, [&](int a, int b) { for (int i = a; i < b; ++i) spots[size_t(i)] = find_spots(m.frames[size_t(i)], m.width, m.height); });
+    side_by_side(n, threads, [&](int a, int b) { for (int i = a; i < b; ++i) spots[size_t(i)] = m.frames[size_t(i)].link ? m.frames[size_t(i)].spots : find_spots(m.frames[size_t(i)], m.width, m.height); });
     vector<std::pair<int, int>> pairs;
-    for (int i = 0; i < n; ++i) for (int step : {1, 2, 3, 5, 8, 12}) if (i + step < n) pairs.push_back({order[size_t(i)], order[size_t(i + step)]});
+    {
+        // Frames near each other in the video; the links among them only to their next ones.
+        std::set<std::pair<int, int>> found;
+        vector<int> kept;
+        for (int k : order) if (!m.frames[size_t(k)].link) kept.push_back(k);
+        const auto add = [&](const vector<int>& of, std::initializer_list<int> steps, bool links) {
+            for (size_t i = 0; i < of.size(); ++i) for (int step : steps) if (i + size_t(step) < of.size()) {
+                const int a = of[i], b = of[i + size_t(step)];
+                if ((!links || m.frames[size_t(a)].link || m.frames[size_t(b)].link) && found.insert({a, b}).second) pairs.push_back({a, b});
+            }
+        };
+        add(kept, {1, 2, 3, 5, 8, 12}, false);
+        if (kept.size() < order.size()) add(order, {1, 2, 3, 4}, true);
+        // The side of the head is seen more than once: when it is turned, and when the camera goes round it. Its frames are held against
+        // each other over the whole video, so that a chain broken by a quick movement is taken up again, and one that comes round closes.
+        vector<int> aside;
+        for (int k : kept) {
+            if (!m.frames[size_t(k)].face) { aside.push_back(k); continue; }
+            const V3 e = cams[size_t(k)].eye();
+            if (placed[size_t(k)] && std::fabs(std::atan2(e.x, -e.y)) > 40 / 57.29578) aside.push_back(k);
+        }
+        for (size_t i = 0; i < aside.size(); ++i) for (size_t j = i + 1; j < aside.size(); ++j) {
+            const Frame &a = m.frames[size_t(aside[i])], &b = m.frames[size_t(aside[j])];
+            if ((a.face && b.face) || b.seconds - a.seconds < 4) continue;
+            if (found.insert({aside[i], aside[j]}).second) pairs.push_back({aside[i], aside[j]});
+        }
+    }
     vector<vector<Match>> matches(pairs.size());
     side_by_side(int(pairs.size()), threads, [&](int a, int b) { for (int i = a; i < b; ++i) matches[size_t(i)] = match(spots[size_t(pairs[size_t(i)].first)], spots[size_t(pairs[size_t(i)].second)], f, cx, cy, unsigned(i) * 7919u + 17u); });
 
@@ -533,20 +723,59 @@ int track_frames(const avc_maker& m, double f, double cx, double cy, vector<Came
     std::mt19937 rng(5);
     vector<int> fresh;
     std::set<int> left;
-    for (int i = 0; i < n; ++i) if (!placed[size_t(i)] && !m.frames[size_t(i)].face) left.insert(i);
+    std::map<int, int> refused;                         // a frame that got no camera, and how many known points it saw then
+    // Those that show a face and got no camera from its skin stand often just where the head begins to bend: a bridge to what follows. They
+    // are taken only when nothing goes on without them: in a video that did not need them they pulled the others astray.
+    vector<int> bridges;
+    for (int i = 0; i < n; ++i) if (!placed[size_t(i)]) { if (m.frames[size_t(i)].face) bridges.push_back(i); else left.insert(i); }
+    size_t settled = 0;
     while (!left.empty()) {
         int best = -1, most = 17;
-        for (int a : left) { int c = 0; for (int k : web.of_frame[size_t(a)]) c += web.known[size_t(web.seen[size_t(k)].track)]; if (c > most) { most = c; best = a; } }
-        if (best < 0) break;
-        left.erase(best);
+        for (int a : left) {
+            int c = 0;
+            for (int k : web.of_frame[size_t(a)]) c += web.known[size_t(web.seen[size_t(k)].track)];
+            const auto was = refused.find(a);
+            if (was != refused.end() && c < was->second * 5 / 4 + 4) continue;      // again only when it sees clearly more
+            if (c > most) { most = c; best = a; }
+        }
+        if (best < 0) {
+            // Nothing goes on. Errors add up along the chain: the last ones are solved together, and the refused are tried once more.
+            if (refused.empty() || settled == fresh.size()) {
+                if (bridges.empty() || std::none_of(left.begin(), left.end(), [&](int a) { return !m.frames[size_t(a)].link; })) break;
+                left.insert(bridges.begin(), bridges.end());
+                bridges.clear();
+                refused.clear();
+                continue;
+            }
+            web.settle(fresh, 10, threads);
+            side_by_side(int(web.of_track.size()), threads, [&](int a, int b) { for (int t = a; t < b; ++t) if (!web.known[size_t(t)]) web.triangulate(t); });
+            settled = fresh.size();
+            refused.clear();
+            continue;
+        }
+        // Begun from the camera that sees most of the same points; of those alike the nearest in time.
+        vector<int> shared(static_cast<size_t>(n), 0);
+        for (int k : web.of_frame[size_t(best)]) if (web.known[size_t(web.seen[size_t(k)].track)]) for (int q : web.of_track[size_t(web.seen[size_t(k)].track)]) ++shared[size_t(web.seen[size_t(q)].frame)];
         int near = -1;
-        for (int j = 0; j < n; ++j) if (placed[size_t(j)] && (near < 0 || std::abs(place[size_t(j)] - place[size_t(best)]) < std::abs(place[size_t(near)] - place[size_t(best)]))) near = j;
-        if (near < 0 || !web.resect(best, cams[size_t(near)], rng)) continue;
+        for (int j = 0; j < n; ++j) {
+            if (!placed[size_t(j)]) continue;
+            const auto apart = [&](int q) { return std::abs(place[size_t(q)] - place[size_t(best)]); };
+            if (near < 0 || shared[size_t(j)] > shared[size_t(near)] || (shared[size_t(j)] == shared[size_t(near)] && apart(j) < apart(near))) near = j;
+        }
+        if (near < 0 || !web.resect(best, cams[size_t(near)], rng)) { refused[best] = most; continue; }
+        left.erase(best);
+        refused.erase(best);
         fresh.push_back(best);
         for (int k : web.of_frame[size_t(best)]) if (!web.known[size_t(web.seen[size_t(k)].track)]) web.triangulate(web.seen[size_t(k)].track);
         if (fresh.size() % 12 == 0) web.settle(fresh, 6, threads);
     }
     if (!fresh.empty()) error = web.settle(fresh, 15, threads);
+    vector<int> round;
+    if (close_round(m, order, spots, f, cx, cy, cams, placed, threads, round) != 0) {
+        // (Not solved together again: the gleam would have its way once more.)
+        web.known.assign(web.known.size(), 0);
+        side_by_side(int(web.of_track.size()), threads, [&](int a, int b) { for (int t = a; t < b; ++t) web.triangulate(t); });
+    }
     return int(fresh.size());
 }
 

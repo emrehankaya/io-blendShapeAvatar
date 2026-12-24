@@ -3,6 +3,7 @@
 #include "avatar_core_texture.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -38,9 +39,13 @@ void parallel_for(int n, F fn) {
         fn(0, n);
         return;
     }
+    // In small pieces, each thread taking the next one that is left: a phone's cores are not equally fast.
+    const int chunk = std::max(1, n / (workers * 6));
+    std::atomic<int> next{0};
+    auto run = [&] { for (int b; (b = next.fetch_add(chunk)) < n;) fn(b, std::min(n, b + chunk)); };
     vector<std::thread> pool;
-    int chunk = (n + workers - 1) / workers;
-    for (int b = 0; b < n; b += chunk) pool.emplace_back(fn, b, std::min(n, b + chunk));
+    for (int k = 1; k < workers; ++k) pool.emplace_back(run);
+    run();
     for (auto& t : pool) t.join();
 }
 

@@ -6,6 +6,7 @@
 #include "caught.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -38,9 +39,13 @@ void parallel_for(int n, F fn) {
         fn(0, n);
         return;
     }
+    // In small pieces, each thread taking the next one that is left: a phone's cores are not equally fast.
+    const int chunk = std::max(1, n / (workers * 6));
+    std::atomic<int> next{0};
+    auto run = [&] { for (int b; (b = next.fetch_add(chunk)) < n;) fn(b, std::min(n, b + chunk)); };
     vector<std::thread> pool;
-    int chunk = (n + workers - 1) / workers;
-    for (int b = 0; b < n; b += chunk) pool.emplace_back(fn, b, std::min(n, b + chunk));
+    for (int k = 1; k < workers; ++k) pool.emplace_back(run);
+    run();
     for (auto& t : pool) t.join();
 }
 
@@ -786,6 +791,12 @@ bool grain_source(const Drawing& d, const avc_texture* texture, Random& rng, Sou
         for (float v : s) { m += v; v2 += double(v) * v; }
         m /= double(s.size());
         strength += std::sqrt(std::max(v2 / double(s.size()) - m * m, 0.0)) / double(calm.size());
+    }
+    // (Under a fringe the forehead carries the locks' shadows, twice as strong as any plain skin's grain: tools/skin_detail.py, MOST_GRAIN.)
+    const double MOST_GRAIN = 0.020;
+    if (strength > MOST_GRAIN) {
+        for (vector<float>& s : calm) for (float& v : s) v = float(v * MOST_GRAIN / strength);
+        strength = MOST_GRAIN;
     }
     report.patches = int(calm.size());
     report.grain_log = strength;

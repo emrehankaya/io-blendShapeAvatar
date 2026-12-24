@@ -22,12 +22,23 @@ int main(int argc, char** argv) {
             const avc::Array &rgb = in.at("rgb"), &marks = in.at("landmarks"), &face = in.at("face");
             const int n = int(rgb.shape[0]), h = int(rgb.shape[1]), w = int(rgb.shape[2]), mh = int(face.shape[1]), mw = int(face.shape[2]);
             const size_t cells = size_t(mw) * size_t(mh);
-            std::vector<float> part[3];
-            const char* names[3] = {"hair", "body", "face"};
+            std::vector<float> part[4];
+            const char* names[4] = {"hair", "body", "face", "worn"};
             for (int k = 0; k < n; ++k) {
-                for (int c = 0; c < 3; ++c) { part[c].resize(cells); const unsigned char* p = in.at(names[c]).u8() + size_t(k) * cells; for (size_t i = 0; i < cells; ++i) part[c][i] = p[i] / 255.0f; }
-                if (avc_maker_add(maker, rgb.u8() + size_t(k) * size_t(h) * size_t(w) * 3, w, h, 3, w * 3, in.count("usable") && !in.at("usable").u8()[k] ? nullptr : marks.f32() + size_t(k) * 956, part[0].data(), part[1].data(), part[2].data(), mw, mh, in.at("sharpness").f32()[k], in.count("seconds") ? in.at("seconds").f32()[k] : k, in.count("eyes") ? in.at("eyes").f32() + size_t(k) * 3 : nullptr))
+                for (int c = 0; c < 4; ++c) if (in.count(names[c])) { part[c].resize(cells); const unsigned char* p = in.at(names[c]).u8() + size_t(k) * cells; for (size_t i = 0; i < cells; ++i) part[c][i] = p[i] / 255.0f; }
+                if (avc_maker_add(maker, rgb.u8() + size_t(k) * size_t(h) * size_t(w) * 3, w, h, 3, w * 3, in.count("usable") && !in.at("usable").u8()[k] ? nullptr : marks.f32() + size_t(k) * 956, part[0].data(), part[1].data(), part[2].data(), part[3].empty() ? nullptr : part[3].data(), nullptr, mw, mh, in.at("sharpness").f32()[k], in.count("seconds") ? in.at("seconds").f32()[k] : k, in.count("eyes") ? in.at("eyes").f32() + size_t(k) * 3 : nullptr))
                     return std::fprintf(stderr, "error: frame %d was not taken\n", k), 1;
+            }
+            if (in.count("link_rgb")) {
+                const avc::Array& l = in.at("link_rgb");
+                const int lh = int(l.shape[1]), lw = int(l.shape[2]);
+                for (int k = 0; k < int(l.shape[0]); ++k) {
+                    const char* names[4] = {"link_hair", "link_body", "link_face", "link_worn"};
+                    std::vector<float> part[4];
+                    const size_t cells = size_t(lw / 2) * size_t(lh / 2);
+                    for (int c = 0; c < 4; ++c) if (in.count(names[c])) { part[c].resize(cells); const unsigned char* p = in.at(names[c]).u8() + size_t(k) * cells; for (size_t i = 0; i < cells; ++i) part[c][i] = p[i] / 255.0f; }
+                    if (avc_maker_add_link(maker, l.u8() + size_t(k) * size_t(lh) * size_t(lw) * 3, lw, lh, 3, lw * 3, part[0].data(), part[1].data(), part[2].data(), part[3].empty() ? nullptr : part[3].data(), nullptr, lw / 2, lh / 2, in.at("link_seconds").f32()[k])) return std::fprintf(stderr, "error: link %d was not taken\n", k), 1;
+                }
             }
             if (in.count("look_eyes")) for (int k = 0; k < int(in.at("look_eyes").shape[0]); ++k) avc_maker_add_look(maker, in.at("look_landmarks").f32() + size_t(k) * 956, in.at("look_eyes").f32() + size_t(k) * 3);
             if (in.count("teeth_rgb")) {

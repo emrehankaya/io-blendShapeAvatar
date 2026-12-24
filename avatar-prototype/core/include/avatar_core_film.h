@@ -103,10 +103,16 @@ int avc_film_choose_spread(const avc_film_frame* frames, int count, int most, in
 // them and the face steady. At most `most`, in the order of the video. Returns how many.
 int avc_film_choose_round(const avc_film_frame* frames, int count, int most, int* chosen);
 
-// The frames that show the top of the head (tools/head_bends.py does the same for the Mac): the stretches of the video in which the
-// head is bent down to the camera, most of them without a face to be found, evenly gone through, at least 0.35 s apart and
-// 0.15 s from the frames already `taken`. At most `most`, in the order of the video. Returns how many; 0 when it is never bent.
+// The frames without a usable face that the hair is made with. The top of the head: the stretches of the video in which the head is
+// bent down to the camera, by ten degrees more than the person holds it when looking ahead (tools/head_bends.py does the same for the
+// Mac). And its sides and back: the stretches in which no face is found because the head is turned away. Both evenly gone through, at least
+// 0.35 and 0.5 s apart and 0.15 s from the frames already `taken`. At most `most`, in the order of the video. Returns how many.
 int avc_film_choose_top(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen);
+
+// Frames between those of the head turned away (`taken`: all that were chosen so far), for following the camera round it
+// (avc_maker_add_link): from one to the next the head turns too far for its hair to be known again. At least 0.2 s apart, at
+// most `most`, in the order of the video. Returns how many; 0 when the face is never lost to the side.
+int avc_film_choose_links(const avc_film_frame* frames, int count, const int* taken, int taken_count, int most, int* chosen);
 
 // Frames that see the face from straight on with the eyes open (avc_maker_add_look reads the lids from them). At most `most`, evenly through
 // the video. Returns how many.

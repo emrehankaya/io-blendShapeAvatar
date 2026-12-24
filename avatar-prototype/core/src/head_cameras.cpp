@@ -441,17 +441,34 @@ extern "C" int avc_scan_find_cameras(const avc_template* tpl, const avc_scan_fra
                     if (full ? !held[k].holds(x0 - r, y0 - r, x1 + r, y1 + r) : !halves[k].holds(x0 - r, y0 - r, x1 + r, y1 + r)) continue;     // off the head by far
                     if (full) held[k].window(x0 - r, y0 - r, x1 + r, y1 + r, near_b);
                     const Grey& gb = full ? near_b : halves[k];
-                    std::vector<float> score(size_t(2 * r + 1) * (2 * r + 1));
+                    const int row = 2 * r + 1;
+                    float score[33 * 33], sums[33 * 33] = {}, squares[33 * 33] = {}, boths[33 * 33] = {};
+                    static_assert(2 * 16 + 1 == 33);                                                        // (the widest search above)
                     float best = -1;
                     int bx = 0, by = 0;
                     // Every place, also in the wide first round: every other one and then those about the best took half the time,
                     // but missed rivals of the best, and in the hardest of five videos the cameras came out twice as far off.
+                    // They are whole pixels apart, so each sample lies between its four pixels in the same way at all of them: sample by
+                    // sample over all places, instead of place by place, the processor takes several at once. (Less the first patch's mean:
+                    // the squares of bright pixels are so large that what a faint patch shows was lost in their rounding.)
+                    for (int j = 0; j < side * side; ++j) {
+                        const int i0 = int(x[j]), j0 = int(y[j]);
+                        const float a = float(x[j] - i0), b = float(y[j] - j0), w00 = (1 - b) * (1 - a), w01 = (1 - b) * a, w10 = b * (1 - a), w11 = b * a, t = ref[j];
+                        for (int q = 0; q < row; ++q) {
+                            const float *p = &gb.g[size_t(j0 - r + q - gb.y0) * gb.w + (i0 - r - gb.x0)], *under = p + gb.w;
+                            float *m = sums + q * row, *sq = squares + q * row, *both = boths + q * row;
+                            for (int o = 0; o < row; ++o) {
+                                const float g = w00 * p[o] + w01 * p[o + 1] + w10 * under[o] + w11 * under[o + 1] - mean;
+                                m[o] += g; sq[o] += g * g; both[o] += g * t;
+                            }
+                        }
+                    }
                     for (int oy = -r; oy <= r; ++oy) for (int ox = -r; ox <= r; ++ox) {
-                        float m = 0, sq = 0, both = 0;
-                        for (int j = 0; j < side * side; ++j) { const float g = gb.at(x[j] + ox, y[j] + oy); m += g; sq += g * g; both += g * ref[j]; }
+                        const int o = (oy + r) * row + ox + r;
+                        const float m = sums[o], sq = squares[o], both = boths[o];
                         const float var = sq - m * m / (side * side);
                         const float like = var > 1 ? both / std::sqrt(var * power) : -1;
-                        score[size_t(oy + r) * (2 * r + 1) + ox + r] = like;
+                        score[o] = like;
                         if (like > best) { best = like; bx = ox; by = oy; }
                     }
                     if (best < round.like || std::abs(bx) == r || std::abs(by) == r) continue;

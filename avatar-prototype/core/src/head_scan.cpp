@@ -13,11 +13,16 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <new>
 #include <numeric>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
+#if defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace {
 struct V3 { float x = 0, y = 0, z = 0; };
@@ -53,7 +58,7 @@ struct Level {
     int w = 0, h = 0;
     float fx = 0, fy = 0, cx = 0, cy = 0;
     std::vector<float> grey;
-    std::vector<uint8_t> in;
+    std::vector<uint8_t> in, covered;           // covered: only at full size
 };
 
 struct View {
@@ -103,6 +108,11 @@ public:
             for (int i = 0; i < 3; ++i) r.t[i] = b.t[i] - (r.R[3 * i] * a.t[0] + r.R[3 * i + 1] * a.t[1] + r.R[3 * i + 2] * a.t[2]);
             relative.push_back(r);
         }
+        if (relative.size() > 16) relative.resize(16);
+        const int r = options.window;
+        int s = 0;
+        for (int oy = -r; oy <= r; oy += 2) for (int ox = -r; ox <= r; ox += 2) if (s < MOST) near_by[s++] = std::exp(-(ox * ox + oy * oy) / float(2 * r * r));
+        for (int k = 0; k < 1024; ++k) alike[k] = std::exp(-(k / 4.0f) / 24.0f);
     }
 
     void run(std::vector<float>& depth, std::vector<V3>& normal, std::vector<float>& cost) {
@@ -110,8 +120,11 @@ public:
             at = size;
             start();
             const int rounds = size == 2 ? options.iterations + 2 : size == 1 ? options.iterations : std::max(1, options.iterations - 1);
+            // At full size every other pixel is worked out, like a chessboard's black squares; the white ones then take the best of the planes
+            // beside them. (The grid's cells are two to four pixels wide: the surface does not show the difference, and it is half the work.)
             for (int i = 0; i < rounds; ++i)
-                for (int colour = 0; colour < 2; ++colour) pass(colour, i);
+                for (int colour = 0; colour < (size ? 2 : 1); ++colour) pass(colour, i);
+            if (size == 0) pass(1, -1);
         }
         depth = std::move(z); normal = std::move(n); cost = std::move(c);
     }
@@ -127,11 +140,14 @@ private:
     int zw = 0, zh = 0;
     std::vector<float> z, c;
     std::vector<V3> n;
-    // The patch round the pixel being worked on: offsets, the reference's grey values and how much each counts.
+    std::vector<uint16_t> with;                 // which of the views beside fit each pixel's plane best, one bit each
+    // The patch round the pixel being worked on: offsets, the reference's grey values and how much each counts (all together 1),
+    // filled up to whole fours with samples that count nothing.
     static constexpr int MOST = 64;
     int samples = 0;
-    float dx[MOST], dy[MOST], ref[MOST], weight[MOST];
-    float sumW = 0, meanR = 0, varR = 0;
+    float dx[MOST], dy[MOST], ref[MOST], weight[MOST], heavy[MOST];     // heavy: weight x ref
+    float meanR = 0, varR = 0;
+    float near_by[MOST] = {}, alike[1024] = {};     // how much a sample counts by where it lies, and by how far its grey is from the middle's
 
     V3 ray(const Level& l, float x, float y) const { return {(x - l.cx) / l.fx, (y - l.cy) / l.fy, 1.0f}; }
 
@@ -146,6 +162,7 @@ private:
         const Level& l = me.level[at];
         std::vector<float> z2(size_t(l.w) * l.h, 0.0f), c2(z2.size(), BAD);
         std::vector<V3> n2(z2.size());
+        std::vector<uint16_t> with2(z2.size(), 0);
         for (int y = 0; y < l.h; ++y)
             for (int x = 0; x < l.w; ++x) {
                 const size_t i = size_t(y) * l.w + x;
@@ -160,119 +177,157 @@ private:
                 if (depth <= 0) { depth = me.nearest + (me.furthest - me.nearest) * random.next(); m = facing(d); }
                 z2[i] = depth; n2[i] = m;
             }
-        z = std::move(z2); n = std::move(n2); c = std::move(c2);
+        z = std::move(z2); n = std::move(n2); c = std::move(c2); with = std::move(with2);
         zw = l.w; zh = l.h;
         for (int y = 0; y < l.h; ++y)
             for (int x = 0; x < l.w; ++x) {
                 const size_t i = size_t(y) * l.w + x;
-                if (l.in[i] && patch(x, y)) c[i] = price(x, y, z[i], n[i]);
+                if (l.in[i] && (at || !((x + y) & 1)) && patch(x, y)) c[i] = price(x, y, z[i], n[i], with[i]);
             }
     }
 
     bool patch(int x, int y) {
         const Level& l = me.level[at];
         const float here = l.grey[size_t(y) * l.w + x];
-        samples = 0; sumW = 0; meanR = 0;
-        float square = 0;
+        samples = 0;
+        float sum = 0;
         const int r = options.window;
+        int s = 0;
         for (int oy = -r; oy <= r; oy += 2)
-            for (int ox = -r; ox <= r; ox += 2) {
+            for (int ox = -r; ox <= r; ox += 2, ++s) {
                 const int px = x + ox, py = y + oy;
-                if (px < 0 || py < 0 || px >= l.w || py >= l.h) continue;
+                if (px < 0 || py < 0 || px >= l.w || py >= l.h || s >= MOST) continue;
                 const size_t i = size_t(py) * l.w + px;
-                if (!l.in[i] || samples >= MOST) continue;
-                const float g = l.grey[i];
-                const float w = std::exp(-std::fabs(g - here) / 24.0f - (ox * ox + oy * oy) / float(2 * r * r));
+                if (!l.in[i]) continue;
+                const float g = l.grey[i], w = alike[int(std::fabs(g - here) * 4 + 0.5f)] * near_by[s];
                 dx[samples] = float(ox); dy[samples] = float(oy); ref[samples] = g; weight[samples] = w;
-                sumW += w; meanR += w * g; square += w * g * g;
+                sum += w;
                 ++samples;
             }
         if (samples < 9) return false;
-        meanR /= sumW;
-        varR = square / sumW - meanR * meanR;
+        const float one = 1 / sum;
+        float square = 0;
+        meanR = 0;
+        for (int i = 0; i < samples; ++i) { weight[i] *= one; heavy[i] = weight[i] * ref[i]; meanR += heavy[i]; square += heavy[i] * ref[i]; }
+        varR = square - meanR * meanR;
+        for (; samples & 3; ++samples) { dx[samples] = dx[samples - 1]; dy[samples] = dy[samples - 1]; weight[samples] = heavy[samples] = 0; }
         return true;
     }
 
-    // How badly the plane through this pixel fits the views beside: 1 minus the likeness of the patches, the mean of the best few.
-    // most: more than this need not be known exactly (the answer is then BAD): as soon as the best of the views looked at so far add up to more
-    // whatever the rest say, it is left at that. Most of a phone's time goes into this function; its loops are written so that the compiler
-    // does four samples at once.
-    float price(int x, int y, float depth, V3 normal, float most = 1e9f) const {
+    // How unlike the patch is to what one of the views beside shows where the plane (normal . X = D) puts it: 1 minus their likeness.
+    // Nearly all of a phone's time went into this function: it takes four samples at once.
+    float unlike(int k, V3 d, V3 normal, float D) const {
 #pragma clang fp reassociate(on) contract(fast)
-        const Level& l = me.level[at];
-        const V3 d = ray(l, float(x), float(y));
+        const Level &l = me.level[at], &s = all[me.beside[k]].level[at];
+        const Relative& r = relative[k];
+        // X_s ~ (R + t normal^T / D) ray: straight in the pixel's place, so three values and their steps in x and y.
+        const float iD = 1 / D;
+        float M[9];
+        for (int i = 0; i < 3; ++i) {
+            M[3 * i] = r.R[3 * i] + r.t[i] * normal.x * iD;
+            M[3 * i + 1] = r.R[3 * i + 1] + r.t[i] * normal.y * iD;
+            M[3 * i + 2] = r.R[3 * i + 2] + r.t[i] * normal.z * iD;
+        }
+        float base[3], sx[3], sy[3];
+        for (int i = 0; i < 3; ++i) {
+            base[i] = M[3 * i] * d.x + M[3 * i + 1] * d.y + M[3 * i + 2];
+            sx[i] = M[3 * i] / l.fx; sy[i] = M[3 * i + 1] / l.fy;
+        }
+        const float ax = s.fx * base[0] + s.cx * base[2], ay = s.fy * base[1] + s.cy * base[2], az = base[2];
+        const float axx = s.fx * sx[0] + s.cx * sx[2], axy = s.fx * sy[0] + s.cx * sy[2];
+        const float ayx = s.fy * sx[1] + s.cy * sx[2], ayy = s.fy * sy[1] + s.cy * sy[2];
+        const float right = s.w - 1.001f, low = s.h - 1.001f;
+        if (az <= 1e-6f) return BAD;
+        const float* grey = s.grey.data();
+        const int across = s.w;
+        float mean, square, both;
+#if defined(__ARM_NEON) && defined(__aarch64__)
+        float32x4_t us[MOST / 4], vs[MOST / 4];
+        float32x4_t least = vdupq_n_f32(0), mostU = least, mostV = least;
+        const int fours = samples / 4;
+        for (int i = 0; i < fours; ++i) {
+            const float32x4_t X = vld1q_f32(dx + 4 * i), Y = vld1q_f32(dy + 4 * i);
+            const float32x4_t w = vdivq_f32(vdupq_n_f32(1), vfmaq_n_f32(vfmaq_n_f32(vdupq_n_f32(az), X, sx[2]), Y, sy[2]));
+            us[i] = vmulq_f32(vfmaq_n_f32(vfmaq_n_f32(vdupq_n_f32(ax), X, axx), Y, axy), w);
+            vs[i] = vmulq_f32(vfmaq_n_f32(vfmaq_n_f32(vdupq_n_f32(ay), X, ayx), Y, ayy), w);
+            least = vminq_f32(least, vminq_f32(us[i], vs[i]));
+            mostU = vmaxq_f32(mostU, us[i]); mostV = vmaxq_f32(mostV, vs[i]);
+        }
+        // (a value that is no number stays one through these, and then none of the three holds)
+        if (!(vminvq_f32(least) >= 0 && vmaxvq_f32(mostU) < right && vmaxvq_f32(mostV) < low)) return BAD;
+        float32x4_t sum1 = vdupq_n_f32(0), sum2 = sum1, sum3 = sum1;
+        for (int i = 0; i < fours; ++i) {
+            const int32x4_t iu = vcvtq_s32_f32(us[i]), iv = vcvtq_s32_f32(vs[i]);
+            const float32x4_t fu = vsubq_f32(us[i], vcvtq_f32_s32(iu)), fv = vsubq_f32(vs[i], vcvtq_f32_s32(iv));
+            int32_t o[4];
+            vst1q_s32(o, vmlaq_n_s32(iu, iv, across));
+            const float *a = grey + o[0], *b = grey + o[1], *c = grey + o[2], *e = grey + o[3];
+            const float32x4_t t1 = vcombine_f32(vld1_f32(a), vld1_f32(b)), t2 = vcombine_f32(vld1_f32(c), vld1_f32(e));
+            const float32x4_t u1 = vcombine_f32(vld1_f32(a + across), vld1_f32(b + across)), u2 = vcombine_f32(vld1_f32(c + across), vld1_f32(e + across));
+            const float32x4_t p = vuzp1q_f32(t1, t2), q = vuzp1q_f32(u1, u2);
+            const float32x4_t top = vfmaq_f32(p, fu, vsubq_f32(vuzp2q_f32(t1, t2), p)), under = vfmaq_f32(q, fu, vsubq_f32(vuzp2q_f32(u1, u2), q));
+            const float32x4_t g = vfmaq_f32(top, fv, vsubq_f32(under, top)), wg = vmulq_f32(vld1q_f32(weight + 4 * i), g);
+            sum1 = vaddq_f32(sum1, wg); sum2 = vfmaq_f32(sum2, wg, g); sum3 = vfmaq_f32(sum3, vld1q_f32(heavy + 4 * i), g);
+        }
+        mean = vaddvq_f32(sum1); square = vaddvq_f32(sum2); both = vaddvq_f32(sum3);
+#else
+        float us[MOST], vs[MOST], gs[MOST];
+        int off = 0;
+        for (int i = 0; i < samples; ++i) {
+            const float w = 1 / (az + sx[2] * dx[i] + sy[2] * dy[i]);
+            us[i] = (ax + axx * dx[i] + axy * dy[i]) * w; vs[i] = (ay + ayx * dx[i] + ayy * dy[i]) * w;
+        }
+        for (int i = 0; i < samples; ++i) off |= int(!(us[i] >= 0)) | int(!(vs[i] >= 0)) | int(!(us[i] < right)) | int(!(vs[i] < low));
+        if (off) return BAD;
+        for (int i = 0; i < samples; ++i) {
+            const int iu = int(us[i]), iv = int(vs[i]);
+            const float fu = us[i] - iu, fv = vs[i] - iv;
+            const float* q = grey + size_t(iv) * across + iu;
+            const float top = q[0] + fu * (q[1] - q[0]), under = q[across] + fu * (q[across + 1] - q[across]);
+            gs[i] = top + fv * (under - top);
+        }
+        mean = square = both = 0;
+        for (int i = 0; i < samples; ++i) { const float g = gs[i], q = weight[i] * g; mean += q; square += q * g; both += heavy[i] * g; }
+#endif
+        const float var = square - mean * mean, co = both - mean * meanR;
+        // (+1.5: a patch without anything to see is not alike to everything, nor unlike)
+        const float likeness = co / std::sqrt((varR + 1.5f) * (var + 1.5f));
+        return std::max(std::min(1 - likeness, BAD), 0.0f);
+    }
+
+    // How badly the plane through this pixel fits the views beside: the mean of the best few of them.
+    // trusted: the views that fitted this plane best where it comes from, looked at first; those that fit best here afterwards.
+    // most: more than this need not be known exactly (the answer is then BAD). As soon as the trusted views alone add up to more, the plane
+    // is given up. The others might have fitted it better, but hardly ever do, and most planes that are tried are no good: two views in
+    // five are looked at instead of all.
+    float price(int x, int y, float depth, V3 normal, uint16_t& trusted, float most = 1e9f) const {
+        const V3 d = ray(me.level[at], float(x), float(y));
         const float nd = dot(normal, d);
         if (depth < me.nearest || depth > me.furthest || nd > -0.05f) return BAD;
         const float D = depth * nd;                                         // the plane: normal . X = D
-        float costs[16];
-        int count = 0;
-        const int views = std::min(int(relative.size()), 16), best = std::min(views, std::max(2, (views + 1) / 2));
-        for (size_t k = 0; k < relative.size() && count < 16; ++k) {
-            const Level& s = all[me.beside[k]].level[at];
-            const Relative& r = relative[k];
-            // X_s ~ (R + t normal^T / D) ray: straight in the pixel's place, so three values and their steps in x and y.
-            const float iD = 1 / D;
-            float M[9];
-            for (int i = 0; i < 3; ++i) {
-                M[3 * i] = r.R[3 * i] + r.t[i] * normal.x * iD;
-                M[3 * i + 1] = r.R[3 * i + 1] + r.t[i] * normal.y * iD;
-                M[3 * i + 2] = r.R[3 * i + 2] + r.t[i] * normal.z * iD;
-            }
-            float base[3], sx[3], sy[3];
-            for (int i = 0; i < 3; ++i) {
-                base[i] = M[3 * i] * d.x + M[3 * i + 1] * d.y + M[3 * i + 2];
-                sx[i] = M[3 * i] / l.fx; sy[i] = M[3 * i + 1] / l.fy;
-            }
-            const float ax = s.fx * base[0] + s.cx * base[2], ay = s.fy * base[1] + s.cy * base[2], az = base[2];
-            const float axx = s.fx * sx[0] + s.cx * sx[2], axy = s.fx * sy[0] + s.cx * sy[2];
-            const float ayx = s.fy * sx[1] + s.cy * sx[2], ayy = s.fy * sy[1] + s.cy * sy[2];
-            float us[MOST], vs[MOST], gs[MOST], ws[MOST];
-            const int n4 = samples;
-            for (int i = 0; i < n4; ++i) ws[i] = az + sx[2] * dx[i] + sy[2] * dy[i];
-            for (int i = 0; i < n4; ++i) us[i] = (ax + axx * dx[i] + axy * dy[i]) / ws[i];
-            for (int i = 0; i < n4; ++i) vs[i] = (ay + ayx * dx[i] + ayy * dy[i]) / ws[i];
-            const float right = s.w - 1.001f, low = s.h - 1.001f;
-            int off = az <= 1e-6f;
-            for (int i = 0; i < n4; ++i) off |= int(!(us[i] >= 0)) | int(!(vs[i] >= 0)) | int(!(us[i] < right)) | int(!(vs[i] < low));
-            if (off) costs[count++] = BAD;
-            else {
-            const float* grey = s.grey.data();
-            const int across = s.w;
-            for (int i = 0; i < n4; ++i) {
-                const int iu = int(us[i]), iv = int(vs[i]);
-                const float fu = us[i] - iu, fv = vs[i] - iv;
-                const float* q = grey + size_t(iv) * across + iu;
-                const float top = q[0] + fu * (q[1] - q[0]), under = q[across] + fu * (q[across + 1] - q[across]);
-                gs[i] = top + fv * (under - top);
-            }
-            float W = 0, mean = 0, square = 0, both = 0;
-            for (int i = 0; i < n4; ++i) {
-                const float g = gs[i], q = weight[i];
-                W += q; mean += q * g; square += q * g * g; both += q * g * ref[i];
-            }
-            mean /= W;
-            const float var = square / W - mean * mean, co = both / W - mean * meanR;
-            // (+1.5: a patch without anything to see is not alike to everything, nor unlike)
-            const float likeness = co / std::sqrt((varR + 1.5f) * (var + 1.5f));
-            costs[count++] = std::max(std::min(1 - likeness, BAD), 0.0f);
-            }
-            const int sure = best - (views - count);            // of the best so many are among those looked at
-            if (sure > 0 && count < views) {
-                std::partial_sort(costs, costs + sure, costs + count);
-                float least = 0;
-                for (int i = 0; i < sure; ++i) least += costs[i];
-                if (least > most * best) return BAD;
-            }
+        const int views = int(relative.size()), best = std::min(views, std::max(2, (views + 1) / 2));
+        if (!best) return BAD;
+        float costs[16], sum = 0;
+        for (int k = 0; k < views; ++k) if (trusted >> k & 1) {
+            sum += costs[k] = unlike(k, d, normal, D);
+            if (sum > most * best) return BAD;
         }
-        std::partial_sort(costs, costs + best, costs + count);
-        float sum = 0;
-        for (int i = 0; i < best; ++i) sum += costs[i];
-        return best ? sum / best : BAD;
+        for (int k = 0; k < views; ++k) if (!(trusted >> k & 1)) costs[k] = unlike(k, d, normal, D);
+        trusted = 0; sum = 0;
+        for (int i = 0; i < best; ++i) {
+            int least = -1;
+            for (int k = 0; k < views; ++k) if (!(trusted >> k & 1) && (least < 0 || costs[k] < costs[least])) least = k;
+            trusted |= uint16_t(1 << least); sum += costs[least];
+        }
+        return sum / best;
     }
 
+    // round -1: the pixels left out at full size, from the planes beside them alone.
     void pass(int colour, int round) {
         const Level& l = me.level[at];
-        static const int near[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-5, 0}, {5, 0}, {0, -5}, {0, 5}};
+        // (While half of the pixels are left out, only the others have anything to give.)
+        static const int beside[2][8][2] = {{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-5, 0}, {5, 0}, {0, -5}, {0, 5}}, {{-1, -1}, {1, 1}, {1, -1}, {-1, 1}, {-6, 0}, {6, 0}, {0, -6}, {0, 6}}};
+        const auto& near = beside[at == 0 && round >= 0];
         const float range = me.furthest - me.nearest;
         for (int y = 0; y < l.h; ++y)
             for (int x = (y + colour) & 1; x < l.w; x += 2) {
@@ -281,12 +336,13 @@ private:
                 const V3 d = ray(l, float(x), float(y));
                 float bestZ = z[i], bestC = c[i];
                 V3 bestN = n[i];
-                auto attempt = [&](float depth, V3 normal) {
-                    const float p = price(x, y, depth, normal, bestC);
-                    if (p < bestC) { bestC = p; bestZ = depth; bestN = normal; }
+                uint16_t bestW = with[i];
+                auto attempt = [&](float depth, V3 normal, uint16_t trusted) {
+                    const float p = price(x, y, depth, normal, trusted, bestC);
+                    if (p < bestC) { bestC = p; bestZ = depth; bestN = normal; bestW = trusted; }
                 };
-                for (auto& o : near) {
-                    const int px = x + o[0], py = y + o[1];
+                for (int o = 0; o < (round < 0 ? 4 : 8); ++o) {
+                    const int px = x + near[o][0], py = y + near[o][1];
                     if (px < 0 || py < 0 || px >= l.w || py >= l.h) continue;
                     const size_t j = size_t(py) * l.w + px;
                     if (!l.in[j] || c[j] >= BAD) continue;
@@ -294,17 +350,19 @@ private:
                     const V3 m = n[j], e = ray(l, float(px), float(py));
                     const float nd = dot(m, d);
                     if (nd > -0.05f) continue;
-                    attempt(z[j] * dot(m, e) / nd, m);
+                    attempt(z[j] * dot(m, e) / nd, m, with[j]);
                 }
                 // Smaller and smaller changes to the best so far.
-                float dz = range * (at == 2 ? 0.08f : at == 1 ? 0.012f : 0.004f) / float(1 << std::min(round, 3)), dn = (at == 2 ? 0.6f : 0.25f) / float(1 << std::min(round, 3));
-                for (int k = 0; k < 2; ++k) {
-                    const V3 turned = unit({bestN.x + random.about(dn), bestN.y + random.about(dn), bestN.z + random.about(dn)});
-                    attempt(bestZ + random.about(dz), bestN);
-                    attempt(bestZ + random.about(dz), turned);
-                    dz *= 0.35f; dn *= 0.5f;
+                if (round >= 0) {
+                    float dz = range * (at == 2 ? 0.08f : at == 1 ? 0.012f : 0.004f) / float(1 << std::min(round, 3)), dn = (at == 2 ? 0.6f : 0.25f) / float(1 << std::min(round, 3));
+                    for (int k = 0; k < 2; ++k) {
+                        const V3 turned = unit({bestN.x + random.about(dn), bestN.y + random.about(dn), bestN.z + random.about(dn)});
+                        attempt(bestZ + random.about(dz), bestN, bestW);
+                        attempt(bestZ + random.about(dz), turned, bestW);
+                        dz *= 0.35f; dn *= 0.5f;
+                    }
                 }
-                z[i] = bestZ; c[i] = bestC; n[i] = bestN;
+                z[i] = bestZ; c[i] = bestC; n[i] = bestN; with[i] = bestW;
             }
     }
 };
@@ -370,9 +428,50 @@ void largest(Mesh& m) {
     for (size_t i = 0; i < m.t.size(); i += 3) if (to[m.t[i]] >= 0) for (int j = 0; j < 3; ++j) k.t.push_back(to[m.t[i + j]]);
     m = std::move(k);
 }
+
+// One view's depths, normals and costs, of the pixels in its mask only, in six bytes each instead of twenty.
+struct Remembered {
+    struct Pixel { uint16_t z; int8_t n[3]; uint8_t cost; };
+    int w = 0, h = 0;
+    float nearest = 0, furthest = 0;
+    std::vector<Pixel> pixels;
+
+    void keep(const View& v) {
+        const Level& l = v.level[0];
+        w = l.w; h = l.h; nearest = v.nearest; furthest = v.furthest;
+        pixels.reserve(size_t(std::count(l.in.begin(), l.in.end(), 1)));
+        for (size_t i = 0; i < l.in.size(); ++i) if (l.in[i]) {
+            const float s = (v.depth[i] - nearest) / (furthest - nearest);
+            const V3 n = v.normal[i] * 127.0f;
+            pixels.push_back({uint16_t(std::lround(std::clamp(s, 0.0f, 1.0f) * 65535)), {int8_t(std::lround(n.x)), int8_t(std::lround(n.y)), int8_t(std::lround(n.z))}, uint8_t(std::lround(std::min(v.cost[i], 2.0f) * 127))});
+        }
+    }
+    bool give(View& v, float scale) const {
+        const Level& l = v.level[0];
+        if (l.w != w || l.h != h || size_t(std::count(l.in.begin(), l.in.end(), 1)) != pixels.size()) return false;
+        v.depth.assign(l.in.size(), 0); v.normal.assign(l.in.size(), {}); v.cost.assign(l.in.size(), 2.0f);
+        size_t k = 0;
+        for (size_t i = 0; i < l.in.size(); ++i) if (l.in[i]) {
+            const Pixel& p = pixels[k++];
+            v.depth[i] = scale * (nearest + (furthest - nearest) * p.z / 65535.0f);
+            v.normal[i] = unit({float(p.n[0]), float(p.n[1]), float(p.n[2])});
+            v.cost[i] = p.cost / 127.0f;
+        }
+        return true;
+    }
+};
 } // namespace
 
-extern "C" avc_scan_options avc_scan_default_options(void) { return {5, 3, 5, 2, 256, 0}; }
+struct avc_scan_memory {
+    std::map<int, Remembered> views;
+    float scale = 1;
+};
+extern "C" avc_scan_memory* avc_scan_memory_create(void) { return new (std::nothrow) avc_scan_memory; }
+extern "C" void avc_scan_memory_scale(avc_scan_memory* m, double scale) { if (m) m->scale *= float(scale); }
+extern "C" int avc_scan_memory_has(const avc_scan_memory* m, int picture) { return m && m->views.count(picture); }
+extern "C" void avc_scan_memory_free(avc_scan_memory* m) { delete m; }
+
+extern "C" avc_scan_options avc_scan_default_options(void) { return {5, 3, 5, 2, 256, 0, 0, nullptr}; }
 
 extern "C" void avc_scan_mesh_free(avc_scan_mesh* m) {
     if (!m) return;
@@ -406,6 +505,7 @@ extern "C" int avc_scan_head(const avc_scan_view* in, int count, const avc_scan_
             for (size_t i = 0; i < l.grey.size(); ++i) {
                 l.grey[i] = 0.299f * v.rgb[3 * i] + 0.587f * v.rgb[3 * i + 1] + 0.114f * v.rgb[3 * i + 2];
                 l.in[i] = v.mask[i] > 127;
+                if (options.covered && v.mask[i] == AVC_SCAN_COVERED) { if (l.covered.empty()) l.covered.assign(l.grey.size(), 0); l.covered[i] = 1; }
                 if (l.in[i]) { sx += i % l.w; sy += double(i / l.w); ++n; }
             }
             if (n < 100) throw std::runtime_error("a view without a head in its mask");
@@ -453,13 +553,24 @@ extern "C" int avc_scan_head(const avc_scan_view* in, int count, const avc_scan_
 
         // 1. a depth for every pixel
         std::vector<char> alone(count, 0);
+        std::vector<Remembered> fresh(count);
         spread(count, threads, [&](int k) {
+            const int picture = options.memory ? in[k].picture : 0;
+            if (picture) {
+                const auto was = options.memory->views.find(picture);           // (nothing is added while others look: below)
+                if (was != options.memory->views.end() && was->second.give(views[k], options.memory->scale)) return;
+            }
             if (views[k].beside.size() < 2) { alone[k] = 1; return; }
             std::vector<float> depth, cost;
             std::vector<V3> normal;
             Stereo(views, k, options).run(depth, normal, cost);
             views[k].depth = std::move(depth); views[k].normal = std::move(normal); views[k].cost = std::move(cost);
+            if (picture) fresh[k].keep(views[k]);
         });
+        if (options.memory) for (int k = 0; k < count; ++k) if (fresh[k].w) {
+            for (float* z : {&fresh[k].nearest, &fresh[k].furthest}) *z /= options.memory->scale;
+            options.memory->views.insert_or_assign(in[k].picture, std::move(fresh[k]));
+        }
         for (int k = 0; k < count; ++k) if (alone[k]) { views[k].depth.assign(views[k].level[0].grey.size(), 0.0f); views[k].normal.resize(views[k].depth.size()); views[k].cost.assign(views[k].depth.size(), 2.0f); }
         out->seconds_depth = now() - began;
         began = now();
@@ -559,6 +670,7 @@ extern "C" int avc_scan_head(const avc_scan_view* in, int count, const avc_scan_
                         const float u = l.fx * q.x / q.z + l.cx, w = l.fy * q.y / q.z + l.cy;
                         if (q.z <= 0 || u < 0 || w < 0 || u > l.w - 1 || w > l.h - 1) continue;
                         const size_t i = size_t(std::lround(w)) * l.w + size_t(std::lround(u));
+                        if (!l.covered.empty() && l.covered[i]) continue;
                         ++seen;
                         if (!l.in[i]) { ++empty; continue; }
                         const float d = kept[k][i];
