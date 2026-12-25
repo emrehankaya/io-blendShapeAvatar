@@ -19,6 +19,9 @@ targets:
       - Assets.xcassets            # the icon: the template's head, no person's
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: ReadyAvatars         # the avatars that come with the app (tools/ready_avatars.py; people's faces, not in the repository)
+        type: folder
+        buildPhase: resources
       - path: ../core/src          # the fitting core, shared with Android
       - path: ../core/include
       - path: Resources            # models, template pack, drawing data, scenes, materials (see README)
@@ -26,15 +29,6 @@ targets:
       - path: ../assets/core/body            # the default body under the heads (tools/body)
         buildPhase: resources
       - path: ../assets/core/places          # the 3D places he stands and walks in (tools/make_places.py)
-        buildPhase: resources
-      # The networks the apps used until 17 and until 23 Dec 2026, for comparing them with today's in the speech card (as in the Mac app).
-      - path: ../assets/models/speech_v1/speech_model_v1.pack
-        buildPhase: resources
-      - path: ../assets/models/speech_v2/speech_model_v2.pack
-        buildPhase: resources
-      - path: ../config/speech_model_v2.txt
-        buildPhase: resources
-      - path: ../config/speech_model_v1.txt
         buildPhase: resources
       - path: ../filament_renderer # the shared Filament renderer; main.cpp is the Mac test program
         includes: ["avatar_renderer.cpp", "avatar_renderer.h"]
@@ -82,7 +76,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/../core/include", "$(SRCROOT)/../core/src", "$(SRCROOT)/../filament_renderer", "$(SRCROOT)/../assets/filament-ios/filament/include"]
         CLANG_CXX_LANGUAGE_STANDARD: c++20
         GCC_OPTIMIZATION_LEVEL: 2
-        PRODUCT_BUNDLE_IDENTIFIER: com.emrehan.TrueDepthCapture
+        PRODUCT_BUNDLE_IDENTIFIER: com.emrehan.avatar3d
         DEVELOPMENT_TEAM: Z6NKFV863F
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES

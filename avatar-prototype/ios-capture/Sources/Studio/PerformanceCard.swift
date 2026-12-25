@@ -44,7 +44,7 @@ struct PerformanceCard: View {
             if let timing = speech.lastTiming {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
-                    heading("SON KONUŞMA KLİBİ (\(Self.capitals(speech.network.rawValue)), \(Self.capitals(speech.engine.rawValue)))")
+                    heading("SON KONUŞMA KLİBİ (\(Self.capitals(speech.engine.rawValue)))")
                     Text(timing).font(.callout.monospacedDigit())
                 }
             }

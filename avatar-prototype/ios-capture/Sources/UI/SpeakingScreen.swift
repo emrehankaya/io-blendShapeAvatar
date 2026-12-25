@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// One avatar and everything there is to set on it: the Mac app's screen, laid out for the phone. The avatar is drawn live
-/// on top, with the camera, the mesh and the playing sound over it as on the Mac; underneath are the same cards in the same
-/// order (Sources/Studio, the files both apps are built from), and a strip of their names to jump from one to another.
+/// on top, with the camera, the mesh and the playing sound over it as on the Mac; underneath are the same cards, the
+/// speech first (Sources/Studio, the files both apps are built from), and a strip of their names to jump from one to another.
 struct SpeakingScreen: View {
     let avatarFolder: URL
     let onBack: () -> Void
@@ -18,7 +18,7 @@ struct SpeakingScreen: View {
     @State private var videoHead = true
     @State private var problem: String?
     /// The card at the top of the panel.
-    @State private var card: StudioCard? = .mood
+    @State private var card: StudioCard? = .speech
     /// The panel is folded away and the avatar has the whole screen.
     @State private var wide = CommandLine.arguments.contains("-wide")
     // What is laid over the avatar to show how its face is driven. "-filter points", "-filter values" or
@@ -28,6 +28,8 @@ struct SpeakingScreen: View {
         return wanted.contains("points") ? .points : (wanted.contains("values") ? .values : .none)
     }()
     @AppStorage("cameraLed") private var cameraLed = false
+    /// The feelings are open over the avatar: a sound that begins opens them, and its end closes them.
+    @State private var moodsOpen = false
     @State private var clay = SpeakingScreen.filterArguments.contains("clay")
     // "-video" on the command line opens the video sheet ("-videorun": and starts making one), for checking from a computer.
     @State private var exportShown = CommandLine.arguments.contains("-video") || CommandLine.arguments.contains("-videorun")
@@ -78,9 +80,15 @@ struct SpeakingScreen: View {
         } message: { Text(problem ?? "") }
         .sheet(isPresented: $exportShown, onDismiss: { export.reset() }) {
             if let clip = speech.chosen {
-                ExportSheet(model: export, avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look, network: speech.network)
+                ExportSheet(model: export, avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look)
             }
         }
+        .onChange(of: speech.begun) {
+            studio.soundBegan()
+            withAnimation(.easeInOut(duration: 0.2)) { moodsOpen = true }
+        }
+        .onChange(of: speech.playing) { if speech.playing == nil && speech.preparing == nil { withAnimation(.easeInOut(duration: 0.2)) { moodsOpen = false } } }
+        .onChange(of: studio.feeling.shown) { if speech.playing != nil { studio.markMood(at: speech.position) } }
         .onAppear { appeared() }
         .onDisappear {
             speech.stop()
@@ -122,6 +130,12 @@ struct SpeakingScreen: View {
                 if to.count == 3 { orbit.pinch(by: to[2]); orbit.drag(dx: -to[0] / 220, dy: to[1] / 130); orbit.release(dx: 0, dy: 0) }
                 if way == "round" { Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in orbit.drag(dx: 0.004, dy: 0) } }
             }
+        }
+        // "-moodat 2:happy,5:sad": the feelings chosen on the strip so many seconds after the screen has opened.
+        for part in Self.argument("-moodat")?.split(separator: ",") ?? [] {
+            let pair = part.split(separator: ":")
+            guard pair.count == 2, let after = Double(pair[0]), let mood = Mood.allCases.first(where: { $0.name.lowercased() == pair[1] }) else { continue }
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { studio.pickQuickly(mood) }
         }
         if CommandLine.arguments.contains("-videorun"), let clip = speech.chosen, export.phase == .idle {
             export.start(avatarFolder: avatarFolder, scene: studio.scene, clip: clip, look: look)
@@ -259,8 +273,8 @@ struct SpeakingScreen: View {
 
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !cameraLed && !export.isWorking {
-                // Once, until it has been tried.
+            if !cameraLed && !export.isWorking && speech.playing == nil && !moodsOpen {
+                // Once, until it has been tried; not over his chin while he speaks.
                 Label("Sürükleyip çevirin · iki parmakla yaklaşın · çift dokunup sıfırlayın", systemImage: "hand.draw")
                     .font(.caption).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -269,19 +283,38 @@ struct SpeakingScreen: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
-            if speech.playing != nil { playbackBar }
             HStack(alignment: .bottom, spacing: 8) {
+                if speech.playing != nil || moodsOpen { soundAndMoods }
                 // With his whole body in the picture the feet stand down here: the mesh, unless it is shown, is in the filters' menu then.
-                if studio.bodyView == .off || studio.meshView != .off {
+                else if studio.bodyView == .off || studio.meshView != .off {
                     MeshPanel(view: $studio.meshView, parts: studio.meshParts, shapes: AvatarScene.blendshapeNames.count)
                 }
-                Spacer(minLength: 0)
-                Button { wide.toggle() } label: { RoundSymbol(wide ? "rectangle.bottomhalf.inset.filled" : "arrow.up.left.and.arrow.down.right") }
-                    .accessibilityLabel(wide ? "Kartları göster" : "Avatarı tam ekran göster")
+                if speech.playing == nil && !moodsOpen { Spacer(minLength: 0) }
+                VStack(spacing: 8) {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { moodsOpen.toggle() } } label: {
+                        if !moodsOpen, let mood = studio.feeling.shown {
+                            MoodFace(mood: mood).frame(width: 28, height: 28).frame(width: 40, height: 40)
+                                .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }.contentShape(Circle())
+                        } else { RoundSymbol(moodsOpen ? "chevron.down" : "theatermasks") }
+                    }
+                    .accessibilityLabel(moodsOpen ? "Duyguları kapat" : "Duygular")
+                    Button { wide.toggle() } label: { RoundSymbol(wide ? "rectangle.bottomhalf.inset.filled" : "arrow.up.left.and.arrow.down.right") }
+                        .accessibilityLabel(wide ? "Kartları göster" : "Avatarı tam ekran göster")
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+    }
+
+    /// The feelings and the playing sound in one box.
+    private var soundAndMoods: some View {
+        VStack(spacing: 2) {
+            if moodsOpen { MoodStrip(studio: studio) }
+            if speech.playing != nil { playbackBar }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.black.opacity(0.55)))
     }
 
     private var playbackBar: some View {
@@ -293,13 +326,12 @@ struct SpeakingScreen: View {
             }
             Button { speech.stop() } label: { Image(systemName: "stop.fill").frame(width: 28, height: 32) }
                 .accessibilityLabel("Durdur")
-            ProgressView(value: min(speech.position / max(length, 0.01), 1)).tint(.white)
+            MoodLine(marks: studio.moodMarks, position: speech.position, length: length)
             Text("\(Format.clock(speech.position)) / \(Format.clock(length))").font(.caption.monospacedDigit())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .background(Capsule().fill(.black.opacity(0.5)))
+        .padding(.horizontal, 6)
     }
 
     /// Filters: what to lay over the avatar, or how to draw it, to see how its face is being driven.
@@ -346,14 +378,14 @@ struct SpeakingScreen: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
-                    MoodCard(inputs: studio.inputs).id(StudioCard.mood)
+                    SpeechCard(speech: speech) { importing = true }.id(StudioCard.speech)
+                    MoodCard(studio: studio).id(StudioCard.mood)
                     HeadMotionCard(inputs: studio.inputs, style: $studio.headStyle).id(StudioCard.headMotion)
                     SceneCard(studio: studio).id(StudioCard.scene)
                     BodyCard(studio: studio).id(StudioCard.body)
                     PerformanceCard(performance: performance, speech: speech, liveRate: face.running ? face.rate : nil).id(StudioCard.performance)
                     LightCard(studio: studio).id(StudioCard.light)
                     HeadCard(studio: studio).id(StudioCard.head)
-                    SpeechCard(speech: speech) { importing = true }.id(StudioCard.speech)
                     WeightsCard(inputs: studio.inputs, manual: $studio.manual).id(StudioCard.weights)
                     exportCard.id(StudioCard.export)
                 }
@@ -399,9 +431,9 @@ struct SpeakingScreen: View {
     }
 }
 
-/// The cards, in the Mac app's order.
+/// The cards: the speech first, what one comes here for; then the Mac app's order.
 enum StudioCard: String, CaseIterable, Identifiable {
-    case mood, headMotion, scene, body, performance, light, head, speech, weights, export
+    case speech, mood, headMotion, scene, body, performance, light, head, weights, export
     var id: String { rawValue }
     var label: String {
         switch self {

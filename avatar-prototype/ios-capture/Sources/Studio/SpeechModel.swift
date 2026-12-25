@@ -14,35 +14,16 @@ final class SpeechModel: ObservableObject {
         }
     }
 
-    /// Which network: the apps' own (README, "Yeni konuşma modeli: tcb3"), or one of the two before it, kept to hear and
-    /// see them on the same clip and avatar.
-    enum Network: String, CaseIterable, Identifiable {
-        case current = "Yeni ağ (tcb3)", december = "17 Aralık ağı", previous = "İlk ağ (v1)"
-        var id: String { rawValue }
-        var resource: String { switch self { case .current: "speech_model"; case .december: "speech_model_v2"; case .previous: "speech_model_v1" } }
-        var note: String {
-            switch self {
-            case .current: "23 Aralık 2026'dan beri uygulamaların ağı; dudakları kendisi kapatır, 50 ms ileriyi duyar"
-            case .december: "17–23 Aralık arasındaki ağ; yalnızca ortak C++ koduyla"
-            case .previous: "17 Aralık'a dek kullanılan ağ; yalnızca ortak C++ koduyla"
-            }
-        }
-    }
-
     #if os(macOS)
     @Published var engine = Engine.coreML { didSet { takes.removeAll() } }
     #else
     @Published var engine = Engine.shared { didSet { takes.removeAll() } }
     #endif
-    @Published var network = Network.current {
-        didSet {
-            takes.removeAll()
-            if network != .current { engine = .shared }
-        }
-    }
     @Published private(set) var clips: [Clip] = []
     @Published private(set) var playing: Clip.ID?
     @Published private(set) var preparing: Clip.ID?
+    /// Counted up as a sound begins to be heard.
+    @Published private(set) var begun = 0
     @Published private(set) var problem: String?
     @Published private(set) var lastTiming: String?
     private var takes: [String: SpeechDriver.Take] = [:]
@@ -52,7 +33,7 @@ final class SpeechModel: ObservableObject {
     /// The clip the video is made of: the one played last, the first one until then.
     @Published private(set) var chosen: Clip?
     /// The clip is handed over piece by piece, as a voice service would send it, and the avatar starts speaking while the
-    /// rest is still on its way ("-stream" on the command line turns it on). Always with today's network, in shared C++.
+    /// rest is still on its way ("-stream" on the command line turns it on). Always in shared C++.
     @Published var streamed = CommandLine.arguments.contains("-stream") || CommandLine.arguments.contains("-streamrun") {
         didSet { if streamed != oldValue { stop(); problem = nil } }
     }
@@ -121,13 +102,12 @@ final class SpeechModel: ObservableObject {
         if streamed { return playStream(clip) }
         #endif
         preparing = clip.id
-        let key = network.rawValue + engine.rawValue + clip.id
+        let key = engine.rawValue + clip.id
         Task { @MainActor in
             do {
                 let take: SpeechDriver.Take
                 if let known = takes[key] { take = known } else {
-                    take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures, engine: engine.driver,
-                                                          model: network.resource)
+                    take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures, engine: engine.driver)
                     takes[key] = take
                 }
                 lastTiming = String(format: "%d kare, mel %.0f ms, model %.0f ms", take.frames.count, take.secondsMel * 1000, take.secondsModel * 1000)
@@ -136,6 +116,7 @@ final class SpeechModel: ObservableObject {
                 playback.play()
                 preparing = nil
                 playing = clip.id
+                begun += 1
                 watch()
             } catch {
                 preparing = nil
@@ -178,6 +159,7 @@ final class SpeechModel: ObservableObject {
             streamer = sender
             inputs.stream = player
             playing = clip.id
+            begun += 1
             watch()
         } catch {
             problem = error.localizedDescription

@@ -53,6 +53,33 @@ final class StudioModel: ObservableObject {
     @Published var followHead = true { didSet { inputs.followHead = followHead } }
     @Published var headStyle: HeadStyle? = .happy
 
+    /// The feeling, as the mood card and the strip over the phone's avatar set it (the two always show the same).
+    @Published var feeling = Feeling() {
+        didSet {
+            guard feeling != oldValue else { return }
+            inputs.mood = feeling.shown
+            inputs.moodIntensity = Float(feeling.intensity)
+            inputs.moodPace = Float(feeling.pace * (feeling.quick ? Feeling.quickly : 1))
+            inputs.moodNoise = Float(feeling.noise)
+            inputs.moodStamp += 1
+        }
+    }
+
+    /// Chosen while the avatar is watched: the face goes over in half the time.
+    func pickQuickly(_ mood: Mood) {
+        var next = feeling
+        next.mood = mood
+        next.alive = true
+        next.quick = true
+        feeling = next
+    }
+
+    /// The feelings the playing sound has been heard with so far, from its beginning.
+    @Published private(set) var moodMarks: [MoodMark] = []
+    func soundBegan() { moodMarks = [MoodMark(seconds: 0, mood: feeling.shown)] }
+    /// Another feeling, so many seconds into the sound.
+    func markMood(at seconds: Double) { moodMarks = MoodMark.adding(feeling.shown, at: seconds, to: moodMarks) }
+
     /// The shapes given a weight by hand in the blendshape card.
     @Published var manual = ManualShapes() {
         didSet {
@@ -117,6 +144,30 @@ final class StudioModel: ObservableObject {
         guard let light else { return }
         Clipboard.copy("# \(scene)\n" + light.sceneLines)
         copied = true
+    }
+}
+
+/// The feeling on the face and how it comes there.
+struct Feeling: Equatable {
+    var mood = Mood.neutral
+    var intensity = 1.0
+    var pace = 1.0                    // times the usual time of going over from one feeling to another
+    var noise = 1.0
+    var alive = true                  // off: speech and blinks alone
+    var quick = false                 // chosen on the strip: `quickly` times the pace
+    static let quickly = 0.5
+    var shown: Mood? { alive ? mood : nil }
+}
+
+/// From this moment of the sound on it was heard with this feeling.
+struct MoodMark: Equatable {
+    let seconds: Double
+    let mood: Mood?
+
+    static func adding(_ mood: Mood?, at seconds: Double, to marks: [MoodMark]) -> [MoodMark] {
+        var kept = marks.filter { $0.seconds < seconds - 0.1 }         // (two touches at once are one)
+        if kept.last?.mood != mood || kept.isEmpty { kept.append(MoodMark(seconds: kept.isEmpty ? 0 : seconds, mood: mood)) }
+        return kept
     }
 }
 

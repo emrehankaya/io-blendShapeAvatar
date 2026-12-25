@@ -1,22 +1,17 @@
 import SwiftUI
 
-/// The speech: which network and which code turn sound into the face's movement, and the clips to play.
+/// The speech: which code turns sound into the face's movement, and the clips to play.
 struct SpeechCard: View {
     @ObservedObject var speech: SpeechModel
     let openFile: () -> Void
 
     var body: some View {
         Card(title: "Konuşma", symbol: "waveform") {
-            Picker("Ağ", selection: $speech.network) {
-                ForEach(SpeechModel.Network.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
             Picker("Model", selection: $speech.engine) {
                 ForEach(SpeechModel.Engine.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            .disabled(speech.network != .current)
-            Text(speech.network.note + " · " + speech.engine.note).font(.caption).foregroundStyle(.secondary)
+            Text(speech.engine.note).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 2) {
                 ForEach(speech.clips) { clip in
@@ -33,7 +28,7 @@ struct SpeechCard: View {
             .cardButtons()
             #if os(iOS)
             Toggle(isOn: $speech.streamed) {
-                TipLabel("Parça parça gelsin (akış)", tip: "Ses, bir ses servisinden gelir gibi onda bir saniyelik parçalarla verilir; avatar gerisi yoldayken konuşmaya başlar. Yeni ağla ve ortak C++ ile çalışır.")
+                TipLabel("Parça parça gelsin (akış)", tip: "Ses, bir ses servisinden gelir gibi onda bir saniyelik parçalarla verilir; avatar gerisi yoldayken konuşmaya başlar. Ortak C++ ile çalışır.")
             }
             #endif
             if let problem = speech.problem { Text(problem).font(.caption).foregroundStyle(.red) }

@@ -38,7 +38,7 @@ struct AvatarStudioView: View {
                     // Each card is in ios-capture/Sources/Studio, where the iPhone app shows it too.
                     SceneCard(studio: studio)
                     BodyCard(studio: studio)                  // (the Mac's only, so far)
-                    MoodCard(inputs: studio.inputs)
+                    MoodCard(studio: studio)
                     HeadMotionCard(inputs: studio.inputs, style: $studio.headStyle)
                     PerformanceCard(performance: performance, speech: speech, liveRate: live.state == .running ? live.rate : nil)
                     LightCard(studio: studio)

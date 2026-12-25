@@ -14,3 +14,5 @@ android-app/app/build/
 android-app/app/.cxx/
 android-app/app/src/main/assets/
 android-app/local.properties
+ios-capture/ReadyAvatars/*
+!ios-capture/ReadyAvatars/.gitkeep

@@ -22,7 +22,7 @@ struct AvatarDetailsSheet: View {
                         }
                     }
                     VStack(spacing: 0) {
-                        row("Kaynak", entry.fromMac ? "Mac'te videodan" : entry.film.map { $0.source == "camera" ? "Bu telefonda çekilen video" : $0.original ?? "Galerideki video" } ?? "Bu telefonda çekilen fotoğraflar")
+                        row("Kaynak", entry.ready ? "Uygulamayla geldi" : entry.fromMac ? "Mac'te videodan" : entry.film.map { $0.source == "camera" ? "Bu telefonda çekilen video" : $0.original ?? "Galerideki video" } ?? "Bu telefonda çekilen fotoğraflar")
                         if let film = entry.film {
                             Divider()
                             row("Video", "\(Format.clock(film.seconds)) · \(film.width) × \(film.height)")
@@ -46,7 +46,7 @@ struct AvatarDetailsSheet: View {
                                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             CopyTimes(name: entry.title, timings: timings).cardButtons()
                         } else {
-                            Text("Bu avatarın süreleri yok: süreler kaydedilmeye başlamadan önce yapılmış. Yeniden oluşturulursa kaydedilir.")
+                            Text(entry.ready ? "Bu avatar uygulamayla hazır geldi, üretim süreleri yok." : "Bu avatarın süreleri yok: süreler kaydedilmeye başlamadan önce yapılmış. Yeniden oluşturulursa kaydedilir.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }

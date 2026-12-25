@@ -35,12 +35,13 @@ struct HomeScreen: View {
         .task { await library.prepareThumbnails() }
         .confirmationDialog("Bu avatar silinsin mi?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { entry in
-            Button(entry.fromMac ? "Avatarı sil" : entry.film != nil ? "Avatarı ve videosunu sil" : "Avatarı ve fotoğraflarını sil", role: .destructive) {
+            Button(entry.fromMac || entry.ready ? "Avatarı sil" : entry.film != nil ? "Avatarı ve videosunu sil" : "Avatarı ve fotoğraflarını sil", role: .destructive) {
                 withAnimation(.easeInOut(duration: 0.25)) { library.delete(entry) }
             }
             Button("Vazgeç", role: .cancel) {}
         } message: { entry in
-            Text(entry.fromMac ? "\(entry.title) avatarı bu telefondan silinir; Mac'teki kalır."
+            Text(entry.ready ? "\(entry.title) avatarı bu telefondan silinir. Geri gelmesi için uygulamanın yeniden yüklenmesi gerekir."
+                 : entry.fromMac ? "\(entry.title) avatarı bu telefondan silinir; Mac'teki kalır."
                                : "\(Format.day(entry.date)) tarihli çekimin \(entry.film != nil ? "videosu" : "fotoğrafları") ve avatarı bu telefondan silinir. Geri alınamaz.")
         }
         .alert("Avatarın adını değiştir", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { entry in

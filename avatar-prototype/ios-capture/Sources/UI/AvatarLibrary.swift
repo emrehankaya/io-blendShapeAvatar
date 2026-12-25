@@ -20,6 +20,7 @@ struct CaptureEntry: Identifiable, Equatable {
     let avatarFolder: URL?          // nil until the avatar has been made
     let thumbnail: URL?             // the avatar's own small picture, once it has been drawn
     var film: FilmInfo? = nil       // the video it is made from (since 21 December 2026; photographed before)
+    var ready = false               // it came with the app (AvatarLibrary.bringReady)
 
     var id: String { folder.lastPathComponent }
     var frontPhoto: URL? { photos.first }
@@ -31,6 +32,7 @@ struct CaptureEntry: Identifiable, Equatable {
     var title: String { name ?? Format.day(date) }
 
     var summary: String {
+        if ready { return "Uygulamayla gelen avatar" }
         if fromMac { return "Mac'te videodan · " + Format.day(date) }
         if let film { return (name == nil ? "" : Format.day(date) + " · ") + (film.source == "camera" ? "telefonda çekilen videodan · " : "galerideki videodan · ") + Format.clock(film.seconds) }
         return (name == nil ? "" : Format.day(date) + " · ") +
@@ -58,6 +60,8 @@ final class AvatarLibrary: ObservableObject {
 
     init() {
         selectedID = UserDefaults.standard.string(forKey: Self.selectionKey)
+        order += Self.bringReady().filter { !order.contains($0) }
+        UserDefaults.standard.set(order, forKey: Self.orderKey)         // (in an init a property's didSet does not run)
         reload()
         preparing = entries.contains { $0.avatarFolder != nil && $0.thumbnail == nil }
     }
@@ -95,15 +99,16 @@ final class AvatarLibrary: ObservableObject {
             let files = found.sorted { $0.lastPathComponent < $1.lastPathComponent }
             let photos = files.filter { $0.pathExtension.lowercased() == "jpg" }
             let film = FilmInfo.load(folder)
-            guard !photos.isEmpty || film != nil else { return nil }
+            let info = Self.info(folder), ready = info["ready"] as? Bool ?? false
+            guard !photos.isEmpty || film != nil || ready else { return nil }
             let avatar = folder.appendingPathComponent("avatar")
             let hasAvatar = manager.fileExists(atPath: avatar.appendingPathComponent("avatar.job").path)
             let thumb = avatar.appendingPathComponent("thumb.png")
             let date = stamp.date(from: String(name.dropFirst("capture_".count)))
                 ?? ((try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? nil) ?? Date.distantPast
-            return CaptureEntry(folder: folder, name: Self.info(folder)["name"] as? String, date: date, photos: photos, hasDepth: files.contains { $0.pathExtension == "depth" },
+            return CaptureEntry(folder: folder, name: info["name"] as? String, date: date, photos: photos, hasDepth: files.contains { $0.pathExtension == "depth" },
                                 avatarFolder: hasAvatar ? avatar : nil,
-                                thumbnail: hasAvatar && manager.fileExists(atPath: thumb.path) ? thumb : nil, film: film)
+                                thumbnail: hasAvatar && manager.fileExists(atPath: thumb.path) ? thumb : nil, film: film, ready: ready)
         }
         .sorted { $0.date > $1.date }
     }
@@ -123,7 +128,40 @@ final class AvatarLibrary: ObservableObject {
         let made = (info["created"] as? String).flatMap { parser.date(from: String($0.prefix(19))) }
         return CaptureEntry(folder: folder, name: info["name"] as? String ?? String(folder.lastPathComponent.dropFirst(4)),
                             date: made ?? .distantPast, photos: [], hasDepth: false, avatarFolder: avatar,
-                            thumbnail: manager.fileExists(atPath: thumb.path) ? thumb : nil)
+                            thumbnail: manager.fileExists(atPath: thumb.path) ? thumb : nil, ready: info["ready"] as? Bool ?? false)
+    }
+
+    /// Lays the avatars that came with the app (ReadyAvatars in its bundle, tools/ready_avatars.py) among the person's own, in the order
+    /// they have there. Each one once: deleted, it does not come back. Returns those that are new here.
+    /// The files are not written twice: iOS shares a copy's blocks with the original until one of the two changes.
+    private static func bringReady() -> [String] {
+        let manager = FileManager.default, key = "readyAvatarsBrought"
+        guard let from = Bundle.main.url(forResource: "ReadyAvatars", withExtension: nil),
+              let data = try? Data(contentsOf: from.appendingPathComponent("list.json")),
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        var brought = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let half = manager.temporaryDirectory.appendingPathComponent("ready")
+        var new: [String] = []
+        for id in ids where !brought.contains(id) {
+            var home = documents.appendingPathComponent(id)
+            if !manager.fileExists(atPath: home.path) {              // (on the phone they were taken from they are there already)
+                do {
+                    try? manager.removeItem(at: half)                // whole or not at all, should the app be closed meanwhile
+                    try manager.copyItem(at: from.appendingPathComponent(id), to: half)
+                    try manager.moveItem(at: half, to: home)
+                } catch {
+                    print("READY \(id): \(error.localizedDescription)")
+                    continue                                         // tried again at the next start
+                }
+                var kept = URLResourceValues()
+                kept.isExcludedFromBackup = true                     // the app brings them again
+                try? home.setResourceValues(kept)
+                new.append(id)
+            }
+            brought.append(id)
+        }
+        UserDefaults.standard.set(brought, forKey: key)
+        return new
     }
 
     /// The name the app shows (info.json in the entry's folder; the folder keeps its own). An empty name takes it away.

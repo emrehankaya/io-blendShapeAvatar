@@ -32,7 +32,7 @@ final class ExportModel: ObservableObject {
     var isWorking: Bool { phase == .working }
     var fraction: Double { total > 0 ? Double(written) / Double(total) : 0 }
 
-    func start(avatarFolder: URL, scene: String, clip: SpeechModel.Clip, look: VideoExport.Look, network: SpeechModel.Network = .current) {
+    func start(avatarFolder: URL, scene: String, clip: SpeechModel.Clip, look: VideoExport.Look) {
         guard !isWorking else { return }
         phase = .working
         written = 0
@@ -45,7 +45,7 @@ final class ExportModel: ObservableObject {
         let shape = shape
         Task {
             do {
-                let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures, model: network.resource)
+                let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures)
                 let url = VideoExport.fileURL(avatarFolder: avatarFolder, clipName: clip.id, scene: scene, shape: shape)
                 let began = CFAbsoluteTimeGetCurrent()
                 // Drawing and writing happen on a thread of their own: the renderer belongs to one thread.
@@ -110,7 +110,6 @@ struct ExportSheet: View {
     let scene: String
     let clip: SpeechModel.Clip
     var look = VideoExport.Look()
-    var network = SpeechModel.Network.current
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -218,7 +217,7 @@ struct ExportSheet: View {
             }
 
             Spacer(minLength: 0)
-            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look, network: network) } label: {
+            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look) } label: {
                 Label("Videoyu oluştur", systemImage: "film")
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -350,7 +349,7 @@ struct ExportSheet: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer(minLength: 0)
-            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look, network: network) } label: {
+            Button { model.start(avatarFolder: avatarFolder, scene: scene, clip: clip, look: look) } label: {
                 Label("Yeniden dene", systemImage: "arrow.clockwise")
             }
             .buttonStyle(PrimaryButtonStyle())

@@ -48,15 +48,6 @@ targets:
       - path: ../ios-capture/Resources/blendshape_names.json
         buildPhase: resources
       - path: ../ios-capture/Resources/mel2blendshape.mlpackage
-      # The networks the apps used until 17 and until 23 Dec 2026, for comparing them with today's in the speech card (shared code only).
-      - path: ../assets/models/speech_v1/speech_model_v1.pack
-        buildPhase: resources
-      - path: ../assets/models/speech_v2/speech_model_v2.pack
-        buildPhase: resources
-      - path: ../config/speech_model_v2.txt
-        buildPhase: resources
-      - path: ../config/speech_model_v1.txt
-        buildPhase: resources
       - path: ../ios-capture/Resources
         includes: ["*.wav", "*.closures.json"]
         buildPhase: resources

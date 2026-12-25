@@ -4,21 +4,20 @@ import SwiftUI
 /// strongly the feeling shows, the waiting (two-minute rounds of looks, blinks, the face's small moments and the head)
 /// as it plays, and a switch to see the avatar without any of it (speech and blinks alone, as before).
 struct MoodCard: View {
-    let inputs: FaceInputs
-    @State private var mood = Mood.neutral
-    @State private var intensity = 1.0
-    @State private var pace = 1.0
-    @State private var noise = 1.0
-    @State private var alive = true
+    @ObservedObject var studio: StudioModel
+    private var mood: Mood { studio.feeling.mood }
+    private var alive: Bool { studio.feeling.alive }
 
     var body: some View {
         Card(title: "Duygu", symbol: "theatermasks") {
             HStack(spacing: 6) {
                 ForEach(Mood.allCases) { m in
                     MoodTile(mood: m, chosen: alive && m == mood) {
-                        mood = m
-                        alive = true
-                        apply()
+                        var next = studio.feeling
+                        next.mood = m
+                        next.alive = true
+                        next.quick = false
+                        studio.feeling = next
                     }
                 }
             }
@@ -31,33 +30,20 @@ struct MoodCard: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .animation(.easeInOut(duration: 0.15), value: mood)
-            SliderRow(label: "Şiddet", value: $intensity, range: 0...1, shown: "\(Int((intensity * 100).rounded()))%",
+            SliderRow(label: "Şiddet", value: $studio.feeling.intensity, range: 0...1, shown: "\(Int((studio.feeling.intensity * 100).rounded()))%",
                       tip: "İfadenin ne kadar güçlü olacağı. Canlılık (nefes, bakışlar) her şiddette sürer.")
-                .onChange(of: intensity) { apply() }
                 .disabled(!alive || mood == .neutral)
-            SliderRow(label: "Geçiş süresi", value: $pace, range: 0.25...3, shown: String(format: "%.2g×", pace),
-                      tip: "Bir duygudan ötekine geçişin ne kadar sürdüğü. 1×: şaşkınlıkta kaşlar 0,7 sn, üzüntüde ağız 3 sn; 2×: iki katı.")
-                .onChange(of: pace) { apply() }
+            SliderRow(label: "Geçiş süresi", value: $studio.feeling.pace, range: 0.25...3, shown: String(format: "%.2g×", studio.feeling.pace),
+                      tip: "Bir duygudan ötekine geçişin ne kadar sürdüğü. 1×: şaşkınlıkta kaşlar 0,7 sn, üzüntüde ağız 3 sn; 2×: iki katı. Bir sonraki değişimde geçerli olur. Avatarın üstündeki şeritten seçilen duygu bu sürenin yarısında gelir.")
                 .disabled(!alive)
-            SliderRow(label: "Gürültü", value: $noise, range: 0...2, shown: "\(Int((noise * 100).rounded()))%",
+            SliderRow(label: "Gürültü", value: $studio.feeling.noise, range: 0...2, shown: "\(Int((studio.feeling.noise * 100).rounded()))%",
                       tip: "Geçişin ne kadar düzensiz olduğu: yüzün her bölümü ve her şekil kendi gecikmesi ve hızıyla gelir, yolda duraksar ve dalgalanır, bir yan biraz geride kalır; vardıktan sonra ifade de daha çok kıpırdar. %0: pürüzsüz ve sıralı.")
-                .onChange(of: noise) { apply() }
                 .disabled(!alive)
-            if alive { IdleSection(inputs: inputs, mood: mood) }
-            Toggle(isOn: $alive) {
+            if alive { IdleSection(inputs: studio.inputs, mood: mood) }
+            Toggle(isOn: $studio.feeling.alive) {
                 TipLabel("Bekleme ve duygu", tip: "Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.")
             }
-            .onChange(of: alive) { apply() }
         }
-        .onAppear { apply() }
-    }
-
-    private func apply() {
-        inputs.mood = alive ? mood : nil
-        inputs.moodIntensity = Float(intensity)
-        inputs.moodPace = Float(pace)
-        inputs.moodNoise = Float(noise)
-        inputs.moodStamp += 1
     }
 }
 
