@@ -91,6 +91,7 @@ bool Job::parse(const std::string& text, std::string& error) {
         else if (key == "size") in >> width >> height;
         else if (key == "msaa") in >> msaa;
         else if (key == "adapt") in >> adapt;
+        else if (key == "farshadows") in >> farShadows;
         else if (key == "shadowmap") in >> shadowMap;
         else if (key == "mesh") in >> vertexCount >> shapeCount >> jawIndex;
         else if (key == "ibl") in >> ibl >> iblIntensity >> iblRotation;
@@ -225,6 +226,15 @@ struct Renderer::Impl {
     };
     std::vector<std::unique_ptr<HairPiece>> hairPieces;
     bool moved = false;         // the vertices have been handed over at least once
+    // The weights or the head's pose changed since: the vertices are worked out once, for the picture that shows them (handOver).
+    // Done at once in setWeights and again in setHeadPose, each frame took it twice: half of a phone's processor time for a
+    // frame (25 Dec 2026).
+    bool changed = false;
+    void handOver() {
+        if (!changed) return;
+        changed = false;
+        upload(lastWeights);
+    }
 
     static std::vector<Moves> movesOf(const float* deltas, size_t shapes, size_t n) {
         std::vector<Moves> out(shapes);
@@ -2543,6 +2553,15 @@ struct Renderer::Impl {
     }
     bool edgesDrawn = true;
 
+    // `farshadows pcf`: from so far that the softness of a shadow's edge on him is not seen, plain filtered shadows. The soft ones took a
+    // quarter of a Galaxy A56's time for a picture of the whole of him in a place (25 Dec 2026).
+    void softShadows(bool near) {
+        if (near == shadowsSoft || job.shadowType == "pcf") return;
+        shadowsSoft = near;
+        view->setShadowType(near ? ShadowType::PCSS : ShadowType::PCF);
+    }
+    bool shadowsSoft = true;
+
     void placeCamera() {
         float3 target{job.target[0], job.target[1], job.target[2]};
         float distance = job.distance;
@@ -2602,6 +2621,7 @@ struct Renderer::Impl {
         // How many pixels the head is high (some 26 cm with its hair).
         const double head = 0.26 * focal / 24.0 / std::max(length(eye - double3{target}), 0.1) * height;
         hairEdges(edgesDrawn ? head > 330 : head > 380);
+        if (job.farShadows == "pcf") softShadows(shadowsSoft ? head > 330 : head > 380);
     }
 };
 
@@ -2989,7 +3009,7 @@ bool Renderer::load(const Job& jobIn, std::string& error) {
         if (!job.place.empty()) s.buildPlace();
         s.prepareTurn();
         s.letGo();
-        s.moved = false;
+        s.moved = s.changed = false;
         s.loaded = true;
         s.placeCamera();
         s.poseBody();
@@ -3011,7 +3031,7 @@ void Renderer::setWeights(const float* weights, size_t count) {
     for (size_t i = 0; i < count && i < w.size(); i++) w[i] = weights[i];
     if (s.closeIndex >= 0) w[(size_t) s.closeIndex] += s.lipDose;      // the lips at rest are shut (see lipSeal)
     for (const auto& held : s.restDoses) w[held.first] = held.second + (1.0f - held.second) * w[held.first];
-    if (w != s.lastWeights || !s.moved) s.upload(w);
+    if (w != s.lastWeights || !s.moved) s.changed = true;
     s.lastWeights = w;
     // The mouth's inside. How dark it is depends on how far the inner lips are apart in this pose (so that teeth
     // bared by a smile are lit like teeth bared by the jaw; by the jaw alone where the lips were not measured: a
@@ -3062,7 +3082,7 @@ void Renderer::setHeadPose(float yaw, float pitch, float roll) {
     if (s.pose[0] == yaw && s.pose[1] == pitch && s.pose[2] == roll) return;
     s.pose[0] = yaw; s.pose[1] = pitch; s.pose[2] = roll;
     s.posed();
-    if (s.loaded && s.moved) s.upload(s.lastWeights);
+    if (s.loaded && s.moved) s.changed = true;
 }
 
 void Renderer::setBodyWeights(const float* weights, size_t count) {
@@ -3235,6 +3255,7 @@ void Renderer::lateness(double& started, double& sent, double& finished, double&
 bool Renderer::draw(bool force) {
     Impl& s = *impl;
     if (!s.loaded) return false;
+    s.handOver();
     // No more than framesAhead frames on their way: wait for the older ones to have been handed to the GPU
     // (a quarter of a second at most each, so that a stalled surface cannot hold the caller for ever).
     while (s.framesAhead > 0 && s.onTheirWay.size() >= size_t(s.framesAhead)) {
@@ -3254,6 +3275,7 @@ bool Renderer::draw(bool force) {
 void Renderer::drawAndWait() {
     Impl& s = *impl;
     if (!s.loaded) return;
+    s.handOver();
     s.renderer->beginFrame(s.swapChain);             // "false" only advises skipping for pacing; draw regardless
     s.renderer->render(s.view);
     s.renderer->endFrame();
@@ -3264,6 +3286,7 @@ void Renderer::drawAndWait() {
 bool Renderer::drawAndRead(std::vector<uint8_t>& rgba) {
     Impl& s = *impl;
     if (!s.loaded) return false;
+    s.handOver();
     const size_t bytes = (size_t) s.width * s.height * 4;
     rgba.resize(bytes);
     int passes = s.framesDrawn == 0 ? 4 : 1;         // the first frames let shadow maps and uploads settle

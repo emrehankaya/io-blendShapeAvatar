@@ -116,6 +116,7 @@ struct Job {
     float relief = 1;                  // how much of the skin's normal and roughness map shows (skin_surface.h); 0: neither
     bool probes = true;
     std::string shadowType = "pcss";   // "pcss": soft, contact-hardening (costly); "pcf": plain filtered shadows
+    std::string farShadows;            // `farshadows pcf`: plain ones while his head is small in the picture (empty: as shadowType says)
     // "rest <shape> <dose>": a shape the avatar holds at rest. The shapes are the template's, the same for every
     // person, and so is how far open they leave the eyes; a person whose lids rest lower than the template's is given
     // some of eyeBlinkLeft and eyeBlinkRight for good. A weight w that comes in for such a shape is drawn as
