@@ -71,6 +71,7 @@ def controls(rig):
         add(f"legTurn{side}", f"{s}Thigh", m * (a[f"{s}Calf"] - a[f"{s}Thigh"]) * -1, 60, -60)
         add(f"kneeBend{side}", f"{s}Calf", "x", 140, 0)
         add(f"footUp{side}", f"{s}Foot", "-x", 35, -60)
+        add(f"footRoll{side}", f"{s}Foot", o, 25, -25)
         add(f"toesUp{side}", f"{s}Toe0", "-x", 60, -30)
     add("moveLeft", "move", "x", 3, -3)
     add("moveUp", "move", "y", 1, -1)

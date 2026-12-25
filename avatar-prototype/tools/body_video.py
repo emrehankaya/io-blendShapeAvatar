@@ -5,12 +5,15 @@ tools/avatar_video.py), its head moves with the speech, and its joints are moved
 
     .venv/bin/python tools/body_video.py <avatar folder's parent> <out.mp4> --walk
 
+    .venv/bin/python tools/body_video.py <avatar folder's parent> <out.mp4> --talk supertonic_M1_30sn --scene galeri
+
     .venv/bin/python tools/body_video.py <avatar folder's parent> <out.mp4> --tour loft,kafe,sokak,iskele,galeri
 
 With --tour he is in one place after another (tools/make_places.py), a clip in each, in a wide picture: he walks, stops, makes a
 gesture, jumps and talks with his hands while the camera moves to one side and the other (TOUR). With --walk he does all of it in
-one place (WALK). The movements are the renderer's own (filament_renderer/body_motion.h), keyed by hand in Blender
-(tools/body/moves.py). Without either, single joints are moved by weights written here (GESTURES), the first clip seen down to
+one place (WALK); with --talk he stands and talks for the length of that sound, and falls silent before its end, while the camera
+goes to one side and the other. The movements are the renderer's own (filament_renderer/body_motion.h): recorded ones
+(tools/body/recorded.py, talking.py) and gestures keyed by hand in Blender (tools/body/moves.py). Without any of them, single joints are moved by weights written here (GESTURES), the first clip seen down to
 the hips, the second from head to foot. Videos of people stay under out/.
 """
 from __future__ import annotations
@@ -113,10 +116,11 @@ def main():
     ap.add_argument("--swing", type=float, default=35.0)
     ap.add_argument("--period", type=float, default=9.0)
     ap.add_argument("--walk", action="store_true")
+    ap.add_argument("--talk")
     ap.add_argument("--tour")
     args = ap.parse_args()
     places = args.tour.split(",") if args.tour else []
-    moves = args.walk or bool(places)
+    moves = args.walk or bool(args.talk) or bool(places)
     out = args.out.resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     static = ROOT / "assets/core/render_ict"
@@ -133,6 +137,8 @@ def main():
             clip, longest, shot, walk = TOUR[number % len(TOUR)]
         elif args.walk:
             shot, clip, longest = "whole 1.12", WALK_CLIP, 1e9
+        elif args.talk:
+            shot, clip, longest = "whole 1", args.talk, 1e9
         else:
             (shot, clip, keys), longest = GESTURES[number], 1e9
         wav = ROOT / f"ios-capture/Resources/{clip}.wav"
@@ -143,6 +149,8 @@ def main():
         times, order = pack["control_clip_times"], np.argsort(pack["control_clip_times"])
         t = np.arange(int(min(times.max(), longest) * args.fps)) / args.fps
         weights = np.stack([np.interp(t, times[order], pack["control_weights"][order, k]) for k in range(len(names))], 1)
+        if args.talk:
+            walk = [(0, 0, 1.1, 0, 0.25, "-", 0.9), (t[-1] - 2, 0, 1.1, 0, 0.25, "-", 0)]
         weights.astype(np.float32).tofile(at("clip"))
         subprocess.run([str(ROOT / "core/build/mood_cli"), str(static / "blendshapes.txt"), str(at("moods")), str(args.fps), "off:0", str(at("clip")),
                         "happy", str(at("head"))], check=True, capture_output=True)
@@ -160,7 +168,7 @@ def main():
                 made = [m[5] for m in done if m[5] != "-"]
                 lines += ["turn %.3f %.3f %.3f" % tuple(head[k]),
                           f"move {walks} {speed} 1 {jumps} {high} 0 {1 / args.fps:.6f} 1 {talk} {made[-1] if made else '-'} {len(made)} {right} {ahead}",
-                          "frame %.3f " % (16 * np.sin(2 * np.pi * t[k] / 9) if places else 0) + " ".join("%.4f" % w for w in weights[k])]
+                          "frame %.3f " % (16 * np.sin(2 * np.pi * t[k] / 9) if places else args.swing * np.sin(2 * np.pi * t[k] / args.period) if args.talk else 0) + " ".join("%.4f" % w for w in weights[k])]
             at("job").write_text(base(scene) + "\n".join(lines) + "\n")
             os.mkfifo(at("rgba"))        # (the pictures of half a minute would be a file of 1.8 GB)
             drawing = subprocess.Popen([str(ROOT / "filament_renderer/filament_render"), str(at("job")), str(at("rgba"))], stdout=subprocess.DEVNULL)
@@ -191,7 +199,7 @@ def main():
         return at("mp4")
 
     with ThreadPoolExecutor(2) as pool:
-        parts = list(pool.map(part, range(len(places) or (1 if args.walk else len(GESTURES)))))
+        parts = list(pool.map(part, range(len(places) or (1 if args.walk or args.talk else len(GESTURES)))))
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error"] + [x for p in parts for x in ("-i", str(p))] +
                    ["-filter_complex", "".join(f"[{k}:v][{k}:a]" for k in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=1", "-crf", "18", "-pix_fmt", "yuv420p", str(out)], check=True)
     for p in parts:

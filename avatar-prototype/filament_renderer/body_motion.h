@@ -1,11 +1,13 @@
-// The default body standing, walking about, jumping, talking with its hands (README, "Hareketler"). The movements are keyed
-// by hand in Blender (body_moves.h); here they are put together at every moment, and come out as weights of the body's own
-// controls, the same ones the "Beden" card's sliders set, so that a weight set by hand is added to them. Only the
-// arithmetic; Renderer::moveBody uses it.
+// The default body standing, walking about, jumping, talking with its hands (README, "Hareketler"). He walks in the steps of a
+// real person (walk.h), and stands and talks as one did (standing.h); the gestures and the jump are keyed by hand in Blender
+// (body_moves.h). Here it is put together at every moment, and
+// comes out as weights of the body's own controls, the same ones the "Beden" card's sliders set, so that a weight set by hand is
+// added to them. Only the arithmetic; Renderer::moveBody uses it.
 //
-// The legs are not keyed: a foot that stands is held to its place on the ground while the body goes on over it, a foot in
-// the air goes from where it left the ground to where the body will need it next, and legs, knees and ankles are solved so
-// that heel and ball are where they should be. So nothing slides, whichever way and however fast he goes.
+// The legs are solved: a foot that stands is held to its place on the ground while the body goes on over it, a foot in the air
+// goes as the recorded one went beside the hips (turning on the spot, from where it left the ground to where the body will need
+// it next), and legs, knees and ankles are found so that heel and ball are where they should be. So nothing slides, whichever
+// way and however fast he goes.
 #pragma once
 
 #include "arm_room.h"
@@ -13,6 +15,8 @@
 #include "body.h"
 #include "body_moves.h"
 #include "ground.h"
+#include "standing.h"
+#include "walk.h"
 
 namespace avatar {
 
@@ -20,8 +24,7 @@ class BodyMover {
     using float3 = Body::float3;
     using quatf = Body::quatf;
     static constexpr float PI = 3.14159265f, RAD = PI / 180.0f, G = 9.81f;
-    static constexpr float STANDS = 0.62f;                               // the share of a cycle a foot is on the ground
-    static constexpr float PASSES = 0.295f;                               // of it, until the body is over the foot
+    static constexpr float PASSES = 0.295f;                              // the share of two steps until the body is over the foot
 
 public:
     // Nobody takes the same step twice, stands without shifting, or keeps his arms still when he sets off (alive only).
@@ -42,10 +45,9 @@ public:
     int hips() const { return pelvis; }
     bool still() const { return !running && jumpAt < 0 && !pending; }
 
-    BodyMover(const Body& b, const std::string& dir) : body(b), arms(b) {
+    BodyMover(const Body& b, const std::string& dir) : body(b), arms(b), gait(dir, b.controls, degreesOf(b)), stands_(dir, b.controls, degreesOf(b)) {
         moves.read(dir, b.controls);
-        idle = &moves.clip("idle"); talk = &moves.clip("konus"); leap = &moves.clip("jump");
-        for (const BodyMoves::Clip& c : moves.clips) if (c.kind == BodyMoves::Kind::Step) paces.push_back(&c);        // the slowest first
+        leap = &moves.clip("jump"); hands = &moves.clip("walkHands");
         for (const BodyMoves::Clip& c : moves.clips) if (c.kind == BodyMoves::Kind::Aside) asides.push_back(&c);
         chestTurn = control("backTurn"); chestLean = control("backLean");
         for (int i = 0; i < 2; i++) for (const Body::Turn& t : b.turns) if (t.control == control(i ? "armForwardRight" : "armForwardLeft") && t.minus != 0) armSwing[i] = t;
@@ -68,8 +70,8 @@ public:
             for (const auto& [bone_, vertex] : b.soles)
                 if (bone_ == l.bones[2] && b.points[vertex].z < back) { back = b.points[vertex].z; l.heel = b.points[vertex]; }
             l.reach = length(l.ankle - l.hip);
-            const char* names[5] = {"legForward", "legOut", "legTurn", "kneeBend", "footUp"};
-            for (int k = 0; k < 5; k++) {
+            const char* names[JOINTS] = {"legForward", "legOut", "legTurn", "kneeBend", "footUp", "footRoll"};
+            for (int k = 0; k < JOINTS; k++) {
                 const int c = control(names[k] + side);
                 for (const Body::Turn& t : b.turns) if (t.control == c) l.turns[k] = t;
             }
@@ -91,6 +93,7 @@ public:
         px = x; pz = z; psi = to; v = w = 0;
         put = true;
         running = false; jumpAt = -1; pending = false; active = 0;
+        swayed[0] = swayed[1] = 0;
         for (Leg& l : legs) { l.own = {}; l.at = resting(l); l.swings = false; for (float& d : l.solved) d = 0; }
         focus[0] = held[0] = x; focus[1] = held[1] = z;
         hasGoal = homing = byUser = false;
@@ -123,14 +126,16 @@ public:
 
 private:
     struct Stand { float x = 0, z = 0, yaw = 0; };                       // a flat foot: the ankle over the ground, the foot turned
+    static constexpr int JOINTS = 6;                                     // of a leg: the hip's three, the knee, the ankle's two
     struct Leg {
         std::array<int, 3> bones{};
-        Body::Turn turns[5];
+        Body::Turn turns[JOINTS];
         float3 hip{0}, ankle{0}, heel{0}, ball{0}, rest{0}, lane{0};
         float reach = 0, points = 0, turned = 0;
         Stand at, from, own;                                             // own: how he happens to stand, beside the usual
+        Stand gap;                                                       // how far from the recorded place it left the ground
         bool swings = false;
-        float solved[5] = {0, 0, 0, 0, 0};                               // degrees
+        float solved[JOINTS] = {};                                      // degrees
         float lift = 0;                                                  // of the whole foot, now
     };
     struct Key { float at, value; };
@@ -145,16 +150,23 @@ private:
     Leg legs[2];
     float tall = 1;
     float px = 0, pz = 0, psi = 0, v = 0, w = 0;                         // the body's place, heading and speeds
-    float phase = 0, cycle = 1.1f, active = 0, stride = 0;
+    float phase = 0, cycle = 1.1f, active = 0;                           // two steps: from 0 the left heel is down, from 0.5 the right one; how long they take
     bool running = false, hasGoal = false, homing = false, pending = false;
     float goal[2] = {0, 0}, bearing = 0, looks = 0;
     int visited = 0, seen = -1, homes = 0;
     float held[2] = {0, 0}, roomHeld = 0;
     // The movements: how much of each there is, and where in them he is.
     BodyMoves moves;
-    const BodyMoves::Clip *idle = nullptr, *talk = nullptr, *leap = nullptr, *gesture = nullptr;
-    std::vector<const BodyMoves::Clip*> paces;
-    float idleAt = 0, idles = 0, talkAt = 0, talks = 0, gestureAt = 0, leftAt = 1e9f, surge = 0;
+    const BodyMoves::Clip *leap = nullptr, *gesture = nullptr;
+    const BodyMoves::Clip* hands = nullptr;                              // the fingers while he walks
+    Walk gait;
+    Standing stands_;
+    const BodyMoves::Frame* stood = nullptr;                             // as he stands or talks now
+    const BodyMoves::Frame* stepping = nullptr;                          // the pose of the step he is in
+    float swayed[2] = {0, 0};                                            // the hips beside the recorded ones, metres (the room's x and z): they go with the feet that stand
+    float hurry = 0, bends = 0;                                          // 0 to 1; how much more he turns on his way than in the recording, radians a metre
+    float larger = 1, chosenFor[2] = {0, 0}, chosenAt = 0;               // his strides beside the recorded one's; how fast and turning how much it was looked for, seconds ago
+    float idles = 0, talks = 0, gestureAt = 0, leftAt = 1e9f, surge = 0;
     int asked = -1;
     float via[2] = {0, 0}, lookedAt = 0;                                 // where he heads for on a way round something; seconds until he looks again
     bool detour = false;
@@ -169,17 +181,12 @@ private:
     size_t asideWas = 0;
     uint32_t chance = 20261225;                                          // where the dice are (the same every time he is started: the tests are to repeat)
     float lived = 0, alive = 0;                                          // seconds; eased 0 to 1
-    struct Step { float arms[2] = {1, 1}, chest = 1, bounce = 1, length = 1, wide = 0, late = 0; };
-    Step now, then;                                                      // how this stride differs from the usual one, and what it is coming to
     int chestTurn = 0, chestLean = 0;
     Body::Turn armSwing[2];
     float hang[2] = {0, 0}, hangs[2] = {0, 0}, spun = 0;                 // the arms as they swing by their own weight: degrees ahead, how fast; how fast he turned
     float glance[3] = {0, 0, 0}, glances[3] = {0, 0, 0}, nextGlance = 3; // where he looks beside his way, degrees, eased (and once more)
     float glanced[3] = {0, 0, 0};
-    bool talkOther = false;
-    float talkPace = 1, talkSize = 1, talkEnd = 0;
-    int talkPart = -1;
-    float talkRest = 0, nextStep = 10;
+    float nextStep = 10;
     float dice() { chance = chance * 1664525u + 1013904223u; return (float) (chance >> 8) / 16777216.0f; }
     float dice(float a, float b) { return a + (b - a) * dice(); }
     // Slow wandering, never the same twice: about -1 to 1.
@@ -187,6 +194,11 @@ private:
     // The jump: seconds into it (-1: none), its height and the lengths of its parts.
     float jumpAt = -1, high = 0.25f, parts[5] = {0, 0, 0, 0, 0};
 
+    static std::vector<float> degreesOf(const Body& b) {
+        std::vector<float> out(b.controls.size(), 0.0f);
+        for (const Body::Turn& t : b.turns) if (t.bone >= 0 && t.plus != 0 && !b.bones[(size_t) t.bone].name.ends_with("Clavicle")) out[(size_t) t.control] = b.controls[(size_t) t.control].rfind("back", 0) == 0 ? out[(size_t) t.control] + t.plus : t.plus;
+        return out;
+    }
     int control(const std::string& name) const {
         for (size_t i = 0; i < body.controls.size(); i++) if (body.controls[i] == name) return (int) i;
         throw std::runtime_error("the body has no control " + name);
@@ -302,10 +314,13 @@ private:
                 turning = v > 0.25f ? 0.0f : clamp(2.6f * -psi, -1.7f, 1.7f);
             }
         }
+        // Nobody goes round a sharp bend at full speed: he would have to be held by more than his feet.
+        fast = std::min(fast, std::max(1.4f / std::max(std::fabs(w), 0.1f), 0.3f));
         const float was = v;
         v += byUser ? clamp(fast - v, -2.8f * dt, 2.2f * dt) : clamp(fast - v, -1.6f * dt, 1.1f * dt);
         if (jumping) v = travels();
         surge += ((v - was) / dt - surge) * std::min(dt / 0.18f, 1.0f);
+        const float round_ = std::fabs(turning);                         // how much he wants to turn: his steps come the quicker
         // Nobody turns on over a leg that is already across the other: the next step comes first.
         if (!jumping) for (int i = 0; i < 2; i++) {
             if (legs[i].swings) continue;
@@ -323,13 +338,17 @@ private:
             running = true;
             if (wanted.alive && std::fabs(turning) < 0.6f) stands();
             else for (Leg& l : legs) l.own = {};
-            phase = (turning >= 0 ? STANDS : STANDS + 0.5f) - 0.03f;     // the foot on the side he turns to goes first
-            phase -= std::floor(phase);
+            setsOff(turning >= 0 ? 0 : 1, fast, turning);                // the foot on the side he turns to goes first
         }
-        const float length = (0.36f + 0.22f * v) * clamp(wanted.step, 0.5f, 1.5f) * tall * now.length;
-        const float takes = clamp(2 * length / std::max(v, 0.05f), 0.72f, mix(1.18f, 0.80f, smooth((std::fabs(w) - 0.9f) / 1.2f)));
-        cycle += (takes - cycle) * std::min(dt / 0.25f, 1.0f);
-        stride = clamp(v * cycle / 2 / (0.6f * tall), 0, 1.2f);
+        // His steps beside the recorded one: a faster walk is made of quicker and of longer ones, rather of quicker ones.
+        const float walks = smooth(v / 0.45f), step = clamp(wanted.step, 0.5f, 1.5f);
+        if (running) {
+            const float over_ = std::max(v, 0.02f) / gait.speed() / tall;
+            const float quicker = clamp(std::pow(over_, over_ > 1 ? 0.62f : 0.45f) / std::pow(step, 0.8f), 0.70f, 1.45f);
+            const float slowest = mix(mix(1.25f, 0.80f, smooth((std::max(round_, std::fabs(w)) - 0.9f) / 1.2f)), 1.5f, smooth((v - 0.6f) / 0.4f));
+            cycle += (clamp(2 * gait.seconds() / quicker, 0.70f, slowest) - cycle) * std::min(dt / 0.12f, 1.0f);
+            strides(dt);
+        }
         psi = wrap(psi + w * dt / 2);
         if (jumping && byUser && jumpAt < parts[0]) gathers();
         else { px += v * std::sin(psi) * dt; pz += v * std::cos(psi) * dt; }
@@ -343,38 +362,56 @@ private:
                 px += ax * in; pz += az * in;
             }
             if (ground.at(px, pz) < std::min(WIDE - 0.05f, ground.at(from[0], from[1]))) { px = from[0]; pz = from[1]; }
+            // (held up by one he goes no faster than he gets on, and his feet with him)
+            const float gets = std::max(((px - from[0]) * std::sin(psi) + (pz - from[1]) * std::cos(psi)) / dt, 0.0f) + 0.05f;
+            if (!jumping && v > gets) v += (gets - v) * std::min(dt / 0.12f, 1.0f);
         }
         if (jumping) flies();
-        else if (running) for (int i = 0; i < 2; i++) pivots(legs[i], phaseOf(i));
+        else if (running) for (int i = 0; i < 2; i++) if (aloft(i) < 0) pivots(legs[i]);
         if (running) {
-            const float phaseWas = phase;
-            phase += dt / cycle;
+            // A heel touches down: the next step is looked for. Within one, only when he is wanted to go quite another way.
+            const int was_ = phase < 0.5f ? 0 : 1;
+            // (a foot left behind further than the recorded one, by a sudden turn or start, is not waited for)
+            float late = 0;
+            if (stepping) for (int i = 0; i < 2; i++) if (!legs[i].swings) {
+                const Stand r = recorded(i);
+                late = std::max(late, (r.x - legs[i].at.x) * std::sin(psi) + (r.z - legs[i].at.z) * std::cos(psi));
+            }
+            hurry += (walks * smooth((late / tall - 0.08f) / 0.20f) - hurry) * std::min(dt / 0.10f, 1.0f);
+            phase += dt / cycle * (1 + 1.2f * hurry);
             phase -= std::floor(phase);
-            if (wanted.alive && phase < phaseWas) {                      // the left heel is down: another stride
-                then.arms[0] = dice(0.86f, 1.14f); then.arms[1] = dice(0.80f, 1.06f);
-                then.chest = dice(0.82f, 1.20f); then.bounce = dice(0.90f, 1.08f); then.length = dice(0.972f, 1.028f);
-                then.wide = dice(-0.010f, 0.010f); then.late = dice(-0.014f, 0.014f);
-            } else if (!wanted.alive) now = then = Step{};
-            const float walks = smooth(v / 0.45f), calm = 1 - smooth((std::fabs(w) - 0.15f) / 0.5f);     // (turning on the spot he stands as usual)
+            const int side_ = phase < 0.5f ? 0 : 1;
+            const float soon = v + clamp(fast - v, -0.4f, 0.4f), turn = (w + turning) / 2;
+            chosenAt += dt;
+            if (side_ != was_ || (chosenAt > 0.15f && share() < 0.8f && (std::fabs(soon - chosenFor[0]) > 0.35f || std::fabs(turn - chosenFor[1]) > 0.7f))) {
+                const float at_ = gait.next(side_, soon / tall, turn, side_ != was_ ? 0 : share());
+                if (side_ == was_) phase = (side_ + at_) / 2;
+                chosenFor[0] = soon; chosenFor[1] = turn; chosenAt = 0;
+                larger = clamp(v * cycle / (2 * gait.seconds() * gait.speed() * tall), 0, 1.6f);
+            }
+            stepping = &gait.pose(share(), larger, dt);
+            const float calm = 1 - smooth((std::fabs(w) - 0.15f) / 0.5f);     // (turning on the spot he stands as usual)
             bool settled = !goesOn;
             for (int i = 0; i < 2; i++) {
                 Leg& l = legs[i];
-                const float q = phaseOf(i);
-                if (q >= STANDS) {
-                    if (!l.swings) { l.swings = true; l.from = l.at; }
-                    const float t = (1 - q) * cycle, there = psi + w * t, over = psi + w * t / 2;
+                if (const float s = aloft(i); s >= 0) {
+                    const Stand real = recorded(i);
+                    if (!l.swings) { l.swings = true; l.from = l.at; l.gap = {l.at.x - real.x, l.at.z - real.z, wrap(l.at.yaw - real.yaw)}; }
+                    const float t = (1 - s) * (1 - gait.lifts()) * cycle / 2, there = psi + w * t, over = psi + w * t / 2;
                     // (round a bend further apart, or one leg comes across the other)
-                    const float3 spot = (l.rest + float3{l.own.x, 0, l.own.z} * calm) * (1 - walks) + (l.lane + float3{l.lane.x > 0 ? now.wide : -now.wide, 0, 0}) * (walks * (1 + 1.1f * std::min(std::fabs(w), 1.4f)));
+                    const float3 spot = (l.rest + float3{l.own.x, 0, l.own.z} * calm) * (1 - walks) + l.lane * (walks * (1 + 1.1f * std::min(std::fabs(w), 1.4f)));
                     const float yaw = there + clamp(w * cycle * 0.3f, -0.40f, 0.40f);          // half of what he turns while he stands on it
                     const float3 o = round(spot + float3{0, 0, v * cycle * PASSES}, yaw);
                     const Stand to{centre.x + px + v * t * std::sin(over) + o.x, centre.z + pz + v * t * std::cos(over) + o.z, yaw + l.turned * walks + l.own.yaw * calm * (1 - walks)};
                     // (it is late in leaving and early in arriving, as a leg swung from the hip is)
                     static constexpr Key SWING[] = {{0, 0}, {0.26f, 0.205f}, {0.45f, 0.425f}, {0.605f, 0.635f}, {0.80f, 0.875f}, {0.90f, 0.965f}, {1, 1}};
-                    const float s = curve(SWING, (q - STANDS) / (1 - STANDS));
-                    l.at = {mix(l.from.x, to.x, s), mix(l.from.z, to.z, s), psi + clamp(wrap(l.from.yaw + wrap(to.yaw - l.from.yaw) * s - psi), -TWISTS, TWISTS)};
+                    const float far = curve(SWING, s), left = 1 - smooth(s / 0.75f);
+                    // Walking it goes the recorded way, from where it stood; turning on the spot from the one place to the other.
+                    const float x = mix(l.from.x, to.x, far), z = mix(l.from.z, to.z, far), turns_ = wrap(l.from.yaw + wrap(to.yaw - l.from.yaw) * far - psi);
+                    l.at = {mix(x, real.x + l.gap.x * left, walks), mix(z, real.z + l.gap.z * left, walks), psi + clamp(mix(turns_, clamp(wrap(real.yaw + l.gap.yaw * left - psi), -0.38f, 0.38f), walks), -TWISTS, TWISTS)};
                 } else l.swings = false;
                 const Stand r = resting(l);
-                if (l.swings || std::hypot(l.at.x - r.x, l.at.z - r.z) > 0.012f || std::fabs(wrap(l.at.yaw - r.yaw)) > 0.05f) settled = false;
+                if (l.swings || std::hypot(l.at.x - r.x, l.at.z - r.z) > (wanted.alive ? 0.012f : 0.005f) || std::fabs(wrap(l.at.yaw - r.yaw)) > 0.05f) settled = false;
             }
             if (settled) {
                 running = false;
@@ -390,6 +427,15 @@ private:
                 l.at.x += (r.x - l.at.x) * near; l.at.z += (r.z - l.at.z) * near; l.at.yaw += wrap(r.yaw - l.at.yaw) * near;
             }
         }
+        // Where the feet stand elsewhere than the recorded ones do (a turn begun or ended in the middle of a step), the hips go
+        // some of the way with them: the weight stays over the legs.
+        float drawn[2] = {0, 0};
+        if (running && stepping) for (int i = 0; i < 2; i++) if (!legs[i].swings) {
+            const Stand r = recorded(i);
+            const float much = 0.6f * walks * (legs[1 - i].swings ? 1.0f : 0.5f);
+            drawn[0] += much * clamp(legs[i].at.x - r.x, -0.25f, 0.25f); drawn[1] += much * clamp(legs[i].at.z - r.z, -0.25f, 0.25f);
+        }
+        for (int k = 0; k < 2; k++) swayed[k] += (drawn[k] - swayed[k]) * std::min(dt / 0.14f, 1.0f);
         lives(wanted, dt, was, steered);
         active += ((running ? 1.0f : 0.0f) - active) * std::min(dt / 0.16f, 1.0f);
         if (!running && active < 0.002f) active = 0;
@@ -412,13 +458,11 @@ private:
         }
         // Standing about, talking with the hands, a gesture: each comes and goes softly.
         const bool busy = jumping || pending;
-        idleAt = std::fmod(idleAt + dt, idle->seconds);
-        idles += ((wanted.alive && !busy ? 1 - active : 0.0f) - idles) * std::min(dt / (busy ? 0.12f : 0.40f), 1.0f);
+        idles += ((wanted.alive && !busy ? 1.0f : 0.0f) - idles) * std::min(dt / (busy ? 0.12f : 0.40f), 1.0f);
         if (idles < 0.001f && !wanted.alive) idles = 0;
         const float speaks = busy ? 0.0f : clamp(wanted.talk, 0, 1);
         talks += clamp(speaks - talks, -dt / 0.9f, dt / 0.6f);
-        if (talks > 0) speaksWithHands(dt * (0.8f + 0.25f * wanted.talk));
-        else talkPart = -1;
+        if (idles > 0 || speaks > 0 || talks > 0) stood = &stands_.pose(speaks > 0, dt, [&] { return dice(); });
         if (gesture) {
             gestureAt += dt;
             if (gestureAt >= gesture->seconds || jumping) { gesture = nullptr; left = last; leftAt = 0; leaves = true; }
@@ -443,15 +487,11 @@ private:
         for (int i = 0; i < 2; i++) legs[i].own = {(i ? -out : out) * tall, (i ? -ahead : ahead) * tall, (i ? -1.0f : 1.0f) * dice(-0.02f, 0.11f)};
     }
 
-    // What nobody asks him for: this stride's own measure, the arms' weight, looks aside, and what he does while he waits.
+    // What nobody asks him for: the arms' weight, looks aside, and what he does while he waits.
     void lives(const BodyMotion& wanted, float dt, float was, bool steered) {
         alive += ((wanted.alive ? 1.0f : 0.0f) - alive) * std::min(dt / 0.5f, 1.0f);
         if (!wanted.alive && alive < 0.002f) alive = 0;
         lived += dt;
-        const float e = std::min(dt / 0.30f, 1.0f);
-        auto ease = [&](float& a, float b) { a += (b - a) * e; };
-        for (int i = 0; i < 2; i++) ease(now.arms[i], then.arms[i]);
-        ease(now.chest, then.chest); ease(now.bounce, then.bounce); ease(now.length, then.length); ease(now.wide, then.wide); ease(now.late, then.late);
 
         // The arms hang from the shoulders: they stay behind as he sets off, swing on as he stops, fly out as he turns.
         const bool free = jumpAt < 0 && !pending && wanted.alive;
@@ -499,37 +539,14 @@ private:
         } else if (waits && !aside && stoodFor > nextStep) {
             stands();
             running = true;
-            phase = (dice() < 0.5f ? STANDS : STANDS + 0.5f) - 0.01f;
-            phase -= std::floor(phase);
+            setsOff(dice() < 0.5f ? 0 : 1, 0, 0);
             nextStep = stoodFor + dice(9.0f, 16.0f);
         }
     }
 
-    // The hands of somebody who talks: the parts of the keyed clip in an order of their own, of either hand, larger and smaller,
-    // with a rest between them now and then.
-    void speaksWithHands(float dt) {
-        const size_t parts = talk->marks.size();
-        if (talkPart < 0 || talkAt >= talkEnd) {
-            if (talkPart >= 0 && talkRest <= 0 && dice() < 0.3f) talkRest = dice(0.25f, 0.9f);
-            else if (talkRest <= 0 || (talkRest -= dt) <= 0) {
-                int next = std::min((int) (dice() * (float) parts), (int) parts - 1);
-                if (next == talkPart) next = (next + 1) % (int) parts;
-                talkPart = next;
-                talkRest = 0;
-                talkAt = talk->marks[(size_t) next];
-                talkEnd = (size_t) next + 1 < parts ? talk->marks[(size_t) next + 1] : talk->seconds;
-                talkOther = dice() < 0.5f; talkPace = dice(0.88f, 1.12f); talkSize = dice(0.84f, 1.06f);
-                left = last; leftAt = 0; leaves = true;
-            }
-            return;
-        }
-        talkAt = std::min(talkAt + dt * talkPace, talkEnd);
-    }
-
     // In a sharp turn a leg cannot twist as far as the body goes round: the foot it stands on turns with it, on its ball.
     static constexpr float TWISTS = 0.5f;
-    void pivots(Leg& l, float q) const {
-        if (q >= STANDS) return;
+    void pivots(Leg& l) const {
         const float twisted = wrap(psi - l.at.yaw), over = std::fabs(twisted) - TWISTS;
         if (over <= 0) return;
         const float to = l.at.yaw + (twisted > 0 ? over : -over);
@@ -537,7 +554,34 @@ private:
         l.at = {l.at.x + a.x - b.x, l.at.z + a.z - b.z, to};
     }
 
-    float phaseOf(int leg) const { const float q = phase + (leg ? 0.5f : 0.0f); return q - std::floor(q); }
+    // ---- the steps --------------------------------------------------------------------------------------------------
+    float share() const { return clamp(2 * phase - (phase < 0.5f ? 0.0f : 1.0f), 0, 1); }                                // of the step he is in
+    // How far a foot in the air is on its way, 0 to 1; below 0: it is on the ground.
+    float aloft(int leg) const { return leg == gait.side() ? -1 : (share() - gait.lifts()) / (1 - gait.lifts()); }
+    void strides(float dt) {
+        bends += (clamp(w / std::max(v, 0.35f) - gait.turning() / gait.speed(), -1.3f, 1.3f) - bends) * std::min(dt / 0.12f, 1.0f);
+        larger += (clamp(v * cycle / (2 * gait.seconds() * gait.speed() * tall), 0, 1.6f) - larger) * std::min(dt / 0.07f, 1.0f);
+    }
+    // From standing: the step in which this foot is the one to leave the ground, just before it does.
+    void setsOff(int lifting, float speed, float turning) {
+        if (active < 0.05f) gait.forget();
+        gait.next(1 - lifting, speed / tall, turning);
+        chosenFor[0] = speed; chosenFor[1] = turning; chosenAt = 0;
+        phase = (1 - lifting) * 0.5f + std::max(gait.lifts() - 0.06f, 0.0f) / 2;
+        cycle = clamp(2 * gait.seconds(), 0.9f, 1.2f);
+        stepping = nullptr;
+        hurry = 0;
+        strides(1);
+    }
+    // Where the recorded foot is now, on the ground here. (Going round another bend than the recorded one the way ahead of him and
+    // behind him bends differently, and his feet with it.)
+    Stand recorded(int i) const {
+        const float* free = stepping->data() + body.controls.size();
+        const float ahead = free[BodyMoves::FootAheadLeft + i] * tall;
+        const float side = free[BodyMoves::FootSideLeft + i] * tall + bends * ahead * ahead / 2, most = 0.26f * tall;
+        const float3 o = round({most * std::tanh(side / most), 0, ahead}, psi);         // (never a lunge to the side)
+        return {centre.x + px + o.x, centre.z + pz + o.z, psi + bends * ahead + free[BodyMoves::FootTurnLeft + i] * RAD};
+    }
 
     // ---- the jump ---------------------------------------------------------------------------------------------------
     // Down, off, through the air as a thrown thing goes, caught by the knees, up again. Heights are the hips', metres.
@@ -574,6 +618,11 @@ private:
             if (ground.at(x, z) < WIDE - 0.02f && k == first) continue;
             over0[0] = x; over0[1] = z; closes = 1 - k;
             break;
+        }
+        if (closes < 0) {                                                // no room at either: he stays, and the foot further off comes to him
+            float off[2];
+            for (int i = 0; i < 2; i++) { const Stand r = resting(legs[i]); off[i] = std::hypot(legs[i].at.x - r.x, legs[i].at.z - r.z); }
+            closes = off[1] > off[0];
         }
         for (Leg& l : legs) l.from = l.at;
         gap = std::fabs(ahead[0] - ahead[1]);
@@ -642,65 +691,76 @@ private:
         return t.minus != 0 ? std::max(-degrees / t.minus, -1.0f) : 0.0f;
     }
 
-    // The leg's five angles that bring its heel and ball to where they should be, from those of the moment before. further:
+    // The leg's angles that bring its heel and ball to where they should be, from those of the moment before; level: how much the
+    // sole is to be level from side to side; loose: how free the heel is to go to its side (gives back how far it went). further:
     // how many degrees more than it can the leg may go back at the hip and the foot up (to see how much is missing).
-    void solve(Leg& l, const Body::Placed& hips, const float3& heel, const float3& ball, float further = 0) const {
+    float3 solve(Leg& l, const Body::Placed& hips, const float3& heel, const float3& ball, float level, float loose, float further = 0) const {
+        const float3 aside_ = normalize(float3{ball.z - heel.z, 0, heel.x - ball.x});
+        float by = 0;                                                    // how far the heel went to its side
+        static constexpr int ALL = 7 + JOINTS;
+        const float3 across = normalize(float3{l.ball.z - l.heel.z, 0, l.heel.x - l.ball.x});
         auto residual = [&](const float* x, float* r) {
             Body::Placed up = hips;
             int k = 0;
             for (int b = 0; b < 3; b++) {
                 quatf own{1, 0, 0, 0};
-                for (; k < 5 && l.turns[k].bone == l.bones[(size_t) b]; k++) own = own * quatf::fromAxisAngle(l.turns[k].axis, x[k] * RAD);
+                for (; k < JOINTS && l.turns[k].bone == l.bones[(size_t) b]; k++) own = own * quatf::fromAxisAngle(l.turns[k].axis, x[k] * RAD);
                 const float3 j = body.bones[(size_t) l.bones[(size_t) b]].joint;
                 Body::Placed now;
                 now.turn = normalize(up.turn * own);
                 now.move = up.turn * j + up.move - now.turn * j;
                 up = now;
             }
-            const float3 a = up.turn * l.heel + up.move - heel, c = up.turn * l.ball + up.move - ball;
+            float3 a = up.turn * l.heel + up.move - heel;
+            const float3 c = up.turn * l.ball + up.move - ball;
+            by = dot(a, aside_);
+            a -= aside_ * (by * loose);
             for (int i = 0; i < 3; i++) { r[i] = a[i]; r[3 + i] = c[i]; }
-            for (int i = 0; i < 5; i++) r[6 + i] = x[i] * 2e-5f;
+            r[6] = 0.08f * level * (up.turn * across).y;
+            for (int i = 0; i < JOINTS; i++) r[7 + i] = x[i] * (i == JOINTS - 1 ? 2e-5f + 4e-4f * std::max(1 - level, loose) : 2e-5f);
         };
-        float x[5], r[11], damp = 1e-6f;
-        for (int i = 0; i < 5; i++) x[i] = l.solved[i];
+        float x[JOINTS], r[ALL], damp = 1e-6f;
+        for (int i = 0; i < JOINTS; i++) x[i] = l.solved[i];
         residual(x, r);
-        auto size = [](const float* q) { double s = 0; for (int i = 0; i < 11; i++) s += (double) q[i] * q[i]; return s; };
+        auto size = [](const float* q) { double s = 0; for (int i = 0; i < ALL; i++) s += (double) q[i] * q[i]; return s; };
         double cost = size(r);
         for (int round = 0; round < 25 && cost > 1e-9; round++) {
-            double A[5][6] = {};
-            float J[5][11];
-            for (int k = 0; k < 5; k++) {
-                float y[5];
-                for (int i = 0; i < 5; i++) y[i] = x[i];
+            double A[JOINTS][JOINTS + 1] = {};
+            float J[JOINTS][ALL];
+            for (int k = 0; k < JOINTS; k++) {
+                float y[JOINTS];
+                for (int i = 0; i < JOINTS; i++) y[i] = x[i];
                 y[k] += 0.2f;
                 residual(y, J[k]);
-                for (int i = 0; i < 11; i++) J[k][i] = (J[k][i] - r[i]) / 0.2f;
+                for (int i = 0; i < ALL; i++) J[k][i] = (J[k][i] - r[i]) / 0.2f;
             }
-            for (int a = 0; a < 5; a++) {
-                for (int b = 0; b < 5; b++) for (int i = 0; i < 11; i++) A[a][b] += (double) J[a][i] * J[b][i];
-                for (int i = 0; i < 11; i++) A[a][5] -= (double) J[a][i] * r[i];
+            for (int a = 0; a < JOINTS; a++) {
+                for (int b = 0; b < JOINTS; b++) for (int i = 0; i < ALL; i++) A[a][b] += (double) J[a][i] * J[b][i];
+                for (int i = 0; i < ALL; i++) A[a][JOINTS] -= (double) J[a][i] * r[i];
                 A[a][a] += damp;
             }
-            for (int c = 0; c < 5; c++)                                  // (positive definite: no pivoting needed)
-                for (int a = 0; a < 5; a++) {
+            for (int c = 0; c < JOINTS; c++)                                  // (positive definite: no pivoting needed)
+                for (int a = 0; a < JOINTS; a++) {
                     if (a == c) continue;
                     const double f = A[a][c] / A[c][c];
-                    for (int b = c; b < 6; b++) A[a][b] -= f * A[c][b];
+                    for (int b = c; b <= JOINTS; b++) A[a][b] -= f * A[c][b];
                 }
-            float y[5], q[11];
-            for (int i = 0; i < 5; i++) y[i] = clamp(x[i] + clamp((float) (A[i][5] / A[i][i]), -25, 25), l.turns[i].minus - (i == 0 ? further : 0), l.turns[i].plus + (i == 4 ? further : 0));
+            float y[JOINTS], q[ALL];
+            for (int i = 0; i < JOINTS; i++) y[i] = clamp(x[i] + clamp((float) (A[i][JOINTS] / A[i][i]), -25, 25), l.turns[i].minus - (i == 0 ? further : 0), l.turns[i].plus + (i == 4 ? further : 0));
             residual(y, q);
             const double now = size(q);
             if (now < cost) {
                 const bool done = cost - now < 1e-11;
-                for (int i = 0; i < 5; i++) x[i] = y[i];
-                for (int i = 0; i < 11; i++) r[i] = q[i];
+                for (int i = 0; i < JOINTS; i++) x[i] = y[i];
+                for (int i = 0; i < ALL; i++) r[i] = q[i];
                 cost = now;
                 damp = std::max(damp * 0.3f, 1e-8f);
                 if (done) break;
             } else damp *= 8;
         }
-        for (int i = 0; i < 5; i++) l.solved[i] = x[i];
+        residual(x, r);
+        for (int i = 0; i < JOINTS; i++) l.solved[i] = x[i];
+        return aside_ * (by * loose);
     }
 
     // Everything the movements ask for now, one over the other.
@@ -708,31 +768,24 @@ private:
         using M = BodyMoves;
         const size_t n = body.controls.size();
         M::Frame f(n + M::FREE, 0.0f);
-        if (idles > 0) moves.lay(*idle, idleAt, smooth(idles), false, f);
+        if (const float much = smooth(std::max(idles, talks)); stood && much > 0) for (size_t i = 0; i < f.size(); i++) f[i] = (*stood)[i] * much;
         if (active > 0) {
-            // Between the two paces he is between; slower than the slowest it dies away. Longer steps are larger all over.
-            size_t k = 0;
-            while (k + 2 < paces.size() && v > paces[k + 1]->marks[0]) k++;
-            const float a = paces[k]->marks[0], b = paces[k + 1]->marks[0], t = clamp((v - a) / (b - a), 0, 1.15f);
-            const float usual = (0.36f + 0.22f * std::max(v, 0.3f)) * tall, size = clamp(std::pow(v * cycle / 2 / usual, 0.7f), 0, 1.3f);
-            const float much = active * smooth(v / a) * (v > a ? size : std::min(size, 1.0f));
-            const M::Frame before = f;
-            moves.lay(*paces[k], phase, much * (1 - t), false, f, false, 1, now.late);
-            moves.lay(*paces[k + 1], phase, much * t, false, f, false, 1, now.late);
-            // This stride's own measure: the arms, the chest, how much he goes up and down.
-            for (size_t i = 0; i < n; i++) {
-                const float own = moves.arms[i] && !moves.digits[i] ? now.arms[moves.sides[i]] : chestTurn == (int) i ? now.chest : 1.0f;
-                if (own != 1) f[i] = before[i] + (f[i] - before[i]) * own;
-            }
-            f[n + M::PelvisUp] = before[n + M::PelvisUp] + (f[n + M::PelvisUp] - before[n + M::PelvisUp]) * now.bounce;
-            for (int i = 0; i < 2; i++) {                                // stepping round on the spot he lifts them too
-                const float q = phaseOf(i), s = q >= STANDS ? (q - STANDS) / (1 - STANDS) : 0;
+            // The whole of him is as in the recorded step, but for his fingers.
+            if (stepping) for (size_t i = 0; i < f.size(); i++) if (gait.has(i)) f[i] = mix(f[i], (*stepping)[i], active);
+            for (size_t i = 0; i < n; i++) if (moves.digits[i]) f[i] *= 1 - active;
+            moves.lay(*hands, phase, active * (0.7f + 0.4f * smooth((v - 0.7f) / 1.1f)), false, f);
+            for (int i = 0; i < 2; i++) {                                // stepping round on the spot he lifts his feet, too
+                const float s = clamp(aloft(i), 0, 1);
                 float& lift = f[n + M::FootLiftLeft + (size_t) i];
-                lift = running && legs[i].swings ? std::max(lift, 0.034f * std::pow(std::sin(PI * std::pow(s, 0.8f)), 1.3f)) : 0;
+                lift = running && legs[i].swings ? std::max(lift, (1 - smooth(v / 0.45f)) * 0.034f * std::pow(std::sin(PI * std::pow(s, 0.8f)), 1.3f)) : 0;
             }
         }
+        // Walking, too, he talks with his hands: the arms are the talking one's then, and some of the head.
+        if (stood && talks > 0 && active > 0) {
+            for (size_t i = 0; i < n; i++) if (moves.arms[i]) f[i] = mix(f[i], (*stood)[i], smooth(talks));
+            for (size_t i : {M::HeadTurn, M::HeadNod, M::HeadTilt}) f[n + i] = mix(f[n + i], (*stood)[n + i], 0.6f * smooth(talks));
+        }
         if (aside) moves.lay(*aside, asideAt, smooth(asideAt / 0.3f) * smooth((aside->seconds - asideAt) / 0.4f), true, f, asideOther > 0.5f);
-        if (talks > 0) moves.lay(*talk, talkAt, smooth(talks), true, f, talkOther, talkSize);
         if (gesture) moves.lay(*gesture, gestureAt, smooth(gestureAt / 0.25f) * smooth((gesture->seconds - gestureAt) / 0.35f), true, f);
         if (jumpAt >= 0) {
             // The jump's parts are longer or shorter than the keyed ones: its time runs on evenly from one mark to the next.
@@ -789,10 +842,10 @@ private:
         const float side = free[M::PelvisSide], along = free[M::PelvisAhead];
         float height = free[M::PelvisUp] * tall - 0.004f * active * tall, pitch[2], lift[2], toes[2];
         for (int i = 0; i < 2; i++) {
-            const float q = phaseOf(i), s = q >= STANDS ? (q - STANDS) / (1 - STANDS) : 0;
+            const float s = active > 0 && gait.begun() ? aloft(i) : -1;
             pitch[i] = free[M::FootPitchLeft + i];
-            lift[i] = free[M::FootLiftLeft + i];
-            toes[i] = jumping || q < STANDS ? 1.0f : 1 - smooth(s * 1.7f);
+            lift[i] = std::max(free[M::FootLiftLeft + i], 0.0f);
+            toes[i] = jumping || s < 0 ? 1.0f : 1 - smooth(s * 1.7f);
             // The tips of the toes clear the ground as they straighten.
             if (!jumping && pitch[i] < 0) lift[i] = std::max(lift[i], 0.09f * body.size * std::sin(-pitch[i] * (1 - toes[i]) * RAD));
         }
@@ -809,7 +862,10 @@ private:
                     height = mix(hipsWere, -deep(), byUser && closes >= 0 ? smooth((u - 0.3f) / 0.7f) : smooth(u));
                     for (int i = 0; i < 2; i++) if (byUser && closes == i) pitch[i] = mix(pitch[i], -38 * std::min(gap / 0.4f, 1.0f) * (1 - smooth((u - 0.5f) / 0.45f)), smooth(u / 0.3f));
                     break;
-                case 1: height = hermite(-deep(), 0, LEAVES, up, parts[1], u); break;
+                case 1:
+                    height = hermite(-deep(), 0, LEAVES, up, parts[1], u);
+                    for (float& p : pitch) p = std::min(p, 0.0f);        // (he goes off over his toes)
+                    break;
                 case 2:
                     height = LEAVES + up * t - G * t * t / 2;
                     off = height - mix(LEAVES, LANDS, u) + 0.045f * std::pow(std::sin(PI * u), 2.0f);    // the knees drawn up a little
@@ -822,12 +878,13 @@ private:
 
         // Where the feet are, and how high that lets the hips be: no leg is longer than it is.
         const float3 hip = body.bones[(size_t) pelvis].joint;
-        const float3 beside = round({side, 0, along}, psi);
+        const float3 beside = round({side, 0, along}, psi) + float3{swayed[0], 0, swayed[1]};
         float3 at{0};
         // Twice where a leg would have to go further back than a hip lets it (long steps, sharp turns): then the hips tip
         // forward by what is missing, as people's do, and the back stays as upright as it was.
         float tipped = 0;
         const float sagged = jumping ? 0 : sag * std::exp(-since / 0.09f);
+        float3 went[2];
         for (int pass = 0; pass < 2; pass++) {
             at = {centre.x + px + beside.x, hip.y + height, centre.z + pz + beside.z};
             const quatf turned = quatf::fromAxisAngle(float3{0, 1, 0}, psi + yaw * RAD) * quatf::fromAxisAngle(float3{1, 0, 0}, bend * RAD) *
@@ -841,7 +898,7 @@ private:
                 const float3 h = turned * (legs[i].hip - hip) + at;
                 joints[i] = h - float3{0, at.y, 0};
                 // A leg in the air has no say in it but for its first and last moments: it is the foot that comes short.
-                const float q = phaseOf(i), s = (q - STANDS) / (1 - STANDS);
+                const float s = legs[i].swings && !jumping ? clamp(aloft(i), 0, 1) : 0;
                 const float says = !jumping && legs[i].swings ? std::max(smooth((s - 0.5f) / 0.5f), 1 - smooth(s / 0.4f)) : 1;
                 const float dx = ankles[i].x - h.x, dz = ankles[i].z - h.z, r = legs[i].reach * (1 - 0.0010f * active);
                 const float most = ankles[i].y + std::sqrt(std::max(r * r - dx * dx - dz * dz, 0.01f)) - (h.y - at.y);
@@ -862,18 +919,25 @@ private:
                 shown[i].heel += way * (back / far); shown[i].ball += way * (back / far);
             }
             const Body::Placed hips{turned, at - turned * hip};
-            for (int i = 0; i < 2; i++) solve(legs[i], hips, shown[i].heel, shown[i].ball, pass == 0 ? 15 : 0);
+            for (int i = 0; i < 2; i++) {
+                // In the air the ankle hangs loose; it levels the sole as it comes to the ground. On its toes a foot turns a
+                // little on its ball as the leg above it asks, the heel to one side.
+                const float s = !jumping && legs[i].swings ? clamp(aloft(i), 0, 1) : 0;
+                const float level = 1 - smooth(s / 0.35f) * (1 - smooth((s - 0.6f) / 0.4f));
+                went[i] = solve(legs[i], hips, shown[i].heel, shown[i].ball, level, jumping ? 0.0f : 0.97f * smooth((-pitch[i] - 6) / 26), pass == 0 ? 15 : 0);
+            }
             if (pass == 0) {
                 for (const Leg& l : legs) tipped = std::max(tipped, l.turns[0].minus + 2 - l.solved[0]);
                 // As much as is missing at once, given up slowly.
                 tip = tipped = std::max(tipped, tip - 30 * std::max(since, 0.0f));
                 bool heels = false;                                      // deep down with the foot behind him the heel comes off
                 for (int i = 0; i < 2; i++)
-                    if (const float more = legs[i].solved[4] - legs[i].turns[4].plus + 1; more > 0 && pitch[i] < 2) { pitch[i] -= 1.5f * more; heels = true; }
+                    if (const float more = legs[i].solved[4] - legs[i].turns[4].plus + 1; more > 0 && pitch[i] < 8) { pitch[i] -= 2.2f * more; heels = true; }
                 if (tipped <= 0 && !heels) break;
                 bend += std::max(tipped, 0.0f);
             }
         }
+        for (int i = 0; i < 2; i++) shown[i].heel += went[i];
 
         // Into weights.
         const auto part = [&](const std::string& name) {                 // the first line of a control
@@ -887,13 +951,17 @@ private:
         add("hipsBend", weightFor(part("hipsBend"), bend));
         if (tipped > 0) add("backBend", weightFor(part("backBend"), -tipped));
         add("hipsLean", weightFor(part("hipsLean"), lean));
-        // Into a turn the chest goes before the hips, and he leans to the inside of it.
+        // Into a turn the chest goes before the hips. (He does not lean into it: a person walking
+        // about a room stays upright. What single steps still have of it is held to a few degrees.)
+        if (active > 0 && !jumping) {
+            const float roll = lean + 35 * f[(size_t) chestLean], most = 4.0f;
+            add("backLean", active * (most * std::tanh(roll / most) - roll) / 35);
+        }
         add("backTurn", 0.30f * looks / RAD / 45);
-        add("backLean", clamp(4 * w * v, -5, 5) / 35);
         for (int i = 0; i < 2; i++) {
             const std::string s = i ? "Right" : "Left";
-            const char* names[5] = {"legForward", "legOut", "legTurn", "kneeBend", "footUp"};
-            for (int k = 0; k < 5; k++) add(names[k] + s, weightFor(legs[i].turns[k], legs[i].solved[k]));
+            const char* names[JOINTS] = {"legForward", "legOut", "legTurn", "kneeBend", "footUp", "footRoll"};
+            for (int k = 0; k < JOINTS; k++) add(names[k] + s, weightFor(legs[i].turns[k], legs[i].solved[k]));
             add("toesUp" + s, weightFor(part("toesUp" + s), clamp(-pitch[i], 0, 58) * toes[i]));
         }
         const float toSide = (at.x - centre.x) / part("moveLeft").plus, toFront = (at.z - centre.z) / part("moveForward").plus;
@@ -906,7 +974,7 @@ private:
             const auto placed = body.pose(legsOnly);
             const float stands = (placed[(size_t) pelvis].turn * hip + placed[(size_t) pelvis].move).y;
             bool own = true;                                             // (a leg moved by hand: it finds its own ground)
-            for (const char* n : {"legForward", "legOut", "legTurn", "kneeBend", "footUp"})
+            for (const char* n : {"legForward", "legOut", "legTurn", "kneeBend", "footUp", "footRoll"})
                 for (const char* s : {"Left", "Right"}) { const size_t c = (size_t) control(std::string(n) + s); if (c < byHand.size() && byHand[c] != 0) own = false; }
             if (own || jumping) add("moveUp", own ? at.y - stands : std::max(at.y - stands, 0.0f));
         }

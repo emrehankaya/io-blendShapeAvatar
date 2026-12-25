@@ -1,6 +1,6 @@
 // The body's movements, keyed by hand in Blender (tools/body/moves.py, README "Hareketler"): curves of the body's own
 // controls and of the pelvis, the head and the feet, read from moves.txt and moves.u8 in the folder of the body's files.
-// body_motion.h plays them.
+// body_motion.h plays them. The recordings of walk.txt (walk.h) and stand.txt (standing.h) are written the same way.
 #pragma once
 
 #include <algorithm>
@@ -18,11 +18,14 @@ namespace avatar {
 struct BodyMoves {
     // What a movement may turn besides the controls: metres and degrees. A Frame holds the controls first, then these.
     enum Free { PelvisSide, PelvisAhead, PelvisUp, PelvisTurn, PelvisLean, PelvisBend, HeadTurn, HeadNod, HeadTilt,
-                FootPitchLeft, FootPitchRight, FootLiftLeft, FootLiftRight, FREE };
+                FootPitchLeft, FootPitchRight, FootLiftLeft, FootLiftRight,
+                // (walk.txt alone: where a foot is beside the way he walks along, and which way it points beside it)
+                FootSideLeft, FootSideRight, FootAheadLeft, FootAheadRight, FootTurnLeft, FootTurnRight, FREE };
     static constexpr const char* NAMES[FREE] = {"pelvisSide", "pelvisAhead", "pelvisUp", "pelvisTurn", "pelvisLean", "pelvisBend", "headTurn", "headNod",
-                                                "headTilt", "footPitchLeft", "footPitchRight", "footLiftLeft", "footLiftRight"};
+                                                "headTilt", "footPitchLeft", "footPitchRight", "footLiftLeft", "footLiftRight",
+                                                "footSideLeft", "footSideRight", "footAheadLeft", "footAheadRight", "footTurnLeft", "footTurnRight"};
     using Frame = std::vector<float>;
-    enum class Kind { Loop, Step, Jump, Once, Aside };
+    enum class Kind { Loop, Step, Jump, Once, Aside, Walk, Idle, Talk };
     struct Clip {
         std::string name;
         Kind kind = Kind::Once;
@@ -32,24 +35,33 @@ struct BodyMoves {
         std::vector<size_t> channels;                                    // places in a Frame
     };
     std::vector<Clip> clips;
+    struct Line { size_t clip = 0; int at = 0, moments = 0, off = 0, side = 0; float speed = 0, turning = 0; bool follows = false; };
+    std::vector<Line> steps;                                             // walk.txt: the steps in the clips (tools/body/recorded.py)
     std::vector<std::string> gestures;                                   // the clips laid over the rest, by name
     size_t controls = 0;
 
-    void read(const std::string& dir, const std::vector<std::string>& names) {
+    void read(const std::string& dir, const std::vector<std::string>& names, const std::string& file = "moves") {
         controls = names.size();
         sort(names);
-        std::ifstream text(dir + "/moves.txt");
-        if (!text) throw std::runtime_error("cannot read " + dir + "/moves.txt");
+        std::ifstream text(dir + "/" + file + ".txt");
+        if (!text) throw std::runtime_error("cannot read " + dir + "/" + file + ".txt");
         std::string line;
         size_t total = 0;
         while (std::getline(text, line)) {
             std::istringstream in(line);
             std::string word;
-            if (!(in >> word) || word != "clip") continue;
+            if (!(in >> word)) continue;
+            if (word == "step") {
+                Line l;
+                if (!(in >> l.clip >> l.at >> l.moments >> l.off >> l.side >> l.speed >> l.turning) || l.clip >= clips.size() || l.moments < 2 || l.off < 1 || l.off >= l.moments) throw std::runtime_error("a step of " + file + ".txt is wrong: " + line);
+                if (!steps.empty()) steps.back().follows = steps.back().clip == l.clip && steps.back().at + steps.back().moments == l.at;
+                steps.push_back(l);
+            }
+            if (word != "clip") continue;
             Clip c;
             size_t marks = 0;
             in >> c.name >> word >> c.seconds >> c.moments >> c.start >> marks;
-            c.kind = word == "loop" ? Kind::Loop : word == "step" ? Kind::Step : word == "jump" ? Kind::Jump : word == "aside" ? Kind::Aside : Kind::Once;
+            c.kind = word == "loop" ? Kind::Loop : word == "step" ? Kind::Step : word == "jump" ? Kind::Jump : word == "aside" ? Kind::Aside : word == "walk" ? Kind::Walk : word == "idle" ? Kind::Idle : word == "talk" ? Kind::Talk : Kind::Once;
             c.marks.resize(marks);
             for (float& m : c.marks) in >> m;
             while (in >> word) {
@@ -64,8 +76,8 @@ struct BodyMoves {
             clips.push_back(c);
         }
         values.resize(total);
-        std::ifstream data(dir + "/moves.u8", std::ios::binary);
-        if (!data.read((char*) values.data(), (std::streamsize) (total * sizeof(float)))) throw std::runtime_error("cannot read " + dir + "/moves.u8");
+        std::ifstream data(dir + "/" + file + ".u8", std::ios::binary);
+        if (!data.read((char*) values.data(), (std::streamsize) (total * sizeof(float)))) throw std::runtime_error("cannot read " + dir + "/" + file + ".u8");
     }
 
     const Clip& clip(const std::string& name) const {
@@ -99,6 +111,19 @@ struct BodyMoves {
         }
     }
 
+    // A clip as it is at one of its moments (0 is the first), nothing under it.
+    void at(const Clip& c, float moment, bool mirrored, Frame& to) const {
+        to.assign(controls + FREE, 0.0f);
+        const float p = std::min(std::max(moment, 0.0f), (float) (c.moments - 1));
+        const size_t a = std::min((size_t) p, c.moments - 2);
+        const float *from = values.data() + c.start + a * c.channels.size(), *next = from + c.channels.size(), t = p - (float) a;
+        for (size_t i = 0; i < c.channels.size(); i++) {
+            const size_t k = mirrored ? others[c.channels[i]] : c.channels[i];
+            const float v = from[i] + (next[i] - from[i]) * t;
+            to[k] = mirrored && turns[k] ? -v : v;
+        }
+    }
+
     // Which controls are an arm's or a hand's (`arms`), and which only a finger's; which side: 0 left, 1 right.
     std::vector<uint8_t> arms, digits, sides;
     std::vector<size_t> others;                                          // of every place in a Frame, the same one of his other side (itself where there is none)
@@ -118,8 +143,8 @@ private:
                     for (size_t j = 0; j < names.size(); j++) if (names[j] == n.substr(0, n.size() - a.size()) + b) others[i] = j;
             turns[i] = n == "backTurn" || n == "backLean" || n == "hipsTurn" || n == "hipsLean" || n == "moveLeft";
         }
-        for (size_t i = 0; i < FREE; i++) others[names.size() + i] = names.size() + (i == FootPitchLeft ? FootPitchRight : i == FootPitchRight ? FootPitchLeft : i == FootLiftLeft ? FootLiftRight : i == FootLiftRight ? FootLiftLeft : i);
-        for (size_t i : {PelvisSide, PelvisTurn, PelvisLean, HeadTurn, HeadTilt}) turns[names.size() + i] = 1;
+        for (size_t i = 0; i < FREE; i++) others[names.size() + i] = names.size() + (i >= FootPitchLeft ? ((i - FootPitchLeft) ^ 1) + FootPitchLeft : i);      // (left, right, left ...)
+        for (size_t i : {PelvisSide, PelvisTurn, PelvisLean, HeadTurn, HeadTilt, FootSideLeft, FootSideRight, FootTurnLeft, FootTurnRight}) turns[names.size() + i] = 1;
         for (const std::string& n : names) {
             auto starts = [&](std::initializer_list<const char*> with) { for (const char* w : with) if (n.rfind(w, 0) == 0) return true; return false; };
             const bool digit = starts({"index", "middle", "ring", "little", "thumb"});

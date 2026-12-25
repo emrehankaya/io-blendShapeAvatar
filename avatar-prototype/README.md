@@ -6343,10 +6343,12 @@ sh tools/body/clothes.sh                       # tişört ve kotun kumaş hesab�
 ${=B} tools/body/mesh.py                       # hepsi bir araya
 .venv/bin/python tools/body/dress.py           # dokular ve dosyalar: assets/core/body/ (41 MB); --quick sıkıştırmadan
 ${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8 (1 MB) ve out/body_blend/moves.blend; 5 sn
+.venv/bin/python -I tools/body/recorded.py --fetch   # yürüyüş kaydı: walk.txt, walk.u8 (3 MB); --fetch yalnız ilk sefer (25 MB indirir); 10 sn
+.venv/bin/python -I tools/body/talking.py --fetch    # durma ve konuşma kaydı: stand.txt, stand.u8 (2 MB); --fetch yalnız ilk sefer (92 MB); 7 sn
 .venv/bin/python tools/body_video.py out/mac_app/avatars/IMG_1220_20261216_112647 out/body/tur.mp4 --tour loft,kafe,sokak,iskele,galeri
 ```
 
-- **Kontroller.** `body.txt` 79 adlı kontrol taşır (`elbowBendLeft`, `backTurn`, `moveUp`…). Ağırlık −1 ile 1 arasında, 0 rahat
+- **Kontroller.** `body.txt` 81 adlı kontrol taşır (`elbowBendLeft`, `backTurn`, `moveUp`…). Ağırlık −1 ile 1 arasında, 0 rahat
   duruş. `Renderer::setBodyWeights` yüzdeki `setWeights`'in karşılığıdır; iş dosyasında `pose <kontrol> <ağırlık> …`.
 - **Parmaklar.** Her parmağın dört kontrolü var, iki elde 40: `indexClose` (bütün boğumlar), `indexBend` (kök boğum), `indexCurl` (uç
   boğumlar), `indexSide` (yana); başparmakta `Close`, `Across`, `Forward`, `Curl`. Biri oynarken ötekiler yerinden kımıldamaz.
@@ -6366,16 +6368,31 @@ ${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8
 
 ### Hareketler
 
-Hareketlerin hepsi `tools/body/moves.py`'de anahtar karelerle elle yazıldı; Blender eğrilerine çevrilip saniyede 60 kare olarak saklanır.
-Kaydedilmiş insan hareketi (mocap) kullanılmadı. `filament_renderer/body_moves.h` dosyayı okur, `body_motion.h` üst üste bindirir:
+Yürüyüş, durma ve konuşma gerçek insanların kaydından gelir (`tools/body/recorded.py`, `tools/body/talking.py`); zıplama ve adlı jestler `tools/body/moves.py`'de
+anahtar karelerle elle yazıldı. `filament_renderer/body_moves.h` dosyaları okur, `body_motion.h` üst üste bindirir:
 
-- **Durma.** 28 saniyelik döngü: nefes, ağırlığın bacaktan bacağa geçmesi, bakış, parmaklar. `alive` kapalıysa kımıldamaz.
-- **Yürüyüş.** Üç hız (0,60 / 1,15 / 1,75 m/s) arasında geçilir. Basan ayak dünyadaki yerine sabitlenir, bacakların açıları topuk ve parmak
-  kökü yerinde kalacak şekilde çözülür. Bacak geriye açılma sınırına dayanınca leğen kemiği eksik kalan kadar öne eğilir.
-  Eklem açıları ders kitaplarındaki normal yürüyüş değerlerine göre ayarlandı (diz, ayak yerden kalkarken yaklaşık 32°, savrulurken 55°).
-  Tam uzayan bacağın indirdiği kalça yavaşça geri kalkar (`sag`); havadaki bacak kalçayı aşağı çekmez.
-- **Kendiliğinden olanlar** (`alive` açıkken; `BodyMover::lives`). Her adımın boyu, kol salınımı ve gövde dönüşü biraz değişir; kollar hızlanınca geride kalır, durunca sallanır;
-  başını arada başka yere çevirir; her duruşta ayakları başka yere gelir. Beklerken `aside` türündeki hareketlerden biri gelir (`gevset kavustur saat nefes`).
+- **Konuşma kaydı** (25 Aralık 2026). [BEAT](https://pantomatrix.github.io/BEAT), Haiyang Liu ve diğerleri, Apache 2.0 (18 Kasım 2026'ya kadar ticari kullanıma kapalıydı; eski
+  listelerde hâlâ öyle geçiyor). Lisans metni `stand_license.txt` olarak kayıtla birlikte uygulamalara da girer.
+  - 3 numaralı konuşmacının ayakları hiç oynamadan konuştuğu 236 saniye ile elleri aşağıda dinlediği 17 saniye. Altı konuşmacı karşılaştırıldı; ötekiler ellerini hep göğsünde tutuyordu ya da çok hareketliydi.
+  - Eller göğse göre kaydettiği yerde tutulur (kol açıları değil el yeri aktarılır), parmaklar boğum boğum aktarılır. Kişinin kendi duruşu çıkarılır, beden kendi duruşunu korur.
+  - Baş hareketinin %60'ı alınır: ses çalarken başı konuşma da oynatır.
+- **Durma ve konuşma** (`filament_renderer/standing.h`). Kayıt olduğu gibi akar. Konuşurken 14–30, dururken 5–11 saniyede bir, ellerin dinlendiği bir anda kaydın başka bir yerine, bazen aynadaki hâline geçer;
+  aradaki fark yaklaşık çeyrek saniyede yarıya iner (`carry.h`). Ses başlayınca konuşmaya, susunca durmaya geçer. Yürürken konuşursa yalnız kolları ve başı biraz ona uyar. `alive` kapalıysa kımıldamaz.
+  Hangi kelimede ne yapacağını sesten çıkarmaz.
+- **Yürüyüş kaydı** (25 Aralık 2026). [100STYLE Dataset](https://ianxmason.github.io/100style), Ian Mason, CC BY 4.0: ticari kullanım serbest, adı anılmalı
+  ("Beden" kartında "Hareketler"in açıklamasında yazıyor). Elle yazılan yürüyüşte ayak yerden kalkarken uyluk geriye gitmeyi sürdürüyor, sonra bir anda fırlıyordu.
+  - Dört kayıttan 453 adım, aynadakilerle 906; 0,5–1,9 m/s, iki yana dönüşler. Doğal yürüyüş `Neutral` (0,85 m/s). Daha hızlısı `CrowdAvoidance`, `Followed` ve `Angry`'den;
+    onlardan yalnız adım alınır, duruş ve bakış `Neutral`'ınkidir. `Angry`'nin kolları tutuk olduğu için kolları `Followed`'dan. `Rushed` koşu, `BigSteps` fazla yaylı olduğu için kullanılmadı.
+  - Kaydedilen kişi dar bir odada dönüşlere 15°'ye kadar yatıyordu; bir adımdan uzun süren yatma ve ayakların dışa açılması ayıklanır (`upright`), göğüs yürürken birkaç dereceden fazla yana eğilmez.
+  - Kayıttaki kol salınımı küçük ve hep gövdenin önündeydi: 1,7 katına çıkarılıp sarkan kolun çevresine ortalandı (`SWUNG`, `ABOUT`).
+- **Yürüyüş** (`filament_renderer/walk.h`). Topuk her bastığında istenen hıza ve dönüşe en yakın, duruşu da öncekinin bittiği yere en çok benzeyen adım aranır (`Walk::next`).
+  İki adım arasındaki fark yaklaşık 0,1 saniyede yarıya iner. İstenen hız kaydınkinden farklıysa adım hem sıklaşır hem uzar.
+  - Basan ayak dünyadaki yerine sabitlenir, havadaki ayak kayıttaki yolundan gider; bacak açıları topuk ve parmak kökü yerinde kalacak şekilde çözülür. Dururken dönmede ayakların yolu kayıttan değil hesaptan gelir.
+  - Ayak bileği yana da eğilir (`footRoll`, yeni kontrol): yoksa bacak yana açılınca tabanın kenarı zemine 3 cm giriyordu. Parmak ucundayken topuk bacağın istediği yana döner.
+  - Keskin dönüşte yavaşlar (hız × dönüş en çok 1,4 m/sn²), adımları sıklaşır, kalçası basan ayaklarına doğru kayar (`swayed`).
+  - Bacak geriye açılma sınırına dayanınca leğen kemiği eksik kalan kadar öne eğilir. Tam uzayan bacağın indirdiği kalça yavaşça geri kalkar (`sag`).
+- **Kendiliğinden olanlar** (`alive` açıkken; `BodyMover::lives`). Kollar hızlanınca geride kalır, durunca sallanır;
+  başını arada başka yere çevirir; her duruşta ayakları başka yere gelir. Beklerken `aside` türündeki hareketlerden biri gelir (`gevset saat nefes`; elle yazıldı).
   Rastgelelik her açılışta aynı diziyi izler, testler tekrarlanabilir.
 - **Klavye.** Mac uygulamasında W A S D resme göre yön, ⇧ hızlı, boşluk zıplama (`mac-app/Sources/GameKeys.swift`); düğmeler de durur.
   Tuşlar harfe değil klavyedeki yere bağlıdır; yazı yazarken ya da pencere önde değilken çalışmaz. Bırakınca baktığı yönde kalır, kamera
@@ -6385,7 +6402,6 @@ Kaydedilmiş insan hareketi (mocap) kullanılmadı. `filament_renderer/body_move
   ve "Ortaya dön" de götürüldüğü yerden eşyanın çevresini dolaşarak gelir (`Ground::round`).
 - **Zıplama.** Çömelme, kolların savrulması, serbest düşüş yasasıyla uçuş, dizlerle karşılama, doğrulma.
 - **Jestler.** `salla goster omuz say begen tamam dusun alkis parmaklar`. Yürürken de yapılır.
-- **Konuşma.** Ses çalarken eller ve gövde eşlik eder (`talk`, 0–1). Hangi kelimede ne yapacağını sesten çıkarmaz; 18 saniyelik klibin yedi parçası rastgele sırayla, sağ ya da sol elle, değişen hız ve büyüklükte gelir.
 - **Elle verilen ağırlıklar** üstüne eklenir; elle tutulan kol ya da eli hareketler oynatmaz.
 - **Kamera.** Tam boyda yerinde durup ona döner; Yarım ve Yüz görünümünde onunla gider.
 - **İş dosyası.** `move <yürü 0|1> <hız> <adım> <zıplama sayısı> <yükseklik> <ortaya dönüş sayısı> <saniye> [<canlı 0|1> <konuşma 0–1> <jest|-> <jest sayısı> [<sağa> <ileri>]]`;

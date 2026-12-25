@@ -677,7 +677,7 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Tişörtün eteği bacak 14–21° arasındayken bir anda sıçrıyordu ("lastik" görüntüsü); kıvrımların karışımı düzeltildi.
   - Yürüyüş: topuk daha düz bacakla basıyor, kollar ve gövde daha çok çalışıyor, her adım ötekinden biraz farklı. Kollar kalkışta geride kalıyor, durunca sallanıyor.
   - Durma: ağırlık belirgin biçimde bacaktan bacağa geçiyor; arada bakınıyor, ayağını değiştiriyor, omuz gevşetiyor, ellerini kavuşturuyor, saatine bakıyor, derin nefes alıyor. Konuşurken el hareketlerinin sırası ve eli her seferinde değişiyor.
-  - Elini beline koyma da denendi, yapay durduğu için çıkarıldı. Mocap kullanılmadı.
+  - Elini beline koyma da denendi, yapay durduğu için çıkarıldı. (Yürüyüş aynı gün gerçek kayda geçti, aşağıda.)
   - Beden testleri geçiyor, yenisi eklendi (kıyafete giren el). Hesap Mac'te kare başına 1,6 ms. Telefonlarda derleniyor ama denenmedi; hızı ölçülmedi.
 - Uygulamalardaki örnek sesler değişti (kullanıcının isteği): dört yeni ses eklendi, sekiz eski ses çıkarıldı. Kalan yedi ses, sırasıyla: `11_af_heart_3`, `supertonic_F2_30sn`, `supertonic_M1_30sn`, `supertonic_F2`, `supertonic_M2`, `10_Wavenet-F`, `03_Chirp3-HD-Sulafat`.
   - Çıkarılan seslerin dosyaları `ios-capture/Resources` içinde duruyor; testler ve video araçları kullanıyor. Android uygulaması güncellenince eskileri telefondan da siliyor.
@@ -695,3 +695,19 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Duruşların kendi anlarındaki değerler aynı, bu yüzden 30 kare/sn üretilen videolar değişmiyor. Konuşma, yüz denetleyicisi ve duygu testleri geçiyor. Android ve Mac aynı kodu kullanıyor; ikisi de yenilendi.
   - Kullanıcının gördüğü takılma ise bugünkü yeni beden hareketinden geliyordu ("daha önce hiç yoktu"): konuşurken bir jestten ötekine geçişte yalnız kollar yumuşatılıyor, göğüs, kalça ve kafa tek karede atlıyordu. Kendi ekran kaydında 16 saniyede beş sıçrama var, en büyüğü 49 piksel; o anlarda kare kaybı yok.
   - Artık ayaklar dışında hepsi yumuşak geçiyor (`filament_renderer/body_motion.h`). Kafanın iki kare arasındaki en büyük değişimi Mac'teki denemede 5,0'dan 1,0 dereceye, iPhone'da 30 pikselden 4'e indi. Beden testine kafanın sıçraması eklendi; önceki test yalnız eklemlere bakıyordu.
+- Yürüyüş gerçek insan kaydına geçti. Kullanıcı elle düzeltilen yürüyüşü hâlâ kötü buldu, GTA 6'daki gibi gerçekçisini istedi; "kayıt kullanılmasın" kararını da kendisi değiştirdi. Adlı jestler elle yapılmış olarak kalıyor.
+  - Kayıt: 100STYLE Dataset, Ian Mason (CC BY 4.0; ticari kullanım serbest, uygulamada adı yazıyor). Dört kayıttan 453 gerçek adım; avatar her basışta hızına ve dönüşüne en uygununu seçiyor.
+  - Eski yürüyüşün kusuru ölçüldü: ayak yerden kalkarken uyluk geriye gitmeyi sürdürüyor, sonra bir anda fırlıyordu.
+  - Dönüşler, kalkış ve duruş da yenilendi: keskin dönüşte yavaşlıyor, adımını sıklaştırıyor, ağırlığını basan ayağına veriyor. Ayak bileğine yana eğilme eklendi; taban zemine girmiyor.
+  - Ölçüldü: basan ayak yürürken en çok 2 mm kayıyor (tuşlarla sert yönlendirmede 7,5 mm); normal ve hızlı yürürken elin kıyafete girdiği kare yok.
+  - Beden testinin iki sınırı gevşetildi, gerekçesi testte yazılı: gerçek uyluk ve bilek, elle yazılandan hızlı (0,2'den 0,3'e); duran kolun yeri bir iki derece oynayabiliyor (0,02'den 0,04'e).
+  - Mac uygulaması yenilendi. Önce ve sonra: `out/body/yuruyus_once_sonra.mp4`, serbest yürüyüş: `out/body/yuruyus_serbest.mp4`.
+- Durma ve konuşma da gerçek insan kaydına geçti, parmaklarıyla birlikte (kullanıcının kararı).
+  - Kayıt: BEAT, Haiyang Liu ve diğerleri (Apache 2.0; 18 Kasım 2026'ya kadar ticari kullanıma kapalıydı). Altı konuşmacı karşılaştırıldı, en sakin ve doğal olanı seçildi: 236 saniye konuşma, 17 saniye dinleme.
+  - Eller kaydedilen kişinin tuttuğu yerde duruyor, parmaklar boğum boğum onunki gibi. Susunca elleri kendiliğinden iniyor. Aynı hareketler sık tekrarlanmıyor.
+  - Elle yapılmış durma ve konuşma klipleri ile "ellerini kavuşturma" çıkarıldı. El sallama, işaret etme, alkış gibi adlı jestler ve zıplama elle.
+  - Eksik: sakin durma kaydı yalnız 17 saniye. El hareketleri sesin ritmine ya da kelimelere göre seçilmiyor.
+  - Ölçüldü: konuşurken elin kıyafete girdiği kare yok, dururken karelerin %2'sinde en çok 6 mm. Hesap Mac'te kare başına 1,7 ms.
+  - Mac uygulaması yenilendi. Önce ve sonra, sesli: `out/body/konusma_once_sonra.mp4`. Telefonlara kurulmadı.
+- Dönüşlerde yana yatma giderildi (kullanıcı "çok yatıyor, olmamalı" dedi). Yatma kayıttan geliyordu, eski kodun eklediği de üstüne binmişti.
+  - Göğsün yana eğimi dönerken en çok 15°'ydi; şimdi sağ-sol tuşlarla zamanın %95'inde 3°'nin, sürekli daire çizerken 5°'nin altında. Beden testine eklendi. Video: `out/body/donus.mp4`.

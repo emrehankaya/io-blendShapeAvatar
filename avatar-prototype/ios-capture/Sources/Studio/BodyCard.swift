@@ -106,6 +106,7 @@ enum BodyGuide {
         Control(name: "legTurn", label: "Döndür", tip: "Bacak kendi ekseninde döner."),
         Control(name: "kneeBend", label: "Diz", tip: "Diz bükülür.", from: 0),
         Control(name: "footUp", label: "Ayak bileği", tip: "Ayağın ucu kalkar; eksi: topuk kalkar, parmak ucuna basar."),
+        Control(name: "footRoll", label: "Bilek yana", tip: "Ayağın dış kenarı kalkar; eksi: iç kenarı."),
         Control(name: "toesUp", label: "Ayak parm.", tip: "Ayak parmakları yukarı kıvrılır; eksi: aşağı."),
     ]
 
@@ -372,7 +373,7 @@ private struct BodyMotionRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TipLabel("Hareketler", tip: "Blender'da elle canlandırıldı ve aynı eklem değerleriyle oynar; kartta verdiğiniz değerler üstüne eklenir.")
+            TipLabel("Hareketler", tip: "Yürüyüş, durma ve konuşma gerçek insanların kaydından, jestler Blender'da elle; hepsi aynı eklem değerleriyle oynar, kartta verdiğiniz değerler üstüne eklenir. Kayıtlar bedene uyarlandı. Yürüyüş: 100STYLE Dataset, Ian Mason (CC BY 4.0). Durma ve konuşma: BEAT, Haiyang Liu ve diğerleri (Apache 2.0).")
                 .font(.callout.weight(.medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(BodyGuide.gestures, id: \.index) { g in

@@ -52,6 +52,7 @@
 		3D7D5FDFE046B908FFC0D8FE /* eye.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 3877D1A921DA2B51F59203E1 /* eye.filamat */; };
 		3E328084EA671E988204C62A /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7D9912A7DF02CE413C605853 /* CoreVideo.framework */; };
 		3EC0AAA0BDDCC6140C415111 /* iskele_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1881F15635BB7B5FEEBABC6E /* iskele_thumb.jpg */; };
+		3EEA5DB112CCE7A63DBDD04B /* stand_license.txt in Resources */ = {isa = PBXBuildFile; fileRef = A4528EDE9CDC36887047A478 /* stand_license.txt */; };
 		40EC2A1368921FB3BE3A7365 /* head_make.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D42B199FC27260D1E5C256B9 /* head_make.cpp */; };
 		42A2AAD937765BABDFF18E4A /* avatar_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CBF5EAA7DE9BF2A3C755C2B0 /* avatar_renderer.cpp */; };
 		42AD2E31F3BBDA03919DA4F2 /* LiveCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = B95B1E6F1C6F4AFBD306AA58 /* LiveCamera.swift */; };
@@ -136,6 +137,7 @@
 		9954E2451554562656FB309E /* sokak_props_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 4582C1A9298A82B7BA2E7DE7 /* sokak_props_cover.ktx2 */; };
 		9A96EC12CE6126210168B8FA /* body_normal.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = AE6C1C867B1E1B50080D73F0 /* body_normal.ktx2 */; };
 		9AF271106B09BB18DC9E14C4 /* lashes.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 4C7426DEFA64BA7617524BAA /* lashes.u8 */; };
+		9B67B7142B9DEB2C497D62E4 /* stand.txt in Resources */ = {isa = PBXBuildFile; fileRef = 834485F288C531F77057DA26 /* stand.txt */; };
 		9B97D25FAD0E06744DC9D74B /* PerformanceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80F13B8C9DBDC7F11044F7B5 /* PerformanceModel.swift */; };
 		9E70899E4D64F3CC51A26887 /* hair.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 978B6FBD42BE9053BFDF6C60 /* hair.cpp */; };
 		A1D6EB320B51FFF50FED63FE /* SceneLight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED922A3AAE93B1E2421D31E /* SceneLight.swift */; };
@@ -161,9 +163,11 @@
 		C1E5F12D7335337D3F54537C /* iskele.place in Resources */ = {isa = PBXBuildFile; fileRef = 33233AC1618A5E9085EEEFC6 /* iskele.place */; };
 		C312BBC11442D0031AF93513 /* 11_af_heart_3.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6D4D0B5B91B7A6C65BE4BCF4 /* 11_af_heart_3.wav */; };
 		C4240D17BFF25CC8CF976831 /* body_color.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 6110B34C45B08BE4EEADDDCB /* body_color.ktx2 */; };
+		C4B12365E4D39FDCD66ABF5E /* walk.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 91E29294799580871E14FE6A /* walk.u8 */; };
 		C4F82572D1B3FBD1A72798F5 /* sokak_thumb.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DC01F2CA28807D291E3FEC86 /* sokak_thumb.jpg */; };
 		C82CA2AD96511770A2504554 /* iskele_props_surface.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 5FD309088F2D48ECC818F70B /* iskele_props_surface.ktx2 */; };
 		C9E17F17A34039B789F8D2C6 /* mouth.filamat in Resources */ = {isa = PBXBuildFile; fileRef = 84D0320553BBAA8C7825FD6A /* mouth.filamat */; };
+		CA777858424B2474EBA59841 /* stand.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 347ECBC72EA8B8AE6444370D /* stand.u8 */; };
 		CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */ = {isa = PBXBuildFile; fileRef = FF634161E185F9719CE054BE /* uvs.f32 */; };
 		CBE3B3B1BB3EFAF595ECFECE /* loft_shine.ktx in Resources */ = {isa = PBXBuildFile; fileRef = DFD8C184A2E21D3015EABD33 /* loft_shine.ktx */; };
 		CC7E37FECEBD6CADD881B835 /* sokak.scene in Resources */ = {isa = PBXBuildFile; fileRef = 3865BCE3DEBED198AF9F7CB2 /* sokak.scene */; };
@@ -182,6 +186,7 @@
 		DED22059AC28293126DB159A /* loft_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 9038D93DE8771755E25FD997 /* loft_floor.ktx2 */; };
 		DF41C845E4734C05F23358D0 /* kafe.place in Resources */ = {isa = PBXBuildFile; fileRef = 27605286C40C8756525EDF01 /* kafe.place */; };
 		E00482D11E08710DA35DAD14 /* iskele_floor_cover.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = F02C38E1865AAC370583E158 /* iskele_floor_cover.ktx2 */; };
+		E0B642787F2486FF529C1663 /* walk.txt in Resources */ = {isa = PBXBuildFile; fileRef = 83813FF6E4A6F63FF232D3BB /* walk.txt */; };
 		E1A11A9FF48DB9245E7007B1 /* head_cameras.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DBDD903134F51F3CD7F644E8 /* head_cameras.cpp */; };
 		E1BA6E9BEDCF8561235E245F /* galeri_probes.bin in Resources */ = {isa = PBXBuildFile; fileRef = EA25BAB5F7FC75F54187D816 /* galeri_probes.bin */; };
 		E265081E3BAD8F632BC8509E /* galeri_mesh.bin in Resources */ = {isa = PBXBuildFile; fileRef = 08B0041847C02CA5215DA773 /* galeri_mesh.bin */; };
@@ -258,6 +263,7 @@
 		33233AC1618A5E9085EEEFC6 /* iskele.place */ = {isa = PBXFileReference; path = iskele.place; sourceTree = "<group>"; };
 		341BFCE5284A0E17D2E415E1 /* kafe_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = kafe_thumb.jpg; sourceTree = "<group>"; };
 		3479E331544A371AC6EA560C /* body_folds.u8 */ = {isa = PBXFileReference; path = body_folds.u8; sourceTree = "<group>"; };
+		347ECBC72EA8B8AE6444370D /* stand.u8 */ = {isa = PBXFileReference; path = stand.u8; sourceTree = "<group>"; };
 		3555EDF084F92B4BE079E97A /* galeri_ibl.ktx */ = {isa = PBXFileReference; path = galeri_ibl.ktx; sourceTree = "<group>"; };
 		360E34A0915C0C66BF02D14E /* kafe_props_cover.ktx2 */ = {isa = PBXFileReference; path = kafe_props_cover.ktx2; sourceTree = "<group>"; };
 		3865BCE3DEBED198AF9F7CB2 /* sokak.scene */ = {isa = PBXFileReference; path = sokak.scene; sourceTree = "<group>"; };
@@ -314,7 +320,9 @@
 		7E6DDA8FE54B0E46AE9BAFB7 /* body_twill.ktx2 */ = {isa = PBXFileReference; path = body_twill.ktx2; sourceTree = "<group>"; };
 		7FD9999EBBD17F26C03EB7E9 /* loft_props_surface.ktx2 */ = {isa = PBXFileReference; path = loft_props_surface.ktx2; sourceTree = "<group>"; };
 		80F13B8C9DBDC7F11044F7B5 /* PerformanceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceModel.swift; sourceTree = "<group>"; };
+		834485F288C531F77057DA26 /* stand.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = stand.txt; sourceTree = "<group>"; };
 		8374305FFCBC22225B57F4A8 /* 10_Wavenet-F.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "10_Wavenet-F.closures.json"; sourceTree = "<group>"; };
+		83813FF6E4A6F63FF232D3BB /* walk.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = walk.txt; sourceTree = "<group>"; };
 		83EC6E32FA3A9E4478E4AA01 /* galeri_shine.ktx */ = {isa = PBXFileReference; path = galeri_shine.ktx; sourceTree = "<group>"; };
 		84D0320553BBAA8C7825FD6A /* mouth.filamat */ = {isa = PBXFileReference; path = mouth.filamat; sourceTree = "<group>"; };
 		8757E89BBC9FFC2167260851 /* skin_grain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = skin_grain.cpp; sourceTree = "<group>"; };
@@ -326,6 +334,7 @@
 		9038D93DE8771755E25FD997 /* loft_floor.ktx2 */ = {isa = PBXFileReference; path = loft_floor.ktx2; sourceTree = "<group>"; };
 		91479ADEE9BB9E76660A209B /* MeshPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshPanel.swift; sourceTree = "<group>"; };
 		91B12EF82994742F1BF2AF35 /* ev_thumb.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = ev_thumb.jpg; sourceTree = "<group>"; };
+		91E29294799580871E14FE6A /* walk.u8 */ = {isa = PBXFileReference; path = walk.u8; sourceTree = "<group>"; };
 		9213D59C69497E2C1BD66543 /* galeri.scene */ = {isa = PBXFileReference; path = galeri.scene; sourceTree = "<group>"; };
 		92D75B7B11A23D67F1568AF5 /* AudioProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioProcessor.swift; sourceTree = "<group>"; };
 		93701DFB7605C502F1627A30 /* FilamentBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FilamentBridge.h; sourceTree = "<group>"; };
@@ -339,6 +348,7 @@
 		A206A13E358E63FC62E7D384 /* head_hair.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = head_hair.cpp; sourceTree = "<group>"; };
 		A2E61D3EE5F9764BE2D6D113 /* kafe_mesh.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = kafe_mesh.bin; sourceTree = "<group>"; };
 		A36A9D48A1CE8551445DBFC3 /* kafe_floor.ktx2 */ = {isa = PBXFileReference; path = kafe_floor.ktx2; sourceTree = "<group>"; };
+		A4528EDE9CDC36887047A478 /* stand_license.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = stand_license.txt; sourceTree = "<group>"; };
 		A7D6085C1A87C1A7A5321ED9 /* control.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = control.cpp; sourceTree = "<group>"; };
 		A8EF73EC414B6EE091E73045 /* FaceInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceInputs.swift; sourceTree = "<group>"; };
 		A924C32A85889C7A320FDF67 /* SpeechModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechModel.swift; sourceTree = "<group>"; };
@@ -452,6 +462,11 @@
 				B85AF1361652A3FD923804F8 /* body.u8 */,
 				EABE0AB036DAD7ECA35C419C /* moves.txt */,
 				3317339AE059229894073C33 /* moves.u8 */,
+				A4528EDE9CDC36887047A478 /* stand_license.txt */,
+				834485F288C531F77057DA26 /* stand.txt */,
+				347ECBC72EA8B8AE6444370D /* stand.u8 */,
+				83813FF6E4A6F63FF232D3BB /* walk.txt */,
+				91E29294799580871E14FE6A /* walk.u8 */,
 			);
 			name = body;
 			path = ../assets/core/body;
@@ -996,6 +1011,9 @@
 				C4F82572D1B3FBD1A72798F5 /* sokak_thumb.jpg in Resources */,
 				04241FEC8E3BEDE65005A415 /* speech_model.pack in Resources */,
 				20AF2765E3B68EFF1268EA9F /* speech_model.txt in Resources */,
+				9B67B7142B9DEB2C497D62E4 /* stand.txt in Resources */,
+				CA777858424B2474EBA59841 /* stand.u8 in Resources */,
+				3EEA5DB112CCE7A63DBDD04B /* stand_license.txt in Resources */,
 				8A061A3E590C4921A1C3830B /* studyo.scene in Resources */,
 				738187EB22054EDD116696BB /* studyo_thumb.jpg in Resources */,
 				2EECB4CAB0B48094AD43EA69 /* supertonic_F2.closures.json in Resources */,
@@ -1009,6 +1027,8 @@
 				26DAD0FB831EB13AC1C0B1E7 /* tear.filamat in Resources */,
 				65B2D5B1278A27B1965E48B4 /* thickness.u8 in Resources */,
 				CB6A3F51C885EEF163385424 /* uvs.f32 in Resources */,
+				E0B642787F2486FF529C1663 /* walk.txt in Resources */,
+				C4B12365E4D39FDCD66ABF5E /* walk.u8 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

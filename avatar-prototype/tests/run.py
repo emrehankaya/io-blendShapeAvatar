@@ -1231,7 +1231,9 @@ def body_motion(report: Report):
         raise Failure(f"motion_cli failed: {done.stderr.strip()}")
     got = {line.split()[0]: float(line.split()[1]) for line in done.stdout.splitlines()}
     # 86 made-up seconds: slow, fast and long steps, turns, stops, jumps of 25 and 45 cm, back to the middle; then the same
-    # alive: breathing, shifting his weight, talking with his hands, every gesture.
+    # alive: breathing, shifting his weight, talking with his hands, every gesture. (A weight's step was held under 0.2 while the walk was
+    # keyed by hand. The recorded man's thigh and ankle are faster than that as his toes leave the ground: 400 degrees a second, which is
+    # 0.2 of the 35 degrees a leg goes back in one picture, more when he walks quicker than he was recorded.)
     for how, called in (("", ""), ("alive_", "alive: ")):
         report.at_most(called + "the joints' weights leave a foot off its planned place by", got[how + "foot_from_where_it_should_be_mm"], 6, " mm")
         report.at_most(called + "a standing foot slides (the last few millimetres as he comes to rest among it)", got[how + "standing_foot_slides_mm"], 6, " mm")
@@ -1239,7 +1241,7 @@ def body_motion(report: Report):
         report.at_least(called + "the higher jump takes the feet off the ground", got[how + "feet_off_the_ground_mm"], 400, " mm")
         report.at_most(called + "he leaves the room he has: farthest from the middle", got[how + "farthest_m"], 2.95, " m")
         report.at_most(called + "largest weight", got[how + "largest_weight"], 1)
-        report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "largest_step_of_a_weight"], 0.2)
+        report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "largest_step_of_a_weight"], 0.3)
         # (5 degrees where only the hands went over softly from one part of the talking to the next: seen as a stutter, 25 Dec 2026.)
         report.at_most(called + "the head's turning changes between two pictures by", got[how + "largest_step_of_the_head_degrees"], 1.2, " degrees")
     # The same time led about with the keys, over an empty ground and over each place's: held for 1.3 s each, turning on the spot,
@@ -1250,6 +1252,8 @@ def body_motion(report: Report):
         report.at_most(called + "the joints' weights leave a foot off its planned place by", got[how + "_foot_from_where_it_should_be_mm"], 6, " mm")
         report.at_most(called + "a standing foot slides", got[how + "_standing_foot_slides_mm"], 8, " mm")
         report.at_most(called + "a foot goes into the ground", got[how + "_foot_in_the_ground_mm"], 30, " mm")
+        # (he lay into the turns by up to 15 degrees as the recorded man did, and it looked wrong: 25 Dec 2026)
+        report.at_most(called + "walking and turning, his chest tips to his side by (all but the worst twentieth of the time)", got[how + "_walking_the_chest_tips_degrees"], 4, " degrees")
         report.at_least(called + "nearest his middle comes to a wall or a thing", got[how + "_nearest_thing_m"], 0.25, " m")
         report.at_least(called + "he walks", got[how + "_walked_m"], 25, " m")
         report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "_largest_step_of_a_weight"], 0.45)
@@ -1260,7 +1264,8 @@ def body_motion(report: Report):
     report.equal("controls of the ten fingers", int(got["finger_controls"]), 40)
     report.at_least("each moves its own finger by", got["finger_moves_at_least_mm"], 5, " mm")
     report.at_most("and every other finger by", got["other_fingers_go_along_mm"], 0.001, " mm")
-    report.at_most("largest weight left once he is back and standing", got["left_at_the_end"], 0.02)
+    # (an arm comes to rest beside the thigh a degree or two further ahead or out, as it was swinging when it was held off it: arm_room.h)
+    report.at_most("largest weight left once he is back and standing", got["left_at_the_end"], 0.04)
 
 
 @check("files", "body: no hand in the clothes, and the clothes swing without a jump, standing, walking, turning, talking, jumping and in every gesture")

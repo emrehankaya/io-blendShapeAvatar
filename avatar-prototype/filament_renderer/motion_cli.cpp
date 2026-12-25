@@ -40,7 +40,7 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     float nearest = 1e9f, gone = 0;
     FILE* csv = csvPath.empty() ? nullptr : std::fopen(csvPath.c_str(), "w");
     auto bone = [&](const char* name) { for (size_t i = 0; i < body.bones.size(); i++) if (body.bones[i].name == name) return i; return (size_t) 0; };
-    const size_t feet[2] = {bone("LFoot"), bone("RFoot")}, balls[2] = {bone("LToe0"), bone("RToe0")}, hips = bone("Pelvis"), head = bone("Head");
+    const size_t feet[2] = {bone("LFoot"), bone("RFoot")}, balls[2] = {bone("LToe0"), bone("RToe0")}, hips = bone("Pelvis"), head = bone("Head"), chest = bone("Spine2");
     // heel and ball of each foot at rest, as the mover has them
     BodyMotion none;
     none.alive = false;
@@ -62,7 +62,7 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     float3 stood[2]{}, was[2]{};
     bool stands[2] = {false, false};
     float misses[2] = {0, 0};
-    std::vector<float> before, before2;
+    std::vector<float> before, before2, leans;                           // leans: how far the chest tips to his side while he walks, degrees
     std::vector<float> now;
     const float rest = body.bones[hips].joint.y;
     for (int f = 0; f < 86 * 60; f++) {
@@ -95,6 +95,10 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
         if (ground) { nearest = std::min(nearest, ground->at(mover.x(), mover.z())); gone += std::hypot(mover.x() - fromX, mover.z() - fromZ); }
         const auto placed = body.pose(now);
         auto at = [&](size_t b, const float3& p) { return placed[b].turn * p + placed[b].move; };
+        if (mover.speed() > 0.2f && t < 12) {                            // (no jump yet, and no gesture that bends him)
+            const float3 up = placed[chest].turn * float3{0, 1, 0};
+            leans.push_back(std::fabs(std::atan2(up.x * std::cos(mover.heading()) - up.z * std::sin(mover.heading()), up.y)) * 57.29578f);
+        }
         float low = 1e9f;
         for (const auto& [b, v] : body.soles) low = std::min(low, at((size_t) b, body.points[v]).y);
         if (floor - low > sunk) { sunk = floor - low; char s[64]; std::snprintf(s, 64, "%.2f s", t); sunkAt = s; }
@@ -150,6 +154,8 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     std::printf("%sfeet_off_the_ground_mm %.1f\n", as, leftGround * 1000);
     std::printf("%ships_highest_mm %.1f\n", as, highest * 1000);
     std::printf("%sfastest_m_s %.3f\n", as, fastest);
+    std::sort(leans.begin(), leans.end());
+    if (!leans.empty()) std::printf("%swalking_the_chest_tips_degrees %.2f\n", as, leans[(size_t) (0.95f * (float) (leans.size() - 1))]);
     std::printf("%sfarthest_m %.3f\n", as, far);
     std::printf("%slargest_step_of_a_weight %.4f (%s)\n", as, jerk, jerkOf.c_str());
     if (!ground) std::printf("%slargest_step_of_the_head_degrees %.3f (%s)\n", as, nods, nodsAt.c_str());

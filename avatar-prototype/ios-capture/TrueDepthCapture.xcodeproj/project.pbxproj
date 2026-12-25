@@ -69,6 +69,8 @@
 		4C15812B368910BB9E833BA1 /* head_scan.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 37214016BB339E44E2A275A8 /* head_scan.cpp */; };
 		4C28378A4E68281AC5E1F181 /* PerformanceTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D621E6B7CD899C41139302 /* PerformanceTest.swift */; };
 		5005780C9B70B5B55AD9E95C /* moves.u8 in Resources */ = {isa = PBXBuildFile; fileRef = 8D2CD30EFEF0344BEB7AD0D0 /* moves.u8 */; };
+		A775385005780C9B70B5B55A /* walk.u8 in Resources */ = {isa = PBXBuildFile; fileRef = A775388D2CD30EFEF0344BEB /* walk.u8 */; };
+		B375385005780C9B70B5B55A /* stand.u8 in Resources */ = {isa = PBXBuildFile; fileRef = B375388D2CD30EFEF0344BEB /* stand.u8 */; };
 		50C105672DECA2F106DFEE6C /* AvatarPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22E7F0371678EEDBF7553390 /* AvatarPipeline.swift */; };
 		512110980946E370408A71ED /* kafe_floor.ktx2 in Resources */ = {isa = PBXBuildFile; fileRef = 46C05A8F565ABDE3313E9C53 /* kafe_floor.ktx2 */; };
 		5176CDEAFFD422FC42B46085 /* head_cameras.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C77FEAD0FB1CD81888854A55 /* head_cameras.cpp */; };
@@ -154,6 +156,9 @@
 		AE34649AB9F7463515D895DE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 339F869EA7C40259BBD93393 /* Assets.xcassets */; };
 		AEB3AD6C51551CF22751AFFA /* PocketFFT in Frameworks */ = {isa = PBXBuildFile; productRef = F1E6D3F3EE13E02C96E4A07C /* PocketFFT */; };
 		AF3D8480CE9D815493E4E988 /* moves.txt in Resources */ = {isa = PBXBuildFile; fileRef = A1B7C119A6216643D4720251 /* moves.txt */; };
+		A7747874AF3D8480CE9D8154 /* walk.txt in Resources */ = {isa = PBXBuildFile; fileRef = A7747874A1B7C119A6216643 /* walk.txt */; };
+		B1747874AF3D8480CE9D8154 /* stand.txt in Resources */ = {isa = PBXBuildFile; fileRef = B1747874A1B7C119A6216643 /* stand.txt */; };
+		B2747874AF3D8480CE9D8154 /* stand_license.txt in Resources */ = {isa = PBXBuildFile; fileRef = B2747874A1B7C119A6216643 /* stand_license.txt */; };
 		B077B2F7B264140A97BBA9B6 /* skin_grain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5644465810BDBC078ABD0CD1 /* skin_grain.cpp */; };
 		B3654ED6DC6916A2F6177B97 /* SpeechStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C74E6F57B33AA7B55FF23D /* SpeechStream.swift */; };
 		B94E09A98F92BFA8B6FB3780 /* control.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 947D2676B164B540207421A5 /* control.cpp */; };
@@ -361,6 +366,8 @@
 		8C919AD94D54C52145EC8D6D /* SpeakingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakingScreen.swift; sourceTree = "<group>"; };
 		8D13B5DE12DAEBB5F9820E46 /* 11_af_heart_3.closures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 11_af_heart_3.closures.json; sourceTree = "<group>"; };
 		8D2CD30EFEF0344BEB7AD0D0 /* moves.u8 */ = {isa = PBXFileReference; path = moves.u8; sourceTree = "<group>"; };
+		A775388D2CD30EFEF0344BEB /* walk.u8 */ = {isa = PBXFileReference; path = walk.u8; sourceTree = "<group>"; };
+		B375388D2CD30EFEF0344BEB /* stand.u8 */ = {isa = PBXFileReference; path = stand.u8; sourceTree = "<group>"; };
 		8E67850D1B5E1FA29694629A /* placeleaf.filamat */ = {isa = PBXFileReference; path = placeleaf.filamat; sourceTree = "<group>"; };
 		901AD96E1EE7EBF913152F90 /* ProcessingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingScreen.swift; sourceTree = "<group>"; };
 		905C80F8EDD1CB44042E17CA /* avatar_core_film.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_film.h; sourceTree = "<group>"; };
@@ -381,6 +388,9 @@
 		A10E037CD2DC94FB00921330 /* galeri_probes.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = galeri_probes.bin; sourceTree = "<group>"; };
 		A16DCA762E5ADC290DE4A2E0 /* Pods-TrueDepthCapture.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TrueDepthCapture.debug.xcconfig"; path = "Target Support Files/Pods-TrueDepthCapture/Pods-TrueDepthCapture.debug.xcconfig"; sourceTree = "<group>"; };
 		A1B7C119A6216643D4720251 /* moves.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = moves.txt; sourceTree = "<group>"; };
+		A7747874A1B7C119A6216643 /* walk.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = walk.txt; sourceTree = "<group>"; };
+		B1747874A1B7C119A6216643 /* stand.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = stand.txt; sourceTree = "<group>"; };
+		B2747874A1B7C119A6216643 /* stand_license.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = stand_license.txt; sourceTree = "<group>"; };
 		A6BEA3A4B6A2E21A1812BD29 /* CaptureScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureScreen.swift; sourceTree = "<group>"; };
 		A7010B85FB14566A4D9D70EE /* StudioParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioParts.swift; sourceTree = "<group>"; };
 		A80F8A1C8EE2664C8F2350C3 /* avatar_core_control.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = avatar_core_control.h; sourceTree = "<group>"; };
@@ -639,7 +649,12 @@
 				07973E6E419A2EC712C679F0 /* body.txt */,
 				07BBED54B2883BA6480FDC82 /* body.u8 */,
 				A1B7C119A6216643D4720251 /* moves.txt */,
+				A7747874A1B7C119A6216643 /* walk.txt */,
+				B1747874A1B7C119A6216643 /* stand.txt */,
+				B2747874A1B7C119A6216643 /* stand_license.txt */,
 				8D2CD30EFEF0344BEB7AD0D0 /* moves.u8 */,
+				A775388D2CD30EFEF0344BEB /* walk.u8 */,
+				B375388D2CD30EFEF0344BEB /* stand.u8 */,
 			);
 			name = body;
 			path = ../assets/core/body;
@@ -1061,7 +1076,12 @@
 				88704AD78DC16931E515C8B0 /* mesh.txt in Resources */,
 				7EB0740346B613C45479C70B /* mouth.filamat in Resources */,
 				AF3D8480CE9D815493E4E988 /* moves.txt in Resources */,
+				A7747874AF3D8480CE9D8154 /* walk.txt in Resources */,
+				B1747874AF3D8480CE9D8154 /* stand.txt in Resources */,
+				B2747874AF3D8480CE9D8154 /* stand_license.txt in Resources */,
 				5005780C9B70B5B55AD9E95C /* moves.u8 in Resources */,
+				A775385005780C9B70B5B55A /* walk.u8 in Resources */,
+				B375385005780C9B70B5B55A /* stand.u8 in Resources */,
 				D1A8E229ADB268F91DCB4420 /* ofis.scene in Resources */,
 				E94394F3C0862A5868940BBD /* ofis_ibl.ktx in Resources */,
 				7C619770F82076082E1C4BF3 /* ofis_sky.ktx in Resources */,

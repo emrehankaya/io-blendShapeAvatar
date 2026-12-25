@@ -110,6 +110,7 @@ object BodyGuide {
         Control("legTurn", "Döndür", "Bacak kendi ekseninde döner."),
         Control("kneeBend", "Diz", "Diz bükülür.", 0.0),
         Control("footUp", "Ayak bileği", "Ayağın ucu kalkar; eksi: topuk kalkar, parmak ucuna basar."),
+        Control("footRoll", "Bilek yana", "Ayağın dış kenarı kalkar; eksi: iç kenarı."),
         Control("toesUp", "Ayak parm.", "Ayak parmakları yukarı kıvrılır; eksi: aşağı."),
     )
 

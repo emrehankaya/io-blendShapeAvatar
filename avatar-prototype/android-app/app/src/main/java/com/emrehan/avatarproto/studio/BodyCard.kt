@@ -63,7 +63,7 @@ class BodyCard(context: Context, private val studio: StudioModel) : Card(context
             Tile(context, p.title, FigureGlyph(p.key)) { studio.body = p.weights; pick() }.also { poseTiles += it to { studio.body.filterValues { v -> v != 0.0 } == p.weights } }
         })
         all.addView(rule(), ruled())
-        all.addView(TipLabel(context, "Hareketler", "Blender'da elle canlandırıldı ve aynı eklem değerleriyle oynar; kartta verdiğiniz değerler üstüne eklenir."), below(4))
+        all.addView(TipLabel(context, "Hareketler", "Yürüyüş, durma ve konuşma gerçek insanların kaydından, jestler Blender'da elle; hepsi aynı eklem değerleriyle oynar, kartta verdiğiniz değerler üstüne eklenir. Kayıtlar bedene uyarlandı. Yürüyüş: 100STYLE Dataset, Ian Mason (CC BY 4.0). Durma ve konuşma: BEAT, Haiyang Liu ve diğerleri (Apache 2.0)."), below(4))
         grid(all, 3, BodyGuide.gestures(context.filesDir.absolutePath).map { g ->
             Tile(context, g.title, gestureGlyph(g.key)) { studio.bodyMotion = studio.bodyMotion.let { it.copy(gesture = g.index, gestures = it.gestures + 1) } }
                 .apply { contentDescription = "${g.title}. ${g.tip}" }
