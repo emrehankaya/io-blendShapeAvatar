@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The iPhone app's icon (the template's head, no person's): the whole picture lies in the middle that every launcher's shape shows. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_picture" />
+    <foreground android:drawable="@android:color/transparent" />
+</adaptive-icon>

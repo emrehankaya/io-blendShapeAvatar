@@ -5,6 +5,11 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import com.emrehan.avatarproto.studio.BodyGuide
+import com.emrehan.avatarproto.studio.BodyMotion
+import com.emrehan.avatarproto.studio.BodyView
+import com.emrehan.avatarproto.studio.OrbitCamera
+import com.emrehan.avatarproto.studio.Scenes
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -52,9 +57,11 @@ object VideoExport {
 
     /**
      * How the avatar is shown in the video: the camera's distance, the head's motion with the speech (null: a still head)
-     * and the light, as the cards set them.
+     * and the light, as the cards set them; the body under the head, how its joints are set, and whether it stands alive and
+     * talks with its hands; and where the camera was led by hand, from where it no longer sways.
      */
-    class Look(val framing: Double = 1.0, val head: com.emrehan.avatarproto.studio.HeadStyle? = null, val headAmount: Float = 1f, val lighting: FloatArray? = null)
+    class Look(val framing: Double = 1.0, val head: com.emrehan.avatarproto.studio.HeadStyle? = null, val headAmount: Float = 1f, val lighting: FloatArray? = null,
+               val body: BodyView = BodyView.OFF, val pose: Map<String, Float> = emptyMap(), val motion: BodyMotion = BodyMotion(), val camera: OrbitCamera.View = OrbitCamera.View())
 
     class Failure(message: String) : Exception(message)
     class Cancelled : Exception()
@@ -136,7 +143,10 @@ object VideoExport {
             // The avatar, off screen, and the face controller the screen uses too.
             renderer = Native.createOffscreenRenderer(width, height)
             if (renderer == 0L) throw Failure("Çizim başlatılamadı.")
-            Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "framing ${look.framing}")?.let { throw Failure("Çizim hazırlanamadı: $it") }
+            Native.loadAvatar(renderer, avatar.absolutePath, resources, scene, width, height, "framing ${look.framing * look.camera.zoom}\n" + Scenes.bodyLines(resources, look.body))?.let { throw Failure("Çizim hazırlanamadı: $it") }
+            Scenes.distances(resources, scene, look.framing * look.camera.zoom, width, height, look.body).let { Native.setDistance(renderer, it.first, it.second) }
+            val joints = if (Native.hasBody(renderer)) BodyGuide.names(resources).let { names -> FloatArray(names.size) { look.pose[names[it]] ?: 0f } } else null
+            val bodyHead = FloatArray(3)
             look.lighting?.let { if (it.size == 9) Native.setLighting(renderer, it) }
             face = Native.createFace(shapeNames)
             Native.setFaceTeeth(face, renderer)
@@ -216,12 +226,13 @@ object VideoExport {
                 // Frame n of the take covers audio time [n / fps, (n + 1) / fps): ask for the middle of it. Before the
                 // speech begins the face rests.
                 Native.faceWeights(face, t, if (i >= lead) (i - lead + 0.5) / fps else -1.0, weights)
-                look.head?.let {
-                    Native.faceHead(face, it.ordinal, look.headAmount, head)
-                    Native.setHeadPose(renderer, head[0], head[1], head[2])
-                }
+                Native.setOrbit(renderer, look.camera.pitch.toFloat(), OrbitCamera.towardsFace(look.camera.zoom, look.body).toFloat(), look.camera.led > 0)
+                if (joints != null) Native.moveBody(renderer, look.motion.alive, if (look.motion.handsTalk) 0.8f else 0f, -1, 0, joints, if (i == 0) 0f else (1 / fps).toFloat(), bodyHead)
+                look.head?.let { Native.faceHead(face, it.ordinal, look.headAmount, head) }
+                if (look.head != null || joints != null) Native.setHeadPose(renderer, head[0] + bodyHead[0], head[1] + bodyHead[1], head[2] + bodyHead[2])
+                val turn = sway(t) * (1 - look.camera.led).toFloat() + look.camera.yaw.toFloat()
                 val wanted = picture != null && i in dumpFrames
-                val drawn = Native.drawFrameYuv(renderer, weights, sway(t), width, height,
+                val drawn = Native.drawFrameYuv(renderer, weights, turn, width, height,
                     planes[0].buffer, planes[0].rowStride, planes[1].buffer, planes[1].rowStride, planes[1].pixelStride,
                     planes[2].buffer, planes[2].rowStride, planes[2].pixelStride, if (wanted) picture else null)
                 secondsDrawing += (System.nanoTime() - clock) / 1e9

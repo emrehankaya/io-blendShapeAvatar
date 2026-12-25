@@ -16,7 +16,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.emrehan.avatarproto.studio.BodyView
 import com.emrehan.avatarproto.studio.FaceInputs
+import com.emrehan.avatarproto.studio.Mood
+import com.emrehan.avatarproto.studio.Scenes
 import com.emrehan.avatarproto.studio.Speech
 import com.emrehan.avatarproto.studio.Take
 import com.emrehan.avatarproto.ui.Ui
@@ -42,8 +45,11 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    only; --ez nonormals true leaves the normal model out. Prints PROCESS lines.
  *   ... --es avatar <folder>         chooses the avatar to show, with any of the others
  *   ... --ei speak 1                 the chosen avatar's screen, silent. With this, speech, mirror or video: --es card mood|headMotion|
- *                                    scene|performance|light|head|speech|weights|export goes to that card, --ez wide true gives
- *                                    the avatar the whole screen
+ *                                    scene|body|performance|light|head|speech|weights|export goes to that card, --ez wide true gives
+ *                                    the avatar the whole screen; --es scene ofis|ev|dis|studyo|loft|kafe|sokak|iskele|galeri and
+ *                                    --es bodyview off|face|half|whole open it so instead of in the gallery; --es orbit <yaw>,<pitch>,<nearer>
+ *                                    leads the camera there as with the fingers, --es orbit round takes it round him, on and on;
+ *                                    --es moodat 2:happy,5:sad chooses feelings on the strip so many seconds in
  *   ... --es import mac_<name>       makes the folders <app folder>/mac_<name>/avatar, for an avatar of the Mac app's to be pushed
  *                                    into with adb (the app cannot read folders adb has made)
  *   ... --es speech <clip>           the chosen avatar speaks that clip (--ef volume 0 plays it silently); leaves
@@ -61,7 +67,8 @@ private data class Speed(val label: String, val width: Int, val height: Int, val
  *                                    --ei trackrate 15: so many measurements a second at most (30 otherwise);
  *                                    --ez trackgpu true: the measurement's models on the graphics chip
  *                                    --ef rate 30: ask the display for that many frames a second instead of 60
- *                                    (--ef rate 0: leave the display alone, 120 on a 120 Hz screen)
+ *                                    (--ef rate 0: leave the display alone, 120 on a 120 Hz screen). --es scene, --es bodyview as above
+ *   ... --es onscreen "msaa 4"       with any of these: the job lines of everything drawn on the screen, in place of AvatarView.onScreen
  *   ... --es photoquality <folder>   scores the photos in <app folder>/<folder> with the code that chooses a video's frames
  *                                    (QUALITY lines); no camera
  *   ... --ei mirror 1                the chosen avatar in mirror mode: it follows the face the front camera sees (LIVE lines).
@@ -111,6 +118,7 @@ class MainActivity : Activity(), Navigator {
 
         val perfSeconds = intent.getIntExtra("perf", 0)
         AvatarView.framesAhead = intent.getIntExtra("ahead", AvatarView.framesAhead)     // --ei ahead N: frames on their way at once (0: no limit)
+        intent.getStringExtra("onscreen")?.let { AvatarView.onScreen = it.replace(";", "\n") }
         val session = intent.getStringExtra("process")
         val clip = intent.getStringExtra("speech")
         when {
@@ -222,7 +230,12 @@ class MainActivity : Activity(), Navigator {
                 "points" -> FaceOverlayView.Kind.POINTS
                 "values" -> FaceOverlayView.Kind.VALUES
                 else -> FaceOverlayView.Kind.NONE
-            }, clay = intent.getBooleanExtra("clay", false), quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n"))), lightBars = false)
+            }, clay = intent.getBooleanExtra("clay", false),
+            moodAt = (intent.getStringExtra("moodat") ?: "").split(",").mapNotNull { part ->
+                val (after, name) = part.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
+                (after.toDoubleOrNull() ?: return@mapNotNull null) to (Mood.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return@mapNotNull null)
+            },
+            scene = intent.getStringExtra("scene"), body = BodyView.named(intent.getStringExtra("bodyview")), orbit = intent.getStringExtra("orbit"), quality = (intent.getStringExtra("quality") ?: "").replace(";", "\n"))), lightBars = false)
     }
 
     /** The developer screen: the self test and a log of what ran. */
@@ -237,7 +250,8 @@ class MainActivity : Activity(), Navigator {
                 setLineSpacing(0f, 1.2f)
                 setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 16))
             })
-            addView(Ui.primaryButton(this@MainActivity, "Kendi kendini sına").apply {
+            // (the recorded capture it runs on is a person's measured face: not in a release build)
+            if (File(resourcesPath, "bench_fixture.pack").exists()) addView(Ui.primaryButton(this@MainActivity, "Kendi kendini sına").apply {
                 setOnClickListener { if (busy) say("Önceki iş sürüyor…") else inBackground { selfTest() } }
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(Ui.secondaryButton(this@MainActivity, "Ana ekrana dön").apply { setOnClickListener { if (!busy) home() } },
@@ -300,12 +314,16 @@ class MainActivity : Activity(), Navigator {
         runOnUiThread { log?.append(line + "\n\n") }
     }
 
-    /** The C++ side reads files by path, so everything in the APK's assets is copied out once. */
+    /**
+     * The C++ side reads files by path, so what lies in the APK's assets is copied out once: all but a place's large files, which
+     * wait until it is opened (Scenes.ready), and the avatars that come with the app (AvatarLibrary.bringReady).
+     */
     private fun unpackAssets(): File {
         val stamp = File(filesDir, "assets_${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}")
         if (!stamp.exists()) {
             for (name in assets.list("") ?: emptyArray()) {
-                if (!name.contains('.')) continue                 // system folders such as "images" and "webkit"
+                if (!name.contains('.')) continue                 // folders: the ready avatars', and the system's "images" and "webkit"
+                if (name == AvatarLibrary.READY_LIST || Scenes.waits(name)) continue
                 assets.open(name).use { input -> File(filesDir, name).outputStream().use { input.copyTo(it) } }
             }
             stamp.createNewFile()
@@ -351,8 +369,10 @@ class MainActivity : Activity(), Navigator {
             mood = null                 // as it was measured until now: the speech and the blinks alone
             headStyle = null
         }
-        val view = AvatarView(this, avatar.absolutePath, resourcesPath, "ev", inputs, shapeNames, 1.0, quality,
-            force = intent.getBooleanExtra("force", true), frameRate = intent.getFloatExtra("rate", AvatarView.DEFAULT_FRAME_RATE)) { drawn, time -> monitor?.frame(drawn, time) }
+        val scene = intent.getStringExtra("scene") ?: "ev"
+        val body = BodyView.named(intent.getStringExtra("bodyview")) ?: if (Scenes.isPlace(scene)) BodyView.WHOLE else BodyView.OFF
+        val view = AvatarView(this, avatar.absolutePath, resourcesPath, scene, inputs, shapeNames, 1.0, quality,
+            force = intent.getBooleanExtra("force", true), frameRate = intent.getFloatExtra("rate", AvatarView.DEFAULT_FRAME_RATE), body = body) { drawn, time -> monitor?.frame(drawn, time) }
         val scale = intent.getFloatExtra("scale", 1f)                                   // e.g. --ef scale 0.75: draw smaller, let the screen enlarge it
         if (scale < 1f) view.holder.setFixedSize((resources.displayMetrics.widthPixels * scale).toInt(), (resources.displayMetrics.heightPixels * scale).toInt())
         closeScreen()

@@ -4,6 +4,8 @@ import android.os.Debug
 import com.emrehan.avatarproto.LiveFace
 import com.emrehan.avatarproto.Native
 import com.emrehan.avatarproto.StreamPlayback
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -11,7 +13,7 @@ import kotlin.math.sin
  * give the face and the head for the moment, and hands them to the renderer. Step by step the Mac and iPhone apps'
  * AvatarDriver.swift, so that what is set on one looks the same on the others. Use from the drawing thread.
  */
-class AvatarDriver(private val shapeNames: Array<String>) {
+class AvatarDriver(shapeNames: Array<String>, private val resources: String) {
     private var face = Native.createFace(shapeNames)
     val weights = FloatArray(shapeNames.size)
     /** The camera's turn round the head for the picture, degrees. */
@@ -30,6 +32,12 @@ class AvatarDriver(private val shapeNames: Array<String>) {
     private var lightingShown = -1
     private var meshShown = MeshView.OFF
     private var moodShown = -1
+    // The body's weights as drawn: they follow the ones asked for in about a tenth of a second, so that a pose picked from
+    // the card is a movement and not a jump.
+    private var bodyNames = emptyArray<String>()
+    private var bodyShown = FloatArray(0)
+    private var bodyAt = -1.0
+    private val bodyHead = FloatArray(3)                // what the body's own movement turns the head by
     // The last second's frames, for inputs.frameStats.
     private var framesCounted = 0
     private var stepNanos = 0L
@@ -46,6 +54,9 @@ class AvatarDriver(private val shapeNames: Array<String>) {
         Native.setFaceTeeth(face, renderer)
         restStamp = -1
         meshShown = MeshView.OFF
+        bodyNames = if (Native.hasBody(renderer)) BodyGuide.names(resources) else emptyArray()
+        bodyAt = -1.0
+        bodyHead.fill(0f)
         lightingShown = -1                              // the light set by hand, if any, again on the new renderer
     }
 
@@ -81,6 +92,7 @@ class AvatarDriver(private val shapeNames: Array<String>) {
             for ((k, value) in manual) if (k < weights.size) weights[k] = value
         }
         inputs.lastWeights = weights.copyOf()
+        if (bodyNames.isNotEmpty()) moveBody(renderer, inputs, t)
         // The waiting: where it is, and its round's plan when another feeling or round begins.
         val seconds = Native.faceIdleTime(face, round)
         inputs.idleClock = if (seconds < 0) null else IdleClock(seconds, round[0])
@@ -91,7 +103,10 @@ class AvatarDriver(private val shapeNames: Array<String>) {
         // The slow sway gives way to the person's own head turn while the camera follows their face: the avatar turns its
         // head on its neck as the person does (or, with followHead off, the camera goes round it).
         val followed = Native.faceLiveActivity(face)    // (it fades when the face is lost, and so does its head turn)
-        val sway = if (inputs.sway) (12 * sin(t * 0.4)).toFloat() else 0f
+        val led = inputs.orbit.step(t)
+        val sway = if (inputs.sway) (12 * sin(t * 0.4) * (1 - led.led)).toFloat() else 0f
+        Native.setOrbit(renderer, led.pitch.toFloat(), OrbitCamera.towardsFace(led.zoom, inputs.orbit.body).toFloat(), led.led > 0)
+        val turned = inputs.manualYaw + led.yaw.toFloat()
         if (live != null) {
             for (k in 0 until 3) {
                 val wanted = (live.head[k] - live.restHead[k]).coerceIn(-LIMITS[k], LIMITS[k])
@@ -107,16 +122,33 @@ class AvatarDriver(private val shapeNames: Array<String>) {
         val head = FloatArray(3)
         for (k in 0 until 3) {
             ownShown[k] += 0.3f * (pose[k] - ownShown[k])
-            head[k] = (ownShown[k] + pose[k + 3]) * (1 - followed) + hand[k]
+            head[k] = (ownShown[k] + pose[k + 3]) * (1 - followed) + hand[k] + bodyHead[k]
         }
         if (inputs.followHead) {
-            yaw = sway * (1 - followed) + inputs.manualYaw
+            yaw = sway * (1 - followed) + turned
             Native.setHeadPose(renderer, head[0] + headShown[0] * followed, head[1] + headShown[1] * followed, head[2] + headShown[2] * followed)
         } else {
             // The camera goes the other way round the head than the head would turn.
-            yaw = sway * (1 - followed) + (-liveYaw).coerceIn(-40f, 40f) * followed + inputs.manualYaw
+            yaw = sway * (1 - followed) + (-liveYaw).coerceIn(-40f, 40f) * followed + turned
             Native.setHeadPose(renderer, head[0], head[1], head[2])
         }
+    }
+
+    /** The body a picture further: the weights of the card, eased, and what he does by himself. */
+    private fun moveBody(renderer: Long, inputs: FaceInputs, t: Double) {
+        val asked = inputs.body
+        val first = bodyShown.size != bodyNames.size
+        if (first) bodyShown = FloatArray(bodyNames.size)
+        val since = if (bodyAt < 0) 0.0 else t - bodyAt
+        val near = (1 - exp(-since.coerceIn(0.0, 0.1) / 0.09)).toFloat()
+        bodyAt = t
+        for (k in bodyNames.indices) {
+            val wanted = asked[bodyNames[k]] ?: 0f
+            bodyShown[k] += (if (first) 1f else near) * (wanted - bodyShown[k])
+            if (abs(wanted - bodyShown[k]) < 0.0005f) bodyShown[k] = wanted
+        }
+        val m = inputs.bodyMotion
+        Native.moveBody(renderer, m.alive, if (m.handsTalk && inputs.talking) 0.8f else 0f, m.gesture, m.gestures, bodyShown, since.toFloat(), bodyHead)
     }
 
     /** The speech layer's clip, and the moment of it being heard (negative: nothing plays). */

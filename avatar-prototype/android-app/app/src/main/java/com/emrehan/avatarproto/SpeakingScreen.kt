@@ -20,13 +20,19 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.emrehan.avatarproto.studio.BodyCard
+import com.emrehan.avatarproto.studio.BodyView
 import com.emrehan.avatarproto.studio.ButtonRow
 import com.emrehan.avatarproto.studio.Card
 import com.emrehan.avatarproto.studio.HeadCard
 import com.emrehan.avatarproto.studio.HeadMotionCard
 import com.emrehan.avatarproto.studio.LightCard
 import com.emrehan.avatarproto.studio.MeshPanel
+import com.emrehan.avatarproto.studio.MeshView
+import com.emrehan.avatarproto.studio.Mood
 import com.emrehan.avatarproto.studio.MoodCard
+import com.emrehan.avatarproto.studio.MoodLine
+import com.emrehan.avatarproto.studio.MoodStrip
 import com.emrehan.avatarproto.studio.PerformanceCard
 import com.emrehan.avatarproto.studio.PerformanceModel
 import com.emrehan.avatarproto.studio.SceneCard
@@ -45,7 +51,7 @@ import kotlin.concurrent.thread
 /**
  * One avatar and everything there is to set on it: the Mac app's screen, laid out for the phone as on the iPhone
  * (SpeakingScreen.swift). The avatar is drawn live on top, with the camera, the mesh and the playing sound over it;
- * underneath are the Mac's nine cards in its order (studio/) and a strip of their names to jump from one to another.
+ * underneath are the Mac's ten cards, the speech first (studio/), and a strip of their names to jump from one to another.
  *
  * options: what the screen opens with, for checks from a computer (MainActivity).
  */
@@ -73,9 +79,13 @@ class SpeakingScreen(
         val card: String? = null, val wide: Boolean = false, val mirror: Boolean = false, val mirrorPictures: String? = null, val cameraTest: String? = null,
         val video: VideoExport.Shape? = null, val videoFrames: Set<Int> = emptySet(), val overlay: FaceOverlayView.Kind = FaceOverlayView.Kind.NONE,
         val clay: Boolean = false, val quality: String = "",
+        /** scene, body: opened in instead of the usual; orbit: "<yaw>,<pitch>,<nearer>", the camera led there as with the fingers two seconds in, or "round": round him, on and on. */
+        /** moodAt: feelings chosen on the strip so many seconds after the screen has opened. */
+        val moodAt: List<Pair<Double, Mood>> = emptyList(),
+        val scene: String? = null, val body: BodyView? = null, val orbit: String? = null,
     )
 
-    private val studio = StudioModel(context)
+    private val studio = StudioModel(context, options.scene, options.body)
     private val speech = SpeechModel(studio.inputs, res, shapeNames, listOf(File(shared, "Sesler"), shared, File(res)), options.volume, options.dump, options.stall)
         .apply { streamed = options.streamed }
     private val performance = PerformanceModel(studio.inputs)
@@ -101,9 +111,23 @@ class SpeakingScreen(
     private val bottomBar = LinearLayout(context)
     private val playback = LinearLayout(context)
     private val pause = View(context)
-    private val progress = Bar(context)
+    private val progress = MoodLine(context)
+    /** The feelings and the playing sound in one box; the feelings open as a sound begins and close as it ends. */
+    private val box = LinearLayout(context)
+    private val moods = MoodStrip(context, studio)
+    private val moodSlot = FrameLayout(context)
+    private val room = View(context)
+    private var moodsOpen = false
+    private var begun = 0
     private val clock = Ui.label(context, "", 12.5f, Color.WHITE).apply { fontFeatureSettings = "tnum" }
     private val mesh = MeshPanel(context, studio, shapeNames.size)
+    private val kept = context.getSharedPreferences("studio", Context.MODE_PRIVATE)
+    /** How the camera is led, shown until it has been tried. */
+    private val hint = Ui.label(context, "", 12.5f, Color.WHITE)
+    private val loading = LinearLayout(context)         // over the last picture while a place is loaded
+    private val loadingWords = Ui.label(context, "", 14.5f, Color.WHITE)
+    private val problem = Ui.label(context, "", 13f, Color.argb(204, 255, 255, 255))
+    private val meshSlot = FrameLayout(context).apply { addView(mesh) }     // (the mesh's panel shows and hides itself)
     private val filterSlot = FrameLayout(context)
     private val cameraButton = Ui.label(context, "", 14f, Color.WHITE, bold = true)
     private val wideSlot = FrameLayout(context)
@@ -127,6 +151,9 @@ class SpeakingScreen(
     private val column = LinearLayout(context)
     private val scroll = CardScroll()
     private val cards: List<Triple<String, Pair<String, Icon.Kind>, Card>>
+    private val moodCard = MoodCard(context, studio)
+    private val sceneCard = SceneCard(context, studio)
+    private val bodyCard = BodyCard(context, studio)
     private val lightCard = LightCard(context, studio)
     private val performanceCard = PerformanceCard(context, performance, speech)
     private val speechCard = SpeechCard(context, speech) { pickSound() }
@@ -158,13 +185,15 @@ class SpeakingScreen(
         setBackgroundColor(Color.BLACK)
         keepScreenOn = true
         cards = listOf(
-            Triple("mood", "Duygu" to Icon.Kind.MASKS, MoodCard(context, studio.inputs)),
+            // The speech first, what one comes here for; then the Mac app's order.
+            Triple("speech", "Konuşma" to Icon.Kind.SOUND, speechCard),
+            Triple("mood", "Duygu" to Icon.Kind.MASKS, moodCard),
             Triple("headMotion", "Konuşurken baş" to Icon.Kind.HEAD, HeadMotionCard(context, studio)),
-            Triple("scene", "Sahne" to Icon.Kind.BULB, SceneCard(context, studio)),
+            Triple("scene", "Sahne" to Icon.Kind.BULB, sceneCard),
+            Triple("body", "Beden" to Icon.Kind.BODY, bodyCard),
             Triple("performance", "Performans" to Icon.Kind.GAUGE, performanceCard),
             Triple("light", "Işık" to Icon.Kind.SUN, lightCard),
             Triple("head", "Baş ve boyun" to Icon.Kind.PERSON, HeadCard(context, studio)),
-            Triple("speech", "Konuşma" to Icon.Kind.SOUND, speechCard),
             Triple("weights", "Blendshape'ler" to Icon.Kind.TOOLS, WeightsCard(context, studio, shapeNames)),
             Triple("export", "Dışa aktar" to Icon.Kind.SHARE, exportCard),
         )
@@ -172,9 +201,13 @@ class SpeakingScreen(
         buildPanel()
         performanceCard.liveRate = { liveFace?.rate }
         performance.onChange = { if (performanceCard.onScreen()) performanceCard.show() }
+        studio.onFeeling = {
+            if (speech.playing != null && studio.moodMarks.lastOrNull()?.mood != studio.feeling.shown) studio.markMood(speech.position)
+            moodCard.show(); moods.show(); showMoods()
+        }
         speech.onChange = { speechCard.show(); performanceCard.show(); exportCard.show(); showChips(); showPlayback() }
         studio.onLight = { lightCard.show() }
-        studio.onChange = { avatarView?.show(studio.scene, studio.framing, quality()); showChips(); mesh.show(); exportCard.show() }
+        studio.onChange = { showLook(); showChips(); mesh.show(); exportCard.show(); sceneCard.show(); bodyCard.show() }
         showAvatar()
         showChips()
         showPlayback()
@@ -190,7 +223,22 @@ class SpeakingScreen(
         if (options.video != null) post { options.autoplay?.let { speech.choose(it) }; openExport(options.video) }
         else options.autoplay?.let { speech.play(it) }
         if (options.mirror) openCamera()
+        for ((after, mood) in options.moodAt) postDelayed({ if (!closed) studio.pickQuickly(mood) }, (after * 1000).toLong())
+        options.orbit?.let { way -> postDelayed({ lead(way) }, 2000) }
     }
+
+    /** The camera led without a finger (Options.orbit). */
+    private fun lead(way: String) {
+        val orbit = studio.inputs.orbit
+        val to = way.split(',').mapNotNull { it.toDoubleOrNull() }
+        if (to.size == 3) { orbit.pinch(to[2]); orbit.drag(-to[0] / 220, to[1] / 130); orbit.release(0.0, 0.0) }
+        if (way == "round") ticker.post(object : Runnable {
+            override fun run() { if (!closed) { orbit.drag(0.004, 0.0); ticker.postDelayed(this, 16) } }
+        })
+    }
+
+    /** The scene, the body and the distance as the cards have them, to the avatar's view. */
+    private fun showLook() { avatarView?.show(studio.scene, studio.framing, studio.bodyView, quality()) }
 
     private fun tick() {
         speech.tick()
@@ -250,28 +298,62 @@ class SpeakingScreen(
         // The playing sound, the mesh, and the avatar on the whole screen.
         bottomBar.orientation = VERTICAL
         bottomBar.setPadding(side, 0, side, Ui.dp(context, 12))
+        hint.apply {
+            text = Ui.withIcon(context, "Sürükleyip çevirin · iki parmakla yaklaşın · çift dokunup sıfırlayın", Icon.Kind.HAND, Color.WHITE, 14)
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 12), 0)
+            background = Ui.rounded(Color.argb(128, 0, 0, 0), Ui.dp(context, 16).toFloat())
+            visibility = if (kept.getBoolean("cameraLed", false)) View.GONE else View.VISIBLE
+        }
+        bottomBar.addView(hint, LayoutParams(MATCH_PARENT, Ui.dp(context, 32)).apply { bottomMargin = Ui.dp(context, 8) })
         playback.apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = Ui.dp(context, 40)
-            setPadding(Ui.dp(context, 8), 0, Ui.dp(context, 14), 0)
-            background = Ui.rounded(Color.argb(128, 0, 0, 0), Ui.dp(context, 20).toFloat())
+            minimumHeight = Ui.dp(context, 36)
+            setPadding(0, 0, Ui.dp(context, 8), 0)
             addView(pause.apply { setOnClickListener { speech.togglePause() } }, LayoutParams(Ui.dp(context, 34), Ui.dp(context, 34)))
             addView(View(context).apply {
                 background = symbol(Icon.Kind.STOP)
                 contentDescription = "Durdur"
                 setOnClickListener { speech.stop() }
             }, LayoutParams(Ui.dp(context, 34), Ui.dp(context, 34)))
-            addView(progress, LayoutParams(0, Ui.dp(context, 4), 1f).apply { marginStart = Ui.dp(context, 8); marginEnd = Ui.dp(context, 12) })
+            addView(progress, LayoutParams(0, Ui.dp(context, 6), 1f).apply { marginStart = Ui.dp(context, 8); marginEnd = Ui.dp(context, 12) })
             addView(clock)
         }
-        bottomBar.addView(playback, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = Ui.dp(context, 8) })
+        box.apply {
+            orientation = VERTICAL
+            setPadding(Ui.dp(context, 6), Ui.dp(context, 4), Ui.dp(context, 6), Ui.dp(context, 4))
+            background = Ui.rounded(Color.argb(145, 0, 0, 0), Ui.dp(context, 22).toFloat())
+            isClickable = true                          // (a touch beside a face does not turn the camera)
+            addView(moods, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(playback, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
         bottomBar.addView(LinearLayout(context).apply {
             gravity = Gravity.BOTTOM
-            addView(mesh, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(View(context), LayoutParams(0, 1, 1f))
-            addView(wideSlot, LayoutParams(size, size))
+            addView(box, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(meshSlot, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(room, LayoutParams(0, 1, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(moodSlot, LayoutParams(size, size).apply { bottomMargin = Ui.dp(context, 8) })
+                addView(wideSlot, LayoutParams(size, size))
+            }, LayoutParams(size, WRAP_CONTENT).apply { marginStart = Ui.dp(context, 8) })
         }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         stage.addView(bottomBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        loading.apply {
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(context, 18), 0, Ui.dp(context, 20), 0)
+            background = Ui.rounded(Color.argb(190, 20, 20, 22), Ui.dp(context, 24).toFloat())
+            addView(android.widget.ProgressBar(context).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.WHITE) },
+                LayoutParams(Ui.dp(context, 20), Ui.dp(context, 20)).apply { marginEnd = Ui.dp(context, 10) })
+            addView(loadingWords)
+            visibility = View.GONE
+        }
+        stage.addView(loading, FrameLayout.LayoutParams(WRAP_CONTENT, Ui.dp(context, 48), Gravity.CENTER))
+        problem.gravity = Gravity.CENTER
+        problem.visibility = View.GONE
+        stage.addView(problem, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER).apply { setMargins(Ui.dp(context, 24), 0, Ui.dp(context, 24), 0) })
         addView(stage, LayoutParams(MATCH_PARENT, 0, 1f))
         // The mesh's table keeps below the buttons at the top.
         stage.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
@@ -281,6 +363,7 @@ class SpeakingScreen(
         showFilters()
         showCameraButton()
         showWide()
+        showMoods()
     }
 
     private fun symbol(kind: Icon.Kind) = android.graphics.drawable.InsetDrawable(Icon(kind, Color.WHITE), Ui.dp(context, 9))
@@ -378,9 +461,18 @@ class SpeakingScreen(
 
     private fun showAvatar() {
         if (exporting || closed) return
-        val view = AvatarView(context, avatar.absolutePath, res, studio.scene, studio.inputs, shapeNames, studio.framing, quality())
+        val view = AvatarView(context, avatar.absolutePath, res, studio.scene, studio.inputs, shapeNames, studio.framing, quality(), body = studio.bodyView)
         view.onLighting = { scene, own -> if (!closed && scene == studio.scene) studio.sceneLoaded(own) }
         view.onMesh = { studio.meshParts = it }
+        view.leadable = true
+        view.onLed = {
+            if (hint.visibility == View.VISIBLE) { hint.visibility = View.GONE; kept.edit().putBoolean("cameraLed", true).apply() }
+        }
+        view.onLoading = { place ->
+            if (place != null) { loadingWords.text = "$place yükleniyor…"; problem.visibility = View.GONE }
+            loading.visibility = if (place != null) View.VISIBLE else View.GONE
+        }
+        view.onProblem = { why -> problem.text = "Avatar çizilemedi\n$why"; problem.visibility = View.VISIBLE }
         avatarView = view
         stage.addView(view, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         showFilters()
@@ -409,7 +501,13 @@ class SpeakingScreen(
 
     private fun showPlayback() {
         val on = speech.playing != null
+        if (speech.begun != begun) {
+            begun = speech.begun
+            studio.soundBegan()
+            moodsOpen = true
+        } else if (!on && speech.preparing == null && playback.visibility == View.VISIBLE) moodsOpen = false
         playback.visibility = if (on) View.VISIBLE else View.GONE
+        showMoods()
         if (!on) return
         pause.visibility = if (speech.streamed) View.GONE else View.VISIBLE
         val want = if (speech.paused) Icon.Kind.PLAY else Icon.Kind.PAUSE
@@ -419,9 +517,31 @@ class SpeakingScreen(
             pause.contentDescription = if (speech.paused) "Sürdür" else "Duraklat"
         }
         val length = maxOf(speech.duration, 0.01)
-        progress.fraction = (speech.position / length).toFloat().coerceIn(0f, 1f)
-        progress.arrived = ((speech.arrived ?: 0.0) / length).toFloat().coerceIn(0f, 1f)
+        progress.show(studio.moodMarks, speech.position, speech.arrived ?: 0.0, length)
         clock.text = "${Ui.clock(speech.position)} / ${Ui.clock(length)}"
+    }
+
+    private var moodsShown = ""
+
+    /** The feelings over the avatar, or the button they are behind: the face shown now. */
+    private fun showMoods() {
+        val on = moodsOpen || speech.playing != null
+        val state = "$moodsOpen $on ${studio.feeling.shown}"
+        if (state == moodsShown) return
+        moodsShown = state
+        moods.visibility = if (moodsOpen) View.VISIBLE else View.GONE
+        box.visibility = if (on) View.VISIBLE else View.GONE
+        meshSlot.visibility = if (on) View.GONE else View.VISIBLE
+        room.visibility = if (on) View.GONE else View.VISIBLE
+        hint.visibility = if (on || kept.getBoolean("cameraLed", false)) View.GONE else View.VISIBLE       // (not over his chin while he speaks)
+        moodSlot.removeAllViews()
+        val shown = studio.feeling.shown
+        val toggle = { _: View -> moodsOpen = !moodsOpen; showMoods() }
+        moodSlot.addView(round(if (moodsOpen) Icon.Kind.DOWN else Icon.Kind.MASKS, if (moodsOpen) "Duyguları kapat" else "Duygular", toggle).apply {
+            if (!moodsOpen && shown != null) background = Ui.rounded(Color.argb(120, 0, 0, 0), Ui.dp(context, 20).toFloat())
+        })
+        if (!moodsOpen && shown != null) moodSlot.addView(com.emrehan.avatarproto.studio.MoodFace(context, shown),
+            FrameLayout.LayoutParams(Ui.dp(context, 28), Ui.dp(context, 28), Gravity.CENTER))
     }
 
     /** The panel folded away: the avatar has the whole screen. */
@@ -464,12 +584,18 @@ class SpeakingScreen(
         menu.menu.add(0, 1, 0, "Blendshape noktaları").setCheckable(true).isChecked = overlay == FaceOverlayView.Kind.POINTS
         menu.menu.add(0, 2, 1, "Tüm değerler").setCheckable(true).isChecked = overlay == FaceOverlayView.Kind.VALUES
         menu.menu.add(1, 3, 2, "Yalnız şekil (fotoğrafsız)").setCheckable(true).isChecked = clay
-        liveFace?.let { menu.menu.add(2, 4, 3, if (it.recording) "Kaydı bitir" else "Hareketi kaydet") }
+        if (studio.bodyView != BodyView.OFF) {          // (without a body its buttons are on the picture: MeshPanel)
+            val views = menu.menu.addSubMenu(1, 5, 3, "Ağ görünümü")
+            for (view in MeshView.entries) views.add(3, 10 + view.ordinal, view.ordinal, view.label).setCheckable(true).isChecked = view == studio.meshView
+            views.setGroupCheckable(3, true, true)
+        }
+        liveFace?.let { menu.menu.add(2, 4, 4, if (it.recording) "Kaydı bitir" else "Hareketi kaydet") }
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> overlay = if (overlay == FaceOverlayView.Kind.POINTS) FaceOverlayView.Kind.NONE else FaceOverlayView.Kind.POINTS
                 2 -> overlay = if (overlay == FaceOverlayView.Kind.VALUES) FaceOverlayView.Kind.NONE else FaceOverlayView.Kind.VALUES
-                3 -> { clay = !clay; avatarView?.show(studio.scene, studio.framing, quality()) }
+                3 -> { clay = !clay; showLook() }
+                in 10..13 -> studio.meshView = MeshView.entries[item.itemId - 10]
                 4 -> liveFace?.let { if (it.recording) it.stopRecording() else it.startRecording(); showCorner() }
             }
             showFilters()
@@ -547,7 +673,7 @@ class SpeakingScreen(
         cameraProblem = null
         if (lighter) {
             lighter = false
-            avatarView?.show(studio.scene, studio.framing, quality())
+            showLook()
         }
         showCameraButton()
         showCorner()
@@ -597,7 +723,7 @@ class SpeakingScreen(
         if (slowSeconds < 2) return
         Log.i("AvatarProto", "LIVE the avatar is drawn %.0f times a second with the camera on: drawn lighter from here on".format(face.drawnPerSecond))
         lighter = true
-        avatarView?.show(studio.scene, studio.framing, quality())
+        showLook()
     }
 
     // ---- sounds and videos
@@ -622,7 +748,7 @@ class SpeakingScreen(
 
     /** The video is drawn as the cards have it. */
     private fun look() = VideoExport.Look(studio.framing, if (videoHead) studio.headStyle else null, studio.inputs.headMotionAmount,
-        if (studio.lightChanged) studio.light?.values else null)
+        if (studio.lightChanged) studio.light?.values else null, studio.bodyView, studio.inputs.body, studio.bodyMotion, studio.inputs.orbit.shown)
 
     /** The video sheet for the clip played last and the scene. start: a shape to begin making at once. */
     private fun openExport(start: VideoExport.Shape? = null) {
@@ -630,7 +756,7 @@ class SpeakingScreen(
         if (exportSheet != null) return
         speech.stop()
         if (cameraWanted) closeCamera()
-        exportSheet = ExportSheet(context, shared, avatar, res, shapeNames, studio.scene, studio.sceneLabel, clip.id, clip.wav, look(), speech.network,
+        exportSheet = ExportSheet(context, shared, avatar, res, shapeNames, studio.scene, studio.sceneLabel, clip.id, clip.wav, look(),
             mute = options.volume == 0f, start = start, dumpFrames = options.videoFrames, onWorking = { setExporting(it) },
             onMade = { lastVideo = it; exportCard.show() }, onClosed = { exportSheet = null })
     }
@@ -698,23 +824,6 @@ class SpeakingScreen(
         exportSheet?.dismiss()
         avatarView?.shutdown()
         avatarView = null
-    }
-
-    /** A thin progress line: how much has been heard and, for a streamed clip, how much has arrived (pale). */
-    private class Bar(context: Context) : View(context) {
-        var fraction = 0f
-            set(value) { field = value; invalidate() }
-        var arrived = 0f
-        private val track = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 255, 255, 255) }
-        private val pale = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 255, 255, 255) }
-        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val r = height / 2f
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, track)
-            if (arrived > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * arrived, height.toFloat()), height.toFloat(), r, r, pale)
-            if (fraction > 0) canvas.drawRoundRect(0f, 0f, maxOf(width * fraction, height.toFloat()), height.toFloat(), r, r, fill)
-        }
     }
 
     companion object { const val PICK_SOUND = 7 }

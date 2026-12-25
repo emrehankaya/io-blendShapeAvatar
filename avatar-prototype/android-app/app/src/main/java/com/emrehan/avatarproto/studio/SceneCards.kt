@@ -3,11 +3,21 @@ package com.emrehan.avatarproto.studio
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -18,12 +28,70 @@ fun copyText(context: Context, text: String) =
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("avatar", text))
 
 /** The scene, the camera's distance and its turn round the head (the Mac and iPhone apps' SceneCards.swift, as the two cards below). */
-class SceneCard(context: Context, studio: StudioModel) : Card(context, "Sahne", Icon.Kind.BULB) {
+class SceneCard(context: Context, private val studio: StudioModel) : Card(context, "Sahne", Icon.Kind.BULB) {
+    private val tiles = ArrayList<SceneTile>()
+
     init {
-        line(Segments(context, StudioModel.scenes.map { it.second }, StudioModel.scenes.indexOfFirst { it.first == studio.scene }) { studio.scene = StudioModel.scenes[it].first }, 12)
+        line(note("3D mekânlar"), 12)
+        rows(Scenes.places.chunked(2).let { r -> if (Scenes.places.size % 2 == 1) listOf(Scenes.places.take(2), Scenes.places.drop(2)) else r }) { if (it == 2) 84 else 64 }
+        line(note("Fotoğraf arka plan"), 12)
+        rows(listOf(Scenes.photographs)) { 48 }
         line(SliderRow(context, "Uzaklık", 0.8, 1.8, studio.framing, { "%.2f×".format(Locale.US, it) }, "Kameranın başa uzaklığı; 1 sahnenin yakın görünüşü.") { studio.framing = it })
-        line(SliderRow(context, "Döndür", -90.0, 90.0, studio.turn, ::degrees, "Kamerayı başın çevresinde döndürür.") { studio.turn = it }, 0)
+        line(SliderRow(context, "Döndür", -180.0, 180.0, studio.turn, ::degrees, "Kamerayı başın çevresinde döndürür.") { studio.turn = it }, 0)
         line(ToggleRow(context, "Kamera yavaşça salınsın", on = studio.sway) { studio.sway = it }, 0)
+        show()
+    }
+
+    private fun rows(rows: List<List<Pair<String, String>>>, high: (Int) -> Int) {
+        for (row in rows) line(LinearLayout(context).apply {
+            for ((k, scene) in row.withIndex()) {
+                val tile = SceneTile(context, scene.first, scene.second, large = row.size == 2) { studio.scene = scene.first }
+                tiles += tile
+                addView(tile, LayoutParams(0, Ui.dp(context, high(row.size)), 1f).apply { if (k > 0) marginStart = Ui.dp(context, 8) })
+            }
+        }, 7)
+    }
+
+    /** The scene that is shown, marked. */
+    fun show() { for (tile in tiles) tile.chosen = tile.key == studio.scene }
+}
+
+/** A scene to choose, shown by its picture (<key>_thumb.jpg among the resources). */
+@android.annotation.SuppressLint("ViewConstructor")
+private class SceneTile(context: Context, val key: String, name: String, large: Boolean, onPick: () -> Unit) : FrameLayout(context) {
+    private val round = Ui.dp(context, 9).toFloat()
+    private val rim = View(context)
+    var chosen = false
+        set(value) {
+            if (field == value && rim.background != null) return
+            field = value
+            rim.background = Ui.rounded(0, round, if (value) Ui.accent else Ui.line(context), Ui.dp(context, if (value) 2.5f else 1f))
+            isSelected = value
+        }
+
+    init {
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, round)
+        }
+        setBackgroundColor(Ui.subtle(context))
+        addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            BitmapFactory.decodeFile(File(context.filesDir, key + "_thumb.jpg").path)?.let { setImageBitmap(it) }
+        }, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val side = Ui.dp(context, if (large) 8 else 5)
+        addView(Ui.label(context, name, if (large) 15f else 11.5f, Color.WHITE, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(side, Ui.dp(context, 14), side, Ui.dp(context, if (large) 6 else 4))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.argb(166, 0, 0, 0)))
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        addView(rim, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        foreground = Ui.pressable(0, round, true)
+        isClickable = true
+        contentDescription = name
+        setOnClickListener { onPick() }
+        chosen = false
     }
 }
 
@@ -39,6 +107,7 @@ class LightCard(context: Context, private val studio: StudioModel) : Card(contex
     private val shadows = ToggleRow(context, "Gölge", "Ana ışık gölge düşürsün: burun yanağa, çene boyna, saç alna.", true) { on -> change { it.copy(shadows = on) } }
     private val softness = slider("Gölge kenarı", 0.2, 4.0, { "%.1f".format(Locale.US, it) }, "Gölgenin kenarı: küçük keskin (küçük, uzak ışık), büyük yumuşak (büyük, yakın ışık).") { l, v -> l.copy(softness = v) }
     private val own = SmallButton(context, "Sahnenin ışığı") { studio.resetLight() }
+    private val about = note()
     private val copy: SmallButton = SmallButton(context, "Değerleri kopyala", Icon.Kind.COPY) { copied() }
 
     init {
@@ -46,7 +115,7 @@ class LightCard(context: Context, private val studio: StudioModel) : Card(contex
         line(body, 6)
         for (view in listOf(azimuth, elevation, lux, kelvin, room, shadows, softness)) body.addView(view)
         body.addView(ButtonRow(context, own, copy, apart = true), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(context, 8) })
-        body.addView(note("Ayarlar bu sahne için saklanır; konuşma videosu da bu ışıkla çizilir."), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
+        body.addView(about, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(context, 10) })
         show()
     }
 
@@ -70,6 +139,10 @@ class LightCard(context: Context, private val studio: StudioModel) : Card(contex
         waiting.visibility = if (light == null) View.VISIBLE else View.GONE
         body.visibility = if (light == null) View.GONE else View.VISIBLE
         if (light == null) return
+        val place = Scenes.isPlace(studio.scene)
+        lux.upTo(if (place) 400000.0 else 150000.0)
+        about.text = if (place) "Mekânın güneşi ve lambaları yerinde durur: yön ve yükseklik avatarın ışığını ve gölgesini çevirir; şiddet, renk ve oda ışığı mekânda da değişir. Ayarlar bu sahne için saklanır."
+            else "Ayarlar bu sahne için saklanır; konuşma videosu da bu ışıkla çizilir."
         azimuth.value = light.azimuth; elevation.value = light.elevation; lux.value = light.lux; kelvin.value = light.kelvin; room.value = light.room
         shadows.isOn = light.shadows; softness.value = light.softness
         state()

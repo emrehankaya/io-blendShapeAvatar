@@ -25,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.VideoView
+import com.emrehan.avatarproto.studio.Scenes
 import com.emrehan.avatarproto.studio.SpeechModel
 import com.emrehan.avatarproto.ui.Icon
 import com.emrehan.avatarproto.ui.Ui
@@ -52,7 +53,6 @@ class ExportSheet(
     private val clipName: String,
     private val wav: File,
     private val look: VideoExport.Look,
-    private val network: SpeechModel.Network,
     private val mute: Boolean = false,
     start: VideoExport.Shape? = null,
     private val dumpFrames: Set<Int> = emptySet(),
@@ -170,10 +170,11 @@ class ExportSheet(
             var cancelled = false
             try {
                 val closures = File(wav.parentFile, "$clipName.closures.json")
-                val take = SpeechModel.take(res, network, wav, closures.takeIf { it.exists() }, "", DoubleArray(7))?.rows
+                val take = SpeechModel.take(res, wav, closures.takeIf { it.exists() }, "", DoubleArray(7))?.rows
                 val rate = IntArray(1)
                 val samples = Native.wavSamples(wav.absolutePath, rate)
                 if (take == null || samples == null) throw VideoExport.Failure("Ses işlenemedi.")
+                Scenes.ready(context, scene, res)
                 result = VideoExport.run(avatar, res, scene, shapeNames, take, 30.0, samples, rate[0], shape,
                     VideoExport.file(shared, avatar, clipName, scene, shape), look, dumpFrames, VideoExport.checkFolder(shared)) { done, all ->
                     if (done % 3 == 0 || done == all) {

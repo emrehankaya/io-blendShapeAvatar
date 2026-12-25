@@ -183,7 +183,7 @@ object Ui {
 /** The few icons the screens need, drawn as simple shapes in one colour. */
 class Icon(private val kind: Kind, color: Int) : Drawable() {
     enum class Kind { PLAY, PAUSE, CAMERA, BACK, MORE, TOOLS, CHECK, SOUND, SPARK, TARGET, RECORD, STOP, FILM, WAVES, LAYERS, CLOSE, SHARE, SAVE, RETRY, WARNING, PERSON,
-        MASKS, HEAD, BULB, GAUGE, SUN, LEAF, BOLT, FLAME, HOURGLASS, HAND, FOLDER, INFO, EXPAND, SHRINK, COPY, PLUS, FACE, STOPWATCH, UP, DOWN, HANDLE }
+        MASKS, HEAD, BULB, GAUGE, SUN, LEAF, BOLT, FLAME, HOURGLASS, HAND, FOLDER, INFO, EXPAND, SHRINK, COPY, PLUS, FACE, STOPWATCH, UP, DOWN, HANDLE, BODY }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -277,6 +277,12 @@ class Icon(private val kind: Kind, color: Int) : Drawable() {
             Kind.PERSON -> {
                 canvas.drawCircle(px(0.5f), py(0.3f), s * 0.2f, fill)
                 canvas.drawPath(Path().apply { moveTo(px(0.12f), py(0.94f)); quadTo(px(0.14f), py(0.56f), px(0.5f), py(0.56f)); quadTo(px(0.86f), py(0.56f), px(0.88f), py(0.94f)); close() }, fill)
+            }
+            Kind.BODY -> {        // someone standing
+                canvas.drawCircle(px(0.5f), py(0.14f), s * 0.11f, fill)
+                canvas.drawPath(Path().apply { moveTo(px(0.24f), py(0.56f)); lineTo(px(0.34f), py(0.34f)); lineTo(px(0.66f), py(0.34f)); lineTo(px(0.76f), py(0.56f)) }, line)
+                canvas.drawPath(Path().apply { moveTo(px(0.4f), py(0.95f)); lineTo(px(0.42f), py(0.36f)); moveTo(px(0.6f), py(0.95f)); lineTo(px(0.58f), py(0.36f)) }, line)
+                canvas.drawLine(px(0.5f), py(0.36f), px(0.5f), py(0.62f), line)
             }
             Kind.MASKS -> {       // a mask smiling over one that does not
                 fun mask(u: Float, v: Float, bend: Float) {

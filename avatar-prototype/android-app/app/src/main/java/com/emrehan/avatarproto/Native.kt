@@ -108,6 +108,17 @@ object Native {
     @JvmStatic external fun drawFrame(handle: Long, weights: FloatArray, yaw: Float, force: Boolean): Boolean
     /** The head turned on the neck, degrees: to the picture's right, down, towards its right shoulder. */
     @JvmStatic external fun setHeadPose(handle: Long, yaw: Float, pitch: Float, roll: Float)
+    /** The camera led round him by hand: degrees down on top of the scene's own, 0..1 from his middle to his face, and off the walls smoothly. */
+    @JvmStatic external fun setOrbit(handle: Long, pitch: Float, towardsFace: Float, orbits: Boolean)
+    /** The camera's distance, without loading anything again: from the face in metres, and times the views of the body's own (studio/Scenes.kt). */
+    @JvmStatic external fun setDistance(handle: Long, metres: Float, shotTimes: Float)
+    /** Which share of the picture's width was drawn last (the job's `adapt`; 1: all of it). */
+    @JvmStatic external fun resolution(handle: Long): Float
+    /** The body's controls, or the gestures he can make, in the renderer's order; empty where `folder` has no body. */
+    @JvmStatic external fun bodyNames(folder: String, gestures: Boolean): Array<String>
+    @JvmStatic external fun hasBody(handle: Long): Boolean
+    /** The body living, talking with its hands, making gestures, `seconds` on; weights: set by hand, a value a control. See native.cpp. */
+    @JvmStatic external fun moveBody(handle: Long, alive: Boolean, talk: Float, gesture: Int, gestures: Int, weights: FloatArray, seconds: Float, head: FloatArray)
     /** The scene's light as nine numbers (studio/SceneLight.kt), as the scene or the last setLighting has it. */
     @JvmStatic external fun lighting(handle: Long, out: FloatArray)
     @JvmStatic external fun setLighting(handle: Long, light: FloatArray)

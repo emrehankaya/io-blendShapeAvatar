@@ -975,6 +975,65 @@ Java_com_emrehan_avatarproto_Native_setHeadPose(JNIEnv*, jclass, jlong handle, j
     reinterpret_cast<Screen*>(handle)->renderer->setHeadPose(yaw, pitch, roll);
 }
 
+// The camera led round him by hand (avatar::Renderer::setOrbit): degrees down on top of the scene's own view, how far from his middle to
+// his face it looks (0 to 1), and whether it keeps off a room's walls smoothly.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setOrbit(JNIEnv*, jclass, jlong handle, jfloat pitch, jfloat towardsFace, jboolean orbits) {
+    reinterpret_cast<Screen*>(handle)->renderer->setOrbit(pitch, towardsFace, orbits);
+}
+
+// The camera's distance without loading the avatar again (avatar::Renderer::setDistance): from the face, metres, and for the views of the body.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_setDistance(JNIEnv*, jclass, jlong handle, jfloat metres, jfloat shotTimes) {
+    reinterpret_cast<Screen*>(handle)->renderer->setDistance(metres, shotTimes);
+}
+
+// Which share of the picture's width was drawn last (avatar::Renderer::resolution).
+JNIEXPORT jfloat JNICALL
+Java_com_emrehan_avatarproto_Native_resolution(JNIEnv*, jclass, jlong handle) {
+    return reinterpret_cast<Screen*>(handle)->renderer->resolution();
+}
+
+// ---- the body under the head
+
+// The names of the body's controls (avatar::bodyControlNames) or, with gestures, of the movements he can be asked for
+// (bodyGestureNames), in the renderer's order; none where the folder has no body.
+JNIEXPORT jobjectArray JNICALL
+Java_com_emrehan_avatarproto_Native_bodyNames(JNIEnv* env, jclass, jstring folder, jboolean gestures) {
+    std::vector<std::string> names;
+    try { names = gestures ? avatar::bodyGestureNames(str(env, folder)) : avatar::bodyControlNames(str(env, folder)); } catch (const std::exception& e) { LOG("BODY error: %s", e.what()); }
+    jobjectArray out = env->NewObjectArray(jsize(names.size()), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < names.size(); ++i) {
+        jstring name = env->NewStringUTF(names[i].c_str());
+        env->SetObjectArrayElement(out, jsize(i), name);
+        env->DeleteLocalRef(name);
+    }
+    return out;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_emrehan_avatarproto_Native_hasBody(JNIEnv*, jclass, jlong handle) {
+    return reinterpret_cast<Screen*>(handle)->renderer->hasBody() ? JNI_TRUE : JNI_FALSE;
+}
+
+// The body living, talking with its hands and making gestures (avatar::Renderer::moveBody), `seconds` on from the last call, with the
+// weights set by hand (-1 to 1, a value a control) added. It does not walk: on the phones the camera goes round him instead.
+// head: three numbers, what to turn the head by on top of its own.
+JNIEXPORT void JNICALL
+Java_com_emrehan_avatarproto_Native_moveBody(JNIEnv* env, jclass, jlong handle, jboolean alive, jfloat talk, jint gesture, jint gestures,
+                                             jfloatArray weights, jfloat seconds, jfloatArray head) {
+    avatar::BodyMotion motion;
+    motion.alive = alive;
+    motion.talk = talk;
+    motion.gesture = gesture;
+    motion.gestures = gestures;
+    std::vector<float> w(size_t(env->GetArrayLength(weights)));
+    env->GetFloatArrayRegion(weights, 0, jsize(w.size()), w.data());
+    float turned[3] = {0, 0, 0};
+    reinterpret_cast<Screen*>(handle)->renderer->moveBody(motion, w.data(), w.size(), seconds, turned);
+    if (env->GetArrayLength(head) >= 3) env->SetFloatArrayRegion(head, 0, 3, turned);
+}
+
 // The scene's light as nine numbers (avatar::Lighting): azimuth, elevation, lux, red, green, blue, shadows (0 or 1),
 // softness, the room's light.
 JNIEXPORT void JNICALL

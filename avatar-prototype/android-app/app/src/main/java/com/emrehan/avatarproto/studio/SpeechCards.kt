@@ -67,22 +67,19 @@ class PerformanceCard(context: Context, private val performance: PerformanceMode
         val last = speech.lastTiming
         clip.visibility = if (last == null) View.GONE else View.VISIBLE
         val turkish = Locale("tr", "TR")
-        clipHeading.text = "SON KONUŞMA KLİBİ (${speech.network.title.uppercase(turkish)}, ${SpeechModel.ENGINE.uppercase(turkish)})"
+        clipHeading.text = "SON KONUŞMA KLİBİ (${SpeechModel.ENGINE.uppercase(turkish)})"
         timing.text = last ?: ""
     }
 }
 
-/** The speech: which network turns sound into the face's movement, and the clips to play. */
+/** The speech: the clips to play. */
 class SpeechCard(context: Context, private val speech: SpeechModel, openFile: () -> Unit) : Card(context, "Konuşma", Icon.Kind.SOUND) {
-    private val words = note()
     private val rows = LinearLayout(context).apply { orientation = VERTICAL }
     private val timing = Ui.label(context, "", 11.5f, Ui.secondary(context))
     private val problem = note("", 13f, Ui.bad)
     private var shown = ""
 
     init {
-        line(Segments(context, SpeechModel.Network.entries.map { it.title }, speech.network.ordinal) { speech.stop(); speech.network = SpeechModel.Network.entries[it] }, 12)
-        line(words, 8)
         line(rows, 8)
         line(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -90,13 +87,12 @@ class SpeechCard(context: Context, private val speech: SpeechModel, openFile: ()
             addView(View(context), LayoutParams(0, 1, 1f))
             addView(timing)
         })
-        line(ToggleRow(context, "Parça parça gelsin (akış)", "Ses, bir ses servisinden gelir gibi onda bir saniyelik parçalarla verilir; avatar gerisi yoldayken konuşmaya başlar. Yeni ağla çalışır.", speech.streamed) { speech.streamed = it }, 4)
+        line(ToggleRow(context, "Parça parça gelsin (akış)", "Ses, bir ses servisinden gelir gibi onda bir saniyelik parçalarla verilir; avatar gerisi yoldayken konuşmaya başlar.", speech.streamed) { speech.streamed = it }, 4)
         line(problem, 6)
         show()
     }
 
     fun show() {
-        words.text = "${speech.network.note} · ${SpeechModel.ENGINE_NOTE}"
         timing.text = speech.lastTiming ?: ""
         problem.text = speech.problem ?: ""
         problem.visibility = if (speech.problem == null) View.GONE else View.VISIBLE

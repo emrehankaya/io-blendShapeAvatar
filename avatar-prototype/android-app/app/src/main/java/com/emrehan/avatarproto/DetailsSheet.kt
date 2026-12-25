@@ -53,7 +53,7 @@ class DetailsSheet(private val context: Context, entry: AvatarLibrary.Entry) {
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(context, 14) })
             })
             addView(block().apply {
-                row("Kaynak", Ui.label(context, if (entry.fromMac) "Mac'te videodan" else entry.film?.let { if (it.filmed) "Bu telefonda çekilen video" else it.original ?: "Galerideki video" } ?: "Bu telefonda çekilen fotoğraflar", 15f))
+                row("Kaynak", Ui.label(context, if (entry.ready) "Uygulamayla geldi" else if (entry.fromMac) "Mac'te videodan" else entry.film?.let { if (it.filmed) "Bu telefonda çekilen video" else it.original ?: "Galerideki video" } ?: "Bu telefonda çekilen fotoğraflar", 15f))
                 entry.film?.let { row("Video", Ui.label(context, "${Ui.clock(it.seconds)} · ${it.width} × ${it.height}", 15f)) }
                 row("Klasör", Ui.label(context, entry.folder.name, 15f))
                 row("Diskte", size, last = true)
@@ -65,7 +65,7 @@ class DetailsSheet(private val context: Context, entry: AvatarLibrary.Entry) {
                 timings?.let { addView(Ui.label(context, Ui.duration(it.seconds), 17f, bold = true)) }
             }, below(24))
             if (timings == null) {
-                addView(Ui.label(context, "Bu avatarın süreleri yok: süreler kaydedilmeye başlamadan önce yapılmış. Yeniden oluşturulursa kaydedilir.", 14.5f, Ui.secondary(context))
+                addView(Ui.label(context, if (entry.ready) "Bu avatar uygulamayla hazır geldi, üretim süreleri yok." else "Bu avatarın süreleri yok: süreler kaydedilmeye başlamadan önce yapılmış. Yeniden oluşturulursa kaydedilir.", 14.5f, Ui.secondary(context))
                     .apply { setLineSpacing(0f, 1.2f) }, below(10))
             } else {
                 addView(block().apply { setPadding(Ui.dp(context, 14), Ui.dp(context, 12), Ui.dp(context, 14), Ui.dp(context, 12)); table(timings) }, below(10))

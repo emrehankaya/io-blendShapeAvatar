@@ -39,6 +39,11 @@ class FaceInputs {
 
     @Volatile var sway = true                       // the camera turns slowly round the head while nothing else moves it
     @Volatile var manualYaw = 0f                    // degrees, added to the camera's turn
+    val orbit = OrbitCamera()                       // the camera led round him by hand
+    /** The body's controls that are not at rest (BodyGuide's names to a weight, -1 to 1), as the face's shapes are weights. */
+    @Volatile var body: Map<String, Float> = emptyMap()
+    /** What the body does by itself. */
+    @Volatile var bodyMotion = BodyMotion()
     /** The head turned on the neck by hand (yaw, pitch, roll in degrees), added to the person's own while the camera follows them. */
     @Volatile var manualHead = floatArrayOf(0f, 0f, 0f)
     @Volatile var followHead = true                 // the person's head turns the avatar's head (not the camera)

@@ -48,12 +48,35 @@ class HomeScreen(
 ) : ScrollView(context) {
     private var avatarView: AvatarView? = null
     private var preparing = false
+    private var arriving: Pair<Int, Int>? = null         // the avatars that come with the app are being laid out: so many of so many
+    private val arrivingWords = Ui.label(context, "", 15f, Ui.secondary(context))
     private val gutter = Ui.dp(context, 20)
     private val inputs = FaceInputs()                   // the avatar waits, looking about (the shared controller's idle life)
 
     init {
         setBackgroundColor(Ui.background(context))
         isFillViewport = true
+        // The avatars that come with the app are laid out first, once; then the list is what it is.
+        val waiting = library.readyWaiting().size
+        if (waiting > 0) {
+            arriving = 0 to waiting
+            rebuild()
+            thread {
+                library.bringReady { done, all -> post { arrivingWords.text = arrivingText(done, all) } }
+                post {
+                    arriving = null
+                    library.reload()
+                    settle()
+                }
+            }
+        } else settle()
+    }
+
+    private fun arrivingText(done: Int, all: Int) = "Hazır avatarlar yerleştiriliyor… ${minOf(done + 1, all)}/$all"
+
+    /** The list as it is, and the small pictures that are missing. */
+    private fun settle() {
+        if (left) return
         rebuild()
         // Avatars made before the row of avatars existed get their small pictures first; the live
         // avatar waits meanwhile (one drawing engine at a time).
@@ -72,15 +95,24 @@ class HomeScreen(
         }
     }
 
+    private var left = false
+
     /** Stops drawing and frees the engine; call when the screen is left. */
     fun close() {
+        left = true
+        stopDrawing()
+    }
+
+    private fun stopDrawing() {
         avatarView?.shutdown()
         avatarView = null
     }
 
     private fun rebuild() {
-        close()
+        if (left) return
+        stopDrawing()
         removeAllViews()
+        arriving?.let { return addView(arrivingState(it)) }
         val current = library.current
         addView(if (current?.avatar != null) content(current, current.avatar) else emptyState())
     }
@@ -297,15 +329,30 @@ class HomeScreen(
     private fun confirmDelete(entry: AvatarLibrary.Entry) {
         AlertDialog.Builder(context)
             .setTitle(if (entry.avatar != null) "Bu avatar silinsin mi?" else "Bu çekim silinsin mi?")
-            .setMessage(if (entry.fromMac) "${entry.title} avatarı bu telefondan silinir; Mac'teki kalır."
+            .setMessage(if (entry.ready) "${entry.title} avatarı bu telefondan silinir. Geri gelmesi için uygulamanın yeniden yüklenmesi gerekir."
+                else if (entry.fromMac) "${entry.title} avatarı bu telefondan silinir; Mac'teki kalır."
                 else "${Ui.day(entry.date)} tarihli çekimin " + (if (entry.film != null) "videosu" else "fotoğrafları") + (if (entry.avatar != null) " ve avatarı" else "") + " bu telefondan silinir. Geri alınamaz.")
             .setPositiveButton("Sil") { _, _ ->
-                close()                 // nothing may be drawing from the folder that is about to go
+                stopDrawing()           // nothing may be drawing from the folder that is about to go
                 library.delete(entry)
                 rebuild()
             }
             .setNegativeButton("Vazgeç", null)
             .show()
+    }
+
+    /** The first start: the avatars that come with the app are on their way. */
+    private fun arrivingState(so: Pair<Int, Int>): View = column().apply {
+        addView(header())
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, Ui.dp(context, 96))
+            addView(ProgressBar(context), LinearLayout.LayoutParams(Ui.dp(context, 40), Ui.dp(context, 40)))
+            arrivingWords.text = arrivingText(so.first, so.second)
+            (arrivingWords.parent as? android.view.ViewGroup)?.removeView(arrivingWords)
+            addView(arrivingWords, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = Ui.dp(context, 16) })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
 
     /** No avatar yet: an invitation. */

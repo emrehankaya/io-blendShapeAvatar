@@ -24,15 +24,16 @@ private fun percent(value: Double) = "${Math.round(value * 100)}%"
  * strongly the feeling shows, the waiting as it plays, and a switch to see the avatar without any of it. The Mac and
  * iPhone apps' MoodCard.swift.
  */
-class MoodCard(context: Context, private val inputs: FaceInputs) : Card(context, "Duygu", Icon.Kind.MASKS) {
-    private var mood = inputs.mood ?: Mood.NEUTRAL
-    private var alive = inputs.mood != null
+class MoodCard(context: Context, private val studio: StudioModel) : Card(context, "Duygu", Icon.Kind.MASKS) {
+    private val mood get() = studio.feeling.mood
+    private val alive get() = studio.feeling.alive
     private val tiles = LinearLayout(context)
     private val dot = View(context)
     private val name = Ui.label(context, "", 15f, bold = true)
     private val words = note()
     private val sliders: List<SliderRow>
-    private val idle = IdleSection(context, inputs)
+    private val idle = IdleSection(context, studio.inputs)
+    private val life: ToggleRow
 
     init {
         line(tiles, 12)
@@ -43,38 +44,35 @@ class MoodCard(context: Context, private val inputs: FaceInputs) : Card(context,
         }, 12)
         line(words, 5)
         sliders = listOf(
-            line(SliderRow(context, "Şiddet", 0.0, 1.0, inputs.moodIntensity.toDouble(), ::percent,
-                "İfadenin ne kadar güçlü olacağı. Canlılık (nefes, bakışlar) her şiddette sürer.") { inputs.moodIntensity = it.toFloat(); apply() }, 6),
-            line(SliderRow(context, "Geçiş süresi", 0.25, 3.0, inputs.moodPace.toDouble(), { "%.2f×".format(java.util.Locale.US, it) },
-                "Bir duygudan ötekine geçişin ne kadar sürdüğü. 1×: şaşkınlıkta kaşlar 0,7 sn, üzüntüde ağız 3 sn; 2×: iki katı.") { inputs.moodPace = it.toFloat(); apply() }, 0),
-            line(SliderRow(context, "Gürültü", 0.0, 2.0, inputs.moodNoise.toDouble(), ::percent,
+            line(SliderRow(context, "Şiddet", 0.0, 1.0, studio.feeling.intensity, ::percent,
+                "İfadenin ne kadar güçlü olacağı. Canlılık (nefes, bakışlar) her şiddette sürer.") { studio.feeling = studio.feeling.copy(intensity = it) }, 6),
+            line(SliderRow(context, "Geçiş süresi", 0.25, 3.0, studio.feeling.pace, { "%.2f×".format(java.util.Locale.US, it) },
+                "Bir duygudan ötekine geçişin ne kadar sürdüğü. 1×: şaşkınlıkta kaşlar 0,7 sn, üzüntüde ağız 3 sn; 2×: iki katı. Bir sonraki değişimde geçerli olur. Avatarın üstündeki şeritten seçilen duygu bu sürenin yarısında gelir.") { studio.feeling = studio.feeling.copy(pace = it) }, 0),
+            line(SliderRow(context, "Gürültü", 0.0, 2.0, studio.feeling.noise, ::percent,
                 "Geçişin ne kadar düzensiz olduğu: yüzün her bölümü ve her şekil kendi gecikmesi ve hızıyla gelir, yolda duraksar ve dalgalanır, bir yan biraz geride kalır; vardıktan sonra ifade de daha çok kıpırdar. %0: pürüzsüz ve sıralı.") {
-                inputs.moodNoise = it.toFloat(); apply() }, 0),
+                studio.feeling = studio.feeling.copy(noise = it) }, 0),
         )
         line(idle, 6)
-        line(ToggleRow(context, "Bekleme ve duygu", "Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.",
-            alive) { alive = it; apply(); show() }, 8)
-        apply()
+        life = line(ToggleRow(context, "Bekleme ve duygu", "Kapalı: yüz yalnız konuşma ve göz kırpmayla oynar, baş durur (önceki davranış). Açık: seçilen duygu ve bekleme eklenir: bakışlar, doğal göz kırpma, yüzün küçük anları ve baş hareketi. Konuşurken bakış size döner, baş konuşmanın hareketine geçer; çene ve dudakları konuşma yönetir.",
+            alive) { studio.feeling = studio.feeling.copy(alive = it) }, 8)
         show()
     }
 
-    private fun apply() {
-        inputs.mood = if (alive) mood else null
-        inputs.moodStamp += 1
-    }
-
-    private fun show() {
+    /** The feeling as it is now, wherever it was set. */
+    fun show() {
         tiles.removeAllViews()
         for ((i, m) in Mood.entries.withIndex()) {
             tiles.addView(MoodTile(context, m, alive && m == mood).apply {
-                setOnClickListener { mood = m; alive = true; apply(); show() }
+                setOnClickListener { studio.feeling = studio.feeling.copy(mood = m, alive = true, quick = false) }
             }, LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = Ui.dp(context, 6) })
         }
         dot.background = Ui.rounded(if (alive) mood.tint else Ui.faint(context), Ui.dp(context, 4).toFloat())
         name.text = if (alive) "${mood.title} · ${mood.turkish}" else "Kapalı"
         words.text = if (alive) mood.note else "Yalnız konuşma ve göz kırpma; yüz konuşmadığında hareketsiz durur."
         sliders.forEachIndexed { i, row -> row.isEnabled = alive && (i > 0 || mood != Mood.NEUTRAL) }
-        idle.mood = mood
+        sliders[0].value = studio.feeling.intensity
+        life.isOn = alive
+        if (idle.mood != mood) idle.mood = mood
         idle.visibility = if (alive) View.VISIBLE else View.GONE
     }
 

@@ -103,7 +103,7 @@ class SliderRow(
     context: Context,
     label: String,
     private val from: Double,
-    private val to: Double,
+    private var to: Double,
     value: Double,
     private val shown: (Double) -> String,
     tip: String = "",
@@ -147,6 +147,13 @@ class SliderRow(
         addView(TipLabel(context, label, tip), LayoutParams(Ui.dp(context, 112), WRAP_CONTENT))
         addView(bar, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(number, LayoutParams(Ui.dp(context, 60), WRAP_CONTENT))
+    }
+
+    /** Another end of the range; the value stays, within it. */
+    fun upTo(most: Double) {
+        if (most == to) return
+        to = most
+        value = current
     }
 
     /** The colour of the slider's filled part. */

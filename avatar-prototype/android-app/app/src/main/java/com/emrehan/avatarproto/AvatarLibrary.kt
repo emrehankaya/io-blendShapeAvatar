@@ -3,6 +3,7 @@ package com.emrehan.avatarproto
 import android.content.Context
 import android.graphics.Bitmap
 import com.emrehan.avatarproto.ui.Ui
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
@@ -20,14 +21,15 @@ import java.util.Locale
 class AvatarLibrary(private val context: Context, val root: File) {
     /** One capture session, with or without a finished avatar. */
     class Entry(val folder: File, val date: Date, val photos: List<File>, val avatar: File?, val thumbnail: File?, val name: String? = null,
-                val film: FilmInfo? = null) {      // the video it is made from (since 21 December 2026; photographed before)
+                val film: FilmInfo? = null,        // the video it is made from (since 21 December 2026; photographed before)
+                val ready: Boolean = false) {      // it came with the app (bringReady)
         val id: String get() = folder.name
         val fromMac get() = folder.name.startsWith("mac_")
         /** What the entry is called: its name, or the day it was made. */
         val title: String get() = name ?: Ui.day(date)
         /** What stands for this entry in a list: the avatar's own picture, or the front photo until there is one. */
         val picture: File? get() = thumbnail ?: photos.firstOrNull() ?: film?.let { FilmInfo.poster(folder) }
-        val summary: String get() = if (fromMac) "Mac'te videodan · " + Ui.day(date)
+        val summary: String get() = if (ready) "Uygulamayla gelen avatar" else if (fromMac) "Mac'te videodan · " + Ui.day(date)
             else (if (name == null) "" else Ui.day(date) + " · ") +
                 (film?.let { (if (it.filmed) "telefonda çekilen videodan · " else "galerideki videodan · ") + Ui.clock(it.seconds) } ?: "${photos.size} fotoğraf")
     }
@@ -77,10 +79,11 @@ class AvatarLibrary(private val context: Context, val root: File) {
             }
             val photos = files.filter { it.name.endsWith(".jpg", ignoreCase = true) }.sortedBy { it.name }
             val film = FilmInfo.load(folder)
-            if (photos.isEmpty() && film == null) return@mapNotNull null
+            val info = info(folder)
+            if (photos.isEmpty() && film == null && !info.optBoolean("ready")) return@mapNotNull null
             val avatar = File(folder, "avatar").takeIf { File(it, "avatar.job").exists() }
             val date = runCatching { stamp.parse(folder.name.removePrefix("capture_")) }.getOrNull() ?: Date(folder.lastModified())
-            Entry(folder, date, photos, avatar, avatar?.let { File(it, "thumb.png") }?.takeIf { it.exists() }, named(info(folder)), film)
+            Entry(folder, date, photos, avatar, avatar?.let { File(it, "thumb.png") }?.takeIf { it.exists() }, named(info), film, info.optBoolean("ready"))
         }.sortedByDescending { it.date }
     }
 
@@ -91,7 +94,8 @@ class AvatarLibrary(private val context: Context, val root: File) {
         val avatar = File(folder, "avatar").takeIf { File(it, "avatar.job").exists() } ?: return null
         val info = info(folder)
         val made = runCatching { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(info.optString("created").take(19)) }.getOrNull()
-        return Entry(folder, made ?: Date(folder.lastModified()), emptyList(), avatar, File(avatar, "thumb.png").takeIf { it.exists() }, named(info) ?: folder.name.removePrefix("mac_"))
+        return Entry(folder, made ?: Date(folder.lastModified()), emptyList(), avatar, File(avatar, "thumb.png").takeIf { it.exists() }, named(info) ?: folder.name.removePrefix("mac_"),
+            ready = info.optBoolean("ready"))
     }
 
     /**
@@ -130,7 +134,60 @@ class AvatarLibrary(private val context: Context, val root: File) {
         reload()
     }
 
+    // ---- the avatars that come with the app
+
+    private var brought: Set<String>
+        get() = settings.getStringSet("readyBrought", null) ?: emptySet()
+        set(value) = settings.edit().putStringSet("readyBrought", value).apply()
+
+    /** Those that have not been laid out on this phone yet, in the order they have there (tools/ready_avatars.py; none in a build without them). */
+    fun readyWaiting(): List<String> {
+        val all = runCatching { context.assets.open(READY_LIST).use { JSONArray(it.reader().readText()) } }.getOrNull() ?: return emptyList()
+        val done = brought
+        return List(all.length()) { all.getString(it) }.filter { it !in done }
+    }
+
+    /**
+     * Lays the avatars that came with the app among the person's own, in the order they have there. Each one once: deleted, it does
+     * not come back. They take some seconds (45 MB each): from a thread of its own; `progress`: how many are done, of how many.
+     */
+    fun bringReady(progress: (Int, Int) -> Unit) = synchronized(READY_LIST) {
+        val waiting = readyWaiting()
+        val half = File(root, "ready_half")
+        for ((k, id) in waiting.withIndex()) {
+            progress(k, waiting.size)
+            val home = File(root, id)
+            try {
+                if (!home.exists()) {
+                    half.deleteRecursively()                // whole or not at all, should the app be closed meanwhile
+                    copyOut(id, half)
+                    if (!half.renameTo(home)) throw java.io.IOException("$home")
+                    if (id !in order) order = order + id
+                }
+                brought = brought + id
+            } catch (e: java.io.IOException) {
+                half.deleteRecursively()
+                android.util.Log.i("AvatarProto", "READY $id: ${e.message}")        // tried again at the next start
+            }
+        }
+        if (waiting.isNotEmpty()) android.util.Log.i("AvatarProto", "READY ${waiting.size} avatars laid out")
+    }
+
+    /** A folder of the package's assets, with what is in it. */
+    private fun copyOut(asset: String, to: File) {
+        val inside = context.assets.list(asset) ?: emptyArray()
+        if (inside.isEmpty()) {
+            context.assets.open(asset).use { input -> to.outputStream().use { input.copyTo(it, 1 shl 18) } }
+            return
+        }
+        to.mkdirs()
+        for (name in inside) copyOut("$asset/$name", File(to, name))
+    }
+
     companion object {
+        /** The ready avatars' order; their folders lie beside it in the package. */
+        const val READY_LIST = "list.json"
+
         /**
          * Draws the avatar's own small picture (resting face, from the front) and keeps it next to
          * the avatar as thumb.png. Uses the drawing engine off screen: nothing else may be drawing

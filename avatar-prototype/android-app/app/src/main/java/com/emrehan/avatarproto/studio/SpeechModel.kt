@@ -15,8 +15,8 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /**
- * The speech card's state (the Mac and iPhone apps' SpeechModel.swift): the clips, which network turns them into
- * blendshapes, what plays. The phones' speech code is the shared C++ (core/src/speech.cpp); Android has no other.
+ * The speech card's state (the Mac and iPhone apps' SpeechModel.swift): the clips, what
+ * plays. The phones' speech code is the shared C++ (core/src/speech.cpp); Android has no other.
  * Main thread only. volume 0 plays without sound; dump, when not empty, receives every take as a pack for
  * tools/compare_speech.py; stall: a streamed clip stops arriving for a second and a half, three seconds in.
  */
@@ -34,16 +34,8 @@ class SpeechModel(
         val closures: File? get() = File(wav.parentFile, "$id.closures.json").takeIf { it.exists() }
     }
 
-    /** Which network: the apps' own (README, "Yeni konuşma modeli: tcb3"), or one of the two before it, kept to hear and see them on the same clip and avatar. */
-    enum class Network(val title: String, val file: String, val note: String) {
-        CURRENT("Yeni ağ (tcb3)", "speech_model", "23 Aralık 2026'dan beri uygulamaların ağı; dudakları kendisi kapatır, 50 ms ileriyi duyar"),
-        DECEMBER("17 Aralık ağı", "speech_model_v2", "17–23 Aralık arasındaki ağ"),
-        PREVIOUS("İlk ağ (v1)", "speech_model_v1", "17 Aralık'a dek kullanılan ağ"),
-    }
-
     companion object {
         const val ENGINE = "Ortak C++"
-        const val ENGINE_NOTE = "core/src/speech.cpp: iPhone ve Mac'in de çalıştırdığı kod"
 
         /** A WAV's length from its header, or 0. */
         fun length(wav: File): Double = runCatching {
@@ -64,17 +56,15 @@ class SpeechModel(
             }
         }.getOrDefault(0.0)
 
-        /** The words and weights of a clip, worked out by the shared C++ with a network. info: see native.cpp (7 values). */
-        fun take(res: String, network: Network, wav: File, closures: File?, dump: String, info: DoubleArray): Take? =
-            Native.speechFromWav("$res/${network.file}.pack", wav.absolutePath, closures?.absolutePath ?: "", "$res/blendshapes.txt", "$res/rig.txt",
-                "$res/${network.file}.txt", dump, info)?.let { Take(it, info[0].toInt(), info[1].toInt()) }
+        /** The words and weights of a clip, worked out by the shared C++ (speech_model.pack and its settings). info: see native.cpp (7 values). */
+        fun take(res: String, wav: File, closures: File?, dump: String, info: DoubleArray): Take? =
+            Native.speechFromWav("$res/speech_model.pack", wav.absolutePath, closures?.absolutePath ?: "", "$res/blendshapes.txt", "$res/rig.txt",
+                "$res/speech_model.txt", dump, info)?.let { Take(it, info[0].toInt(), info[1].toInt()) }
     }
 
     /** Something the screen shows has changed. */
     var onChange: () -> Unit = {}
-    var network = Network.CURRENT
-        set(value) { field = value; takes.clear(); onChange() }
-    /** The clip is handed over piece by piece, as a voice service would send it; always with today's network. */
+    /** The clip is handed over piece by piece, as a voice service would send it. */
     var streamed = false
         set(value) { if (field != value) { field = value; stop(); problem = null; onChange() } }
     /** One's own sounds first, then the sample clips. */
@@ -86,6 +76,9 @@ class SpeechModel(
     var playing: Clip? = null
         private set
     var preparing: Clip? = null
+        private set
+    /** Counted up as a sound begins to be heard. */
+    var begun = 0
         private set
     var problem: String? = null
         private set
@@ -113,7 +106,7 @@ class SpeechModel(
     fun add(file: File) {
         val clip = Clip(file.nameWithoutExtension, file, length(file))
         clips = listOf(clip) + clips.filter { it.id != clip.id }
-        takes.remove(network.name + clip.id)
+        takes.remove(clip.id)
         play(clip)
     }
 
@@ -136,17 +129,15 @@ class SpeechModel(
         val turn = asked
         onChange()
         if (streamed) return playStream(clip, turn)
-        val key = network.name + clip.id
-        val network = network
-        val known = takes[key]
+        val known = takes[clip.id]
         thread(name = "speech-take") {
             val info = DoubleArray(7)
             val began = System.nanoTime()
             val rate = IntArray(1)
-            val take = known?.first ?: take(res, network, clip.wav, clip.closures, dump, info)
+            val take = known?.first ?: take(res, clip.wav, clip.closures, dump, info)
             val samples = known?.second ?: take?.let { Native.wavSamples(clip.wav.absolutePath, rate) }
-            if (known == null && take != null) Log.i("AvatarProto", "SPEECH %s (%s): %.2f s ses, %d kare, çene kazancı %.3f, %d kapanma; mel %.0f ms, model %.0f ms, toplam %.0f ms".format(
-                clip.id, network.title, info[6], take.count, info[2], info[3].toInt(), info[4] * 1000, info[5] * 1000, (System.nanoTime() - began) / 1e6))
+            if (known == null && take != null) Log.i("AvatarProto", "SPEECH %s: %.2f s ses, %d kare, çene kazancı %.3f, %d kapanma; mel %.0f ms, model %.0f ms, toplam %.0f ms".format(
+                clip.id, info[6], take.count, info[2], info[3].toInt(), info[4] * 1000, info[5] * 1000, (System.nanoTime() - began) / 1e6))
             main.post {
                 if (closed || turn != asked) return@post
                 preparing = null
@@ -156,7 +147,7 @@ class SpeechModel(
                     return@post onChange()
                 }
                 if (known == null) {
-                    takes[key] = take to samples
+                    takes[clip.id] = take to samples
                     rates[clip.id] = rate[0]
                     lastTiming = "%d kare, mel %.0f ms, model %.0f ms".format(take.count, info[4] * 1000, info[5] * 1000)
                 }
@@ -165,6 +156,7 @@ class SpeechModel(
                 inputs.speech = Speech(take, sound)
                 sound.play()
                 playing = clip
+                begun += 1
                 onChange()
             }
         }
@@ -194,6 +186,7 @@ class SpeechModel(
                 streamer = sender
                 inputs.stream = player
                 playing = clip
+                begun += 1
                 Log.i("AvatarProto", "STREAM %s: %.2f s of sound in pieces; frames trail the sound by %.2f s".format(clip.id, streamLength, source.lookahead))
                 sender.start(samples, rate[0], source, player, stallAt = if (stall) 3.0 else null)
                 onChange()

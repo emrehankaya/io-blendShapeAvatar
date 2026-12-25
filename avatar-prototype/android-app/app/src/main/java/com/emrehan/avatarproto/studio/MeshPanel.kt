@@ -49,6 +49,8 @@ class MeshPanel(context: Context, private val studio: StudioModel, private val s
     }
 
     fun show() {
+        // With his whole body in the picture the feet stand down here: the mesh, unless it is shown, is in the filters' menu then.
+        visibility = if (studio.bodyView == BodyView.OFF || studio.meshView != MeshView.OFF) View.VISIBLE else View.GONE
         pills.removeAllViews()
         for (item in MeshView.entries) {
             val on = item == studio.meshView
