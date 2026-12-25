@@ -6353,6 +6353,10 @@ ${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8
 - **Giysiler** (`garments.py`, `cloth.cpp`). Tişört ve kot parçalardan dikilir ve bedenin üzerine hesapla düşürülür. Blender'ın kendi kumaş
   hesabı dikişlerde yırttığı için hesap `cloth.cpp`'de. Her duruşta (kol kalkık, diz bükük…) yeniden hesaplanan kumaş
   32 kıvrım şekli olarak saklanır ve o eklemin ağırlığıyla açılır.
+- **Kumaş** (`filament_renderer/cloth.h`, 25 Aralık 2026). Kıvrımlar kumaşın dururken nasıl yattığını söyler; bunun üzerine tişört ve paçalar yaklaşık 2000 düğümle
+  her karede hesaplanır: yerine yayla bağlıdır (etekte gevşek, omuzda sıkı), komşusundan fazla uzaklaşamaz, bedene, ellere, kollara ve ayakkabıya giremez.
+  Ayakkabının ve bağcıkların doldurduğu hacim yüklenirken 4 mm'lik bir ızgaraya çıkarılır. Bir eklemin kıvrım şekilleri arasında ağırlık düz geçer (`Body::folded`).
+- **Kolların yeri** (`filament_renderer/arm_room.h`). Hangi hareket ya da elle verilen değer olursa olsun el ve ön kol kumaşın 7 mm dışında tutulur; gereken açı omuzdan verilir.
 - **Kumaşın iç içe geçmesi.** Kot, tişörtün altında kalan yerinde gözden 5 cm'ye kadar geri itilir (`materials/body.mat`).
 - **Yerleştirme** (`filament_renderer/body.h`, `fit`). Beden, kişinin boynuna ve omuzlarına göre taşınıp ölçeklenir. Ellerin rengi kafanın cildinden alınır.
 - **Görünüm.** İş dosyasında `body <klasör>` ve `shot face|half|whole [kat]`. `body` satırı yoksa çizim eskisiyle aynıdır.
@@ -6370,6 +6374,9 @@ Kaydedilmiş insan hareketi (mocap) kullanılmadı. `filament_renderer/body_move
   kökü yerinde kalacak şekilde çözülür. Bacak geriye açılma sınırına dayanınca leğen kemiği eksik kalan kadar öne eğilir.
   Eklem açıları ders kitaplarındaki normal yürüyüş değerlerine göre ayarlandı (diz, ayak yerden kalkarken yaklaşık 32°, savrulurken 55°).
   Tam uzayan bacağın indirdiği kalça yavaşça geri kalkar (`sag`); havadaki bacak kalçayı aşağı çekmez.
+- **Kendiliğinden olanlar** (`alive` açıkken; `BodyMover::lives`). Her adımın boyu, kol salınımı ve gövde dönüşü biraz değişir; kollar hızlanınca geride kalır, durunca sallanır;
+  başını arada başka yere çevirir; her duruşta ayakları başka yere gelir. Beklerken `aside` türündeki hareketlerden biri gelir (`gevset kavustur saat nefes`).
+  Rastgelelik her açılışta aynı diziyi izler, testler tekrarlanabilir.
 - **Klavye.** Mac uygulamasında W A S D resme göre yön, ⇧ hızlı, boşluk zıplama (`mac-app/Sources/GameKeys.swift`); düğmeler de durur.
   Tuşlar harfe değil klavyedeki yere bağlıdır; yazı yazarken ya da pencere önde değilken çalışmaz. Bırakınca baktığı yönde kalır, kamera
   onunla gider. Yürürken zıplayınca arkadaki ayağını toplar ve ileri sıçrar.
@@ -6378,13 +6385,14 @@ Kaydedilmiş insan hareketi (mocap) kullanılmadı. `filament_renderer/body_move
   ve "Ortaya dön" de götürüldüğü yerden eşyanın çevresini dolaşarak gelir (`Ground::round`).
 - **Zıplama.** Çömelme, kolların savrulması, serbest düşüş yasasıyla uçuş, dizlerle karşılama, doğrulma.
 - **Jestler.** `salla goster omuz say begen tamam dusun alkis parmaklar`. Yürürken de yapılır.
-- **Konuşma.** Ses çalarken eller ve gövde eşlik eder (`talk`, 0–1). Hangi kelimede ne yapacağını sesten çıkarmaz; 18 saniyelik bir döngüdür.
+- **Konuşma.** Ses çalarken eller ve gövde eşlik eder (`talk`, 0–1). Hangi kelimede ne yapacağını sesten çıkarmaz; 18 saniyelik klibin yedi parçası rastgele sırayla, sağ ya da sol elle, değişen hız ve büyüklükte gelir.
 - **Elle verilen ağırlıklar** üstüne eklenir; elle tutulan kol ya da eli hareketler oynatmaz.
 - **Kamera.** Tam boyda yerinde durup ona döner; Yarım ve Yüz görünümünde onunla gider.
 - **İş dosyası.** `move <yürü 0|1> <hız> <adım> <zıplama sayısı> <yükseklik> <ortaya dönüş sayısı> <saniye> [<canlı 0|1> <konuşma 0–1> <jest|-> <jest sayısı> [<sağa> <ileri>]]`;
   `frame` satırından önce.
 - **Denetim.** `filament_renderer/motion_cli assets/core/body [çıktı.csv] [canlı.csv] [mekan.place ...]` çizim yapmadan 86 saniyelik denemeyi ölçer: hareketsiz
-  duruşla, jest ve konuşmayla, tuşlarla boş zeminde ve verilen her mekânda; `tests/run.py --only "body:"` sınırlarla karşılaştırır.
+  duruşla, jest ve konuşmayla, tuşlarla boş zeminde ve verilen her mekânda. `motion_cli assets/core/body clothes` ellerin kıyafete girip girmediğini ölçer.
+  `tests/run.py --only "body:"` ikisini de sınırlarla karşılaştırır.
 
 ### Mekanlar
 

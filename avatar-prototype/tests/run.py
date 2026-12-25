@@ -1240,6 +1240,8 @@ def body_motion(report: Report):
         report.at_most(called + "he leaves the room he has: farthest from the middle", got[how + "farthest_m"], 2.95, " m")
         report.at_most(called + "largest weight", got[how + "largest_weight"], 1)
         report.at_most(called + "a joint's weight jumps between two pictures by", got[how + "largest_step_of_a_weight"], 0.2)
+        # (5 degrees where only the hands went over softly from one part of the talking to the next: seen as a stutter, 25 Dec 2026.)
+        report.at_most(called + "the head's turning changes between two pictures by", got[how + "largest_step_of_the_head_degrees"], 1.2, " degrees")
     # The same time led about with the keys, over an empty ground and over each place's: held for 1.3 s each, turning on the spot,
     # at a walk and at a run, against walls and furniture, every fourth time with a jump. (In the sharpest turns the edge of a
     # sole dips in for a picture or two.)
@@ -1259,6 +1261,28 @@ def body_motion(report: Report):
     report.at_least("each moves its own finger by", got["finger_moves_at_least_mm"], 5, " mm")
     report.at_most("and every other finger by", got["other_fingers_go_along_mm"], 0.001, " mm")
     report.at_most("largest weight left once he is back and standing", got["left_at_the_end"], 0.02)
+
+
+@check("files", "body: no hand in the clothes, and the clothes swing without a jump, standing, walking, turning, talking, jumping and in every gesture")
+def body_clothes(report: Report):
+    folder = need(ROOT / "assets/core/body/body.txt").parent
+    filament = need(ROOT / "assets/filament/filament/include").parent
+    program = WORK / "motion_cli_clothes"
+    built = run(["clang++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-isystem", filament / "include", ROOT / "filament_renderer/motion_cli.cpp", "-o", program,
+                 "-L" + str(filament / "lib/arm64"), "-lutils"])
+    if built.returncode:
+        raise Failure(built.stderr.strip()[-600:])
+    done = run([program, folder, "clothes"])
+    if done.returncode:
+        raise Failure(f"motion_cli failed: {done.stderr.strip()}")
+    got = {line.split()[0]: float(line.split()[1]) for line in done.stdout.splitlines()}
+    # (before 25 Dec 2026 the hands were up to 5 cm in the trousers and the shirt, in nearly every picture, even standing still)
+    for how in ("standing", "walking_60", "walking_115", "walking_175", "turning", "talking", "jumping", "gestures"):
+        called = how.replace("_", " at ").replace("at 60", "at 0.60 m/s").replace("at 115", "at 1.15 m/s").replace("at 175", "at 1.75 m/s")
+        report.at_most(f"{called}: a hand or a forearm is in the clothes by", got[f"clothes_{how}_hand_in_mm"], 12, " mm")
+        report.at_most(f"{called}: pictures with a hand in them", got[f"clothes_{how}_pictures_with_a_hand_in_percent"], 5, " %")
+        report.at_most(f"{called}: a point of the clothes goes from one picture to the next, beside its joint", got[f"clothes_{how}_moves_at_most_mm_a_picture"], 40, " mm")
+    report.at_most("the body and its clothes, worked out for a picture (this Mac)", got["clothes_and_body_ms_a_picture"], 8, " ms")
 
 
 @check("files", "places: every 3D place is whole, nothing stands where he walks, and it is drawn with him in it")
@@ -1309,22 +1333,22 @@ def places(report: Report):
             report.at_least(f"{name}: the picture's detail (spread of its brightness)", float(pictures[name].std()), 12)
             report.at_most(f"{name}: of it burnt out", float((pictures[name].min(2) > 250).mean()) * 100, 12, " %")
     # Two pictures of a place that differ in one thing, without the look's tone mapping: that takes a little off a colour when the
-    # weakest one grows, which is no light taken away. Its edges are smoothed afterwards, so what counts is the average of 7 x 7 pixels.
-    def drawn(name: str, *extra: str) -> np.ndarray:
+    # weakest one grows, which is no light taken away. Its edges are smoothed afterwards, so what counts is the average of 14 x 14 of 320 pixels.
+    def drawn(name: str, *extra: str, side: int = 160) -> np.ndarray:
         job, out = WORK / f"place_{name}_part.job", WORK / f"place_{name}_part.rgba"
         text = (WORK / f"place_{name}.job").read_text()
         if "\nlook pbrNeutral " not in text:
             raise Failure(f"{name}: the job has no look line to change")
-        job.write_text(text.replace("\nlook pbrNeutral ", "\nlook linear ").replace("\nframe ", "\n" + "".join(line + "\n" for line in extra) + "frame ", 1))
+        job.write_text(text.replace("\nlook pbrNeutral ", "\nlook linear ").replace("\nsize 160 160\n", f"\nsize {side} {side}\n").replace("\nframe ", "\n" + "".join(line + "\n" for line in extra) + "frame ", 1))
         done = run([binary, job, out])
         if done.returncode != 0:
             raise Failure(f"{name}: not drawn with {extra}: {(done.stdout + done.stderr).strip()[-300:]}")
-        picture = np.fromfile(out, np.uint8).reshape(160, 160, 4)[..., :3].astype(float)
+        picture = np.fromfile(out, np.uint8).reshape(side, side, 4)[..., :3].astype(float)
         out.unlink()
         return picture
 
     def spread_out(picture: np.ndarray) -> np.ndarray:
-        rows = np.lib.stride_tricks.sliding_window_view(picture, (7, 7), axis=(0, 1))
+        rows = np.lib.stride_tricks.sliding_window_view(picture, (14, 14), axis=(0, 1))
         return rows.mean((-1, -2))
 
     matt = {name: drawn(name, "shine 0") for name in pictures}
@@ -1374,7 +1398,9 @@ def places(report: Report):
         if name in pictures:
             more = drawn(name) - matt[name]
             report.at_least(f"{name}: its shine is seen: most it adds to a pixel", float(more.max()), 8)
-            report.at_most(f"{name}: its shine takes light away nowhere: most", float(-spread_out(more).min()), 3)
+            # Twice as large: at 160 the smoothing of the edge of a white shoe on a dark street passed for light taken away (3.6; here 0.3).
+            large = drawn(name, side=320) - drawn(name, "shine 0", side=320)
+            report.at_most(f"{name}: its shine takes light away nowhere: most", float(-spread_out(large).min()), 3)
             report.at_most(f"{name}: and is no veil over everything: added on the average", float(more.mean()), 25)
     shown = sorted(pictures)
     alike = [f"{a}/{b}" for i, a in enumerate(shown) for b in shown[i + 1:] if np.abs(pictures[a] - pictures[b]).mean() < 10]

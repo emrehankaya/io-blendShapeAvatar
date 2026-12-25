@@ -2,6 +2,7 @@
 #include "skin_surface.h"
 #include "body.h"
 #include "body_motion.h"
+#include "cloth.h"
 #include "../core/src/caught.h"
 
 #include <filament/Camera.h>
@@ -1170,33 +1171,16 @@ struct Renderer::Impl {
     // The clothes' folds (Body::shapes) are worked out here and handed over as the clothes' own points: added up by the graphics chip, all 32 at
     // every corner in every picture, they took four fifths of a phone's time for corners (24 Dec 2026).
     VertexBuffer* bodyVertices = nullptr;
+    std::unique_ptr<Cloth> cloth;                // how they hang and swing (cloth.h)
     std::vector<float3> clothNormals;            // of the clothes' points, without folds
     std::vector<quatf> clothFrames;
-    std::vector<float> clothFolds;
 
-    void foldBody(const std::vector<float>& folds) {
+    // seconds: since the last picture (0: he is put into a pose, and the cloth lies still).
+    void foldBody(const std::vector<Body::Placed>& placed, float seconds) {
         const size_t n = clothNormals.size();
-        if (!n || !bodyVertices) return;
-        // He is never quite still while he breathes; a change that moves no cloth by a tenth of a millimetre waits for the next.
-        if (clothFolds.size() == folds.size()) {
-            float most = 0;
-            for (size_t k = 0; k < folds.size(); k++) most = std::fmax(most, std::fabs(folds[k] - clothFolds[k]));
-            if (most < 0.0015f) return;
-        }
-        clothFolds = folds;
-        const Body& b = *body;
-        auto* points = new std::vector<float3>(b.points.begin(), b.points.begin() + n);
-        std::vector<float3> facing(clothNormals);
-        for (size_t k = 0; k < folds.size() && k < b.shapes.size(); k++) {
-            const float w = folds[k], by = w * b.foldMost / 32767.0f, turn = w / 32767.0f;
-            if (std::fabs(w) < 1e-4f) continue;
-            const int16_t* from = b.folds.data() + k * b.foldPoints * 6;
-            float* p = &(*points)[0].x;
-            float* f = &facing[0].x;
-            const float* rest = &clothNormals[0].x;
-            for (size_t i = 0; i < n; i++, from += 6, p += 3, f += 3, rest += 3)
-                for (int c = 0; c < 3; c++) { p[c] += by * from[c]; f[c] += turn * from[3 + c] - w * rest[c]; }
-        }
+        if (!n || !bodyVertices || !cloth->advance(placed, body->folded(placed), seconds)) return;
+        auto* points = new std::vector<float3>(cloth->points);
+        const std::vector<float3>& facing = cloth->normals;
         auto* frames = new std::vector<quatf>(n);
         for (size_t i = 0; i < n; i++) {
             // The frame turned the shortest way from the old normal to the new one.
@@ -1352,7 +1336,7 @@ struct Renderer::Impl {
         bodyVertices = vb;
         clothNormals.assign(b.normals.begin(), b.normals.begin() + (b.shapes.empty() ? 0 : std::min(b.foldPoints, n)));
         clothFrames.assign(bodyFrames.begin(), bodyFrames.begin() + clothNormals.size());
-        clothFolds.clear();
+        cloth = std::make_unique<Cloth>(b);
         RenderableManager::Builder shape(1);
         shape.boundingBox(bodyReach()).culling(false).castShadows(true).receiveShadows(true)
                 .skinning(still.size(), still.data())
@@ -1826,14 +1810,14 @@ struct Renderer::Impl {
     std::vector<utils::Entity> floors;                                   // the place's, among its pieces
     Box underHim() const { return Box{{stood.x, 0.0f, stood.z}, {0.8f, 0.01f, 0.8f}}; }       // (a place's heights are from its floor)
 
-    void poseBody() {
+    void poseBody(float seconds = 0) {
         if (!body) return;
         const std::vector<Body::Placed> placed = body->pose(bodyWeights);
         std::vector<RenderableManager::Bone> now(placed.size());
         for (size_t i = 0; i < placed.size(); i++) { now[i].unitQuaternion = placed[i].turn; now[i].translation = placed[i].move; }
         auto& manager = engine->getRenderableManager();
         manager.setBones(manager.getInstance(bodyEntity), now.data(), now.size());
-        if (!clothNormals.empty()) foldBody(body->folded(placed));
+        if (!clothNormals.empty()) foldBody(placed, seconds);
         chest = placed[(size_t) body->chest];
         placeHead();
         shadePlace(placed);
@@ -3104,8 +3088,9 @@ void Renderer::moveBody(const BodyMotion& wanted, const float* weights, size_t c
     const float y = s.yaw * (float) M_PI / 180.0f, c = std::cos(y), n = std::sin(y);
     here.steer[0] = wanted.steer[0] * c - wanted.steer[1] * n;
     here.steer[1] = -wanted.steer[0] * n - wanted.steer[1] * c;
-    const std::vector<float> now = s.mover->advance(here, std::vector<float>(weights, weights + count), seconds);
-    setBodyWeights(now.data(), now.size());
+    s.bodyWeights = s.mover->advance(here, std::vector<float>(weights, weights + count), seconds);
+    s.bodyWeights.resize(s.body->controls.size(), 0.0f);
+    s.poseBody(seconds);                        // (also when no joint has moved: the clothes swing on)
     for (int k = 0; k < 3; k++) head[k] = s.mover->head[k];
     const float follow[4] = {s.mover->focus[0], s.mover->focus[1], s.mover->room, s.mover->led};
     if (!std::equal(follow, follow + 4, s.followed)) {

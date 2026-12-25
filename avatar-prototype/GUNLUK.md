@@ -671,6 +671,14 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Telefonlarda ilk kart artık "Konuşma", ardından "Duygu" (kullanıcının isteği). Mac'in sırası değişmedi.
 - Uygulamalarda yalnız yeni konuşma ağı (tcb3) kaldı (kullanıcının kararı): "17 Aralık ağı" ve "İlk ağ" seçenekleri ile dosyaları üç uygulamadan çıkarıldı.
   - Dosyaların asılları projede duruyor; bir test ve eski–yeni karşılaştırma videosu onları kullanıyor.
+- Hareketler ve kıyafetler gerçekçileştirildi (kullanıcı yürüyüşü ve hareketleri bayat, ellerin kıyafete girmesini çok kötü buldu). Ortak C++ kodunda; Mac uygulaması yenilendi.
+  - Ölçüldü: eller, avatar kıpırdamadan dururken bile kotun yaklaşık 4 cm içindeydi, dururken ve yavaş yürürken karelerin hepsinde. Şimdi dururken %0,5, konuşurken ve normal yürürken %0; en kötü durumda (jestler) karelerin %3'ünde en çok 7 mm.
+  - Tişört ve paçalar artık hesaplanan kumaş: geriden geliyor, durunca sallanıyor; elden, koldan ve ayakkabıdan kaçıyor. Bağcık kotun, pazı tişört kolunun içinden çıkmıyor.
+  - Tişörtün eteği bacak 14–21° arasındayken bir anda sıçrıyordu ("lastik" görüntüsü); kıvrımların karışımı düzeltildi.
+  - Yürüyüş: topuk daha düz bacakla basıyor, kollar ve gövde daha çok çalışıyor, her adım ötekinden biraz farklı. Kollar kalkışta geride kalıyor, durunca sallanıyor.
+  - Durma: ağırlık belirgin biçimde bacaktan bacağa geçiyor; arada bakınıyor, ayağını değiştiriyor, omuz gevşetiyor, ellerini kavuşturuyor, saatine bakıyor, derin nefes alıyor. Konuşurken el hareketlerinin sırası ve eli her seferinde değişiyor.
+  - Elini beline koyma da denendi, yapay durduğu için çıkarıldı. Mocap kullanılmadı.
+  - Beden testleri geçiyor, yenisi eklendi (kıyafete giren el). Hesap Mac'te kare başına 1,6 ms. Telefonlarda derleniyor ama denenmedi; hızı ölçülmedi.
 - Uygulamalardaki örnek sesler değişti (kullanıcının isteği): dört yeni ses eklendi, sekiz eski ses çıkarıldı. Kalan yedi ses, sırasıyla: `11_af_heart_3`, `supertonic_F2_30sn`, `supertonic_M1_30sn`, `supertonic_F2`, `supertonic_M2`, `10_Wavenet-F`, `03_Chirp3-HD-Sulafat`.
   - Çıkarılan seslerin dosyaları `ios-capture/Resources` içinde duruyor; testler ve video araçları kullanıyor. Android uygulaması güncellenince eskileri telefondan da siliyor.
   - İki `supertonic_F2` vardı; karışmasınlar diye 30 saniyeliklerin adına `_30sn` eklendi. M/B/P zamanları öteki seslerdeki gibi çıkarıldı.
@@ -685,3 +693,5 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
   - Takılma yine de görülüyordu. Asıl neden ortak kodda çıktı: konuşma modeli saniyede 30 ağız duruşu veriyor, yüz bir sonrakine kadar olduğu yerde tutuluyordu. 60 kare çizilen ekranda ağız her iki karede bir donuyordu; kare sayan ölçümler bunu göremez.
   - Artık iki duruşun arasında yumuşakça geçiyor (`core/src/control.cpp`). iPhone 16'da 15 saniyelik konuşmada ağzın donuk kaldığı kare 895'te 448'den 0'a indi; çenenin tek karedeki en büyük adımı yarıya indi (0,25'ten 0,12'ye).
   - Duruşların kendi anlarındaki değerler aynı, bu yüzden 30 kare/sn üretilen videolar değişmiyor. Konuşma, yüz denetleyicisi ve duygu testleri geçiyor. Android ve Mac aynı kodu kullanıyor; ikisi de yenilendi.
+  - Kullanıcının gördüğü takılma ise bugünkü yeni beden hareketinden geliyordu ("daha önce hiç yoktu"): konuşurken bir jestten ötekine geçişte yalnız kollar yumuşatılıyor, göğüs, kalça ve kafa tek karede atlıyordu. Kendi ekran kaydında 16 saniyede beş sıçrama var, en büyüğü 49 piksel; o anlarda kare kaybı yok.
+  - Artık ayaklar dışında hepsi yumuşak geçiyor (`filament_renderer/body_motion.h`). Kafanın iki kare arasındaki en büyük değişimi Mac'teki denemede 5,0'dan 1,0 dereceye, iPhone'da 30 pikselden 4'e indi. Beden testine kafanın sıçraması eklendi; önceki test yalnız eklemlere bakıyordu.

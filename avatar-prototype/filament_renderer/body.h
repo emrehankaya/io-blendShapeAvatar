@@ -154,6 +154,7 @@ struct Body {
             if (bones[i].parent >= (int) i) throw std::runtime_error("body.txt: the bones are out of order");
         chest = boneNamed("Spine2");
         if (folds.size() != foldPoints * shapes.size() * 6 || foldPoints > n) throw std::runtime_error("the body's folds do not match body.txt");
+        groupShapes();
         const std::vector<uint8_t> data = file(folder + "/" + mesh);
         if (!n || !m || chest < 0 || data.size() != n * (12 + 12 + 8 + 8 + 16) + m * 4) throw std::runtime_error("the body's files do not match body.txt");
         const uint8_t* at = data.data();
@@ -477,32 +478,68 @@ struct Body {
         return out;
     }
 
-    // How much of each shape's folds belongs to a pose: of the shapes that one joint brings on, and of none at rest, the
-    // nearer the more, so that at a shape's own pose it is there alone.
+    // How much of each shape's folds belongs to a pose. Between a joint's shapes (and its rest, which has none) evenly from one to the
+    // next, so that the cloth moves as steadily as the joint; at a shape's own pose it is there alone. (Weights by the nearness'
+    // third power threw a shirt's hem from one pose to the other while a thigh went from 14 to 21 degrees: like rubber.)
     std::vector<float> folded(const std::vector<Placed>& placed) const {
         std::vector<float> out(shapes.size(), 0.0f);
-        std::vector<uint8_t> done(shapes.size(), 0);
         constexpr float DEG = 180.0f / (float) M_PI;
-        for (size_t i = 0; i < shapes.size(); i++) {
-            if (done[i]) continue;
-            const Shape& first = shapes[i];
+        for (const Group& g : groups) {
+            const Shape& first = shapes[g.members[0]];
             const quatf turn = inverse(placed[(size_t) first.over].turn) * placed[(size_t) first.bone].turn;
             const float side = turn.w < 0 ? -1.0f : 1.0f, s = length(turn.xyz), angle = 2 * std::atan2(s, std::fabs(turn.w)) * DEG;
             const float3 way = first.kind == Shape::Dir ? turn * first.rest : first.kind == Shape::Bend ? float3{angle, 0, 0}
                                                                                                      : s > 1e-6f ? turn.xyz * (side * angle / s) : float3{0};
-            auto near = [&](const float3& at) {
-                const float far = first.kind == Shape::Dir ? std::acos(std::min(std::max(dot(way, at), -1.0f), 1.0f)) * DEG : length(way - at);
-                return 1.0f / (1e-3f + far * far * far);
-            };
-            float sum = near(first.kind == Shape::Dir ? first.rest : float3{0});
-            for (int pass = 0; pass < 2; pass++)
-                for (size_t k = i; k < shapes.size(); k++) {
-                    if (shapes[k].kind != first.kind || shapes[k].bone != first.bone) continue;
-                    if (pass) { out[k] /= sum; if (out[k] < 0.002f) out[k] = 0; done[k] = 1; }
-                    else sum += out[k] = near(shapes[k].at);
-                }
+            const size_t n = g.members.size() + 1;
+            std::vector<float> near(n + 1, 1.0f);
+            near[0] = spread(first.kind, way, first.kind == Shape::Dir ? first.rest : float3{0});
+            for (size_t k = 1; k < n; k++) near[k] = spread(first.kind, way, shapes[g.members[k - 1]].at);
+            for (size_t k = 1; k < n; k++) {
+                float w = 0;
+                for (size_t j = 0; j <= n; j++) w += g.solved[k * (n + 1) + j] * near[j];
+                out[g.members[k - 1]] = w < 0.002f ? 0.0f : std::min(w, 1.0f);
+            }
         }
         return out;
+    }
+
+private:
+    // The shapes one joint brings on, and what takes how far a pose is from each of them (and from rest, the first) to their weights.
+    struct Group { std::vector<size_t> members; std::vector<float> solved; };
+    std::vector<Group> groups;
+
+    // How far apart two poses of a joint are, degrees, rounded off at 0.
+    static float spread(Shape::Kind kind, const float3& a, const float3& b) {
+        const float far = kind == Shape::Dir ? std::acos(std::min(std::max(dot(a, b), -1.0f), 1.0f)) * 180.0f / (float) M_PI : length(a - b);
+        return std::sqrt(far * far + 25.0f);
+    }
+
+    void groupShapes() {
+        std::vector<uint8_t> done(shapes.size(), 0);
+        for (size_t i = 0; i < shapes.size(); i++) {
+            if (done[i]) continue;
+            Group g;
+            for (size_t k = i; k < shapes.size(); k++) if (shapes[k].kind == shapes[i].kind && shapes[k].bone == shapes[i].bone) { g.members.push_back(k); done[k] = 1; }
+            const size_t n = g.members.size() + 1, m = n + 1;
+            auto at = [&](size_t k) { return k ? shapes[g.members[k - 1]].at : shapes[i].kind == Shape::Dir ? shapes[i].rest : float3{0}; };
+            std::vector<double> A(m * 2 * m, 0.0);
+            for (size_t a = 0; a < m; a++) {
+                for (size_t b = 0; b < m; b++) A[a * 2 * m + b] = a < n && b < n ? spread(shapes[i].kind, at(a), at(b)) : a == b ? 0.0 : 1.0;
+                A[a * 2 * m + m + a] = 1;
+            }
+            for (size_t c = 0; c < m; c++) {
+                size_t best = c;
+                for (size_t r = c; r < m; r++) if (std::fabs(A[r * 2 * m + c]) > std::fabs(A[best * 2 * m + c])) best = r;
+                for (size_t k = 0; k < 2 * m; k++) std::swap(A[c * 2 * m + k], A[best * 2 * m + k]);
+                const double by = A[c * 2 * m + c];
+                if (std::fabs(by) < 1e-9) throw std::runtime_error("body.txt: two shapes of folds at one pose");
+                for (size_t k = 0; k < 2 * m; k++) A[c * 2 * m + k] /= by;
+                for (size_t r = 0; r < m; r++) if (r != c) { const double f = A[r * 2 * m + c]; for (size_t k = 0; k < 2 * m; k++) A[r * 2 * m + k] -= f * A[c * 2 * m + k]; }
+            }
+            g.solved.resize(m * m);
+            for (size_t a = 0; a < m; a++) for (size_t b = 0; b < m; b++) g.solved[a * m + b] = (float) A[a * 2 * m + m + b];
+            groups.push_back(std::move(g));
+        }
     }
 };
 

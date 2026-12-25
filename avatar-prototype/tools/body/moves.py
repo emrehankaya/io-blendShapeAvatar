@@ -8,7 +8,8 @@ movement is an action of the object "movements": one curve a channel, with Blend
 A channel is a control of the body (poses.py), its value the weight; or one of the pelvis, head and feet below, metres and
 degrees. The legs have no channels: at run time they are solved from the pelvis and from where the feet stand
 (body_motion.h). Kinds: `loop` (goes round), `step` (0 to 1 is one stride of the left leg, its heel touching down at 0; the
-right side is the left half a stride later), `jump` (its marks: down, off, land, caught), `once` (a gesture over the rest)."""
+right side is the left half a stride later), `jump` (its marks: down, off, land, caught), `once` (a gesture over the rest), `aside` (what he does by himself now and then
+while he stands). The marks of `konus` part it into what the renderer strings together anew every time."""
 import sys
 from pathlib import Path
 
@@ -100,24 +101,27 @@ NONE = {f"{c}{s}": 0.0 for s in ("Left", "Right") for c in ("armForward", "armOu
 none = lambda side: {k: v for k, v in NONE.items() if k.endswith(side)}
 
 
+LOW = -0.40                                                       # the shoulders let down, of the 8 degrees they can
+
+
 # ---- standing: 28 seconds, seven breaths, the weight going from one leg to the other and back ------------------------------
 def idle():
     c = Clip("idle", "loop", 28.0)
     # The weight: on the left leg, over to the right, a moment on both. The hip of the leg that carries goes up and out,
     # the shoulders tilt the other way, the free knee gives.
     for t, on in ((0.0, 0.15), (2.4, 0.85), (6.8, 1.0), (10.3, 0.80), (12.4, -0.70), (13.2, -0.95), (18.6, -1.0), (22.0, -0.72), (24.6, -0.10), (26.4, 0.06)):
-        c.key(t, pelvisSide=0.040 * on, pelvisLean=-4.8 * on, pelvisTurn=-3.4 * on, pelvisUp=-0.004 - 0.007 * abs(on))
-        c.pose(t + 0.18, deg(backLean=5.6 * on, backTurn=2.8 * on, armOutLeft=1.2 + 1.0 * on, armOutRight=1.2 - 1.0 * on))
-        c.pose(t + 0.35, deg(armForwardLeft=1.5 - 2.6 * on, armForwardRight=1.5 + 2.6 * on, elbowBendLeft=4.0 - 2.6 * on, elbowBendRight=4.0 + 2.6 * on))
+        c.key(t, pelvisSide=0.062 * on, pelvisLean=-8.6 * on, pelvisTurn=-6.0 * on, pelvisUp=-0.004 - 0.013 * abs(on))
+        c.pose(t + 0.18, deg(backLean=10.2 * on, backTurn=4.0 * on, armOutLeft=3.4 + 1.8 * on, armOutRight=3.4 - 1.8 * on))
+        c.pose(t + 0.35, deg(armForwardLeft=0.5 - 3.6 * on, armForwardRight=2.5 + 3.6 * on, elbowBendLeft=9.0 - 5.0 * on, elbowBendRight=11.0 + 6.0 * on))
     for t, ahead in ((0, 0.0), (4.6, 0.007), (9.1, -0.003), (12.2, 0.010), (16.4, 0.002), (20.9, -0.004), (25.0, 0.004)):
         c.key(t, pelvisAhead=ahead, pelvisBend=-90 * ahead)
     # Breathing: in over 1.6 s, out over 2.4; no two as deep. The chest opens, the shoulders are lifted with it.
     for k, deep in enumerate((1.0, 0.86, 1.12, 0.9, 1.3, 0.8, 0.95)):
-        c.pose(4 * k, deg(backBend=1.3), both(shoulderUp=0.0, shoulderForward=0.05))
-        c.pose(4 * k + 1.6, deg(backBend=1.3 - 1.9 * deep), both(shoulderUp=0.085 * deep, shoulderForward=0.05 - 0.09 * deep))
-        c.pose(4 * k + 2.0, deg(backBend=1.3 - 1.8 * deep), both(shoulderUp=0.080 * deep, shoulderForward=0.05 - 0.085 * deep))
+        c.pose(4 * k, deg(backBend=1.3), both(shoulderUp=LOW, shoulderForward=0.05))
+        c.pose(4 * k + 1.6, deg(backBend=1.3 - 1.9 * deep), both(shoulderUp=LOW + 0.16 * deep, shoulderForward=0.05 - 0.09 * deep))
+        c.pose(4 * k + 2.0, deg(backBend=1.3 - 1.8 * deep), both(shoulderUp=LOW + 0.15 * deep, shoulderForward=0.05 - 0.085 * deep))
     # The head: rests, goes to something, rests there.
-    for t0, t1, turned, nod, tilt in ((0.0, 2.9, 0.0, 0.0, 0.4), (3.6, 7.7, 3.2, -0.8, 1.6), (8.3, 11.6, 0.8, 1.2, 0.2), (12.5, 16.0, -3.8, 0.2, -1.8), (16.6, 19.9, -0.8, -1.0, -1.0), (20.7, 24.2, 2.0, 1.5, -0.2), (25.1, 27.4, -0.4, 0.4, 0.5)):
+    for t0, t1, turned, nod, tilt in ((0.0, 2.9, 0.0, 0.0, 0.6), (3.5, 7.7, 5.5, -1.2, 2.6), (8.2, 11.6, 1.0, 1.8, 0.4), (12.4, 16.0, -6.5, 0.4, -2.8), (16.5, 19.9, -1.2, -1.6, -1.4), (20.6, 24.2, 3.4, 2.4, -0.4), (25.0, 27.4, -0.6, 0.6, 0.8)):
         c.hold(t0, t1, dict(headTurn=turned, headNod=nod, headTilt=tilt))
     # The hands are never quite still: a finger at a time.
     for side, seed in (("Left", 3), ("Right", 8)):
@@ -154,7 +158,8 @@ def walk(name, v, turn, drop, side, low, high_, ahead, lean, chest, fore, aft, b
     for q, a in ((0.06, 0.0), (0.18, 0.72), (0.31, 1.0), (0.44, 0.70)):
         for half, sign in ((0, 1), (0.5, -1)):
             c.key(q + half, 0, pelvisSide=side * a * sign)
-    for q, a in ((0.05, 0.0), (0.17, 0.5), (0.30, 1.0), (0.425, 0.6)):
+    # (still up as the heel comes down on a nearly straight leg, lowest just after, as the knee takes the weight)
+    for q, a in ((0.0, 0.34), (0.075, 0.0), (0.18, 0.50), (0.305, 1.0), (0.42, 0.74)):
         for half in (0, 0.5):
             c.key(q + half, 0, pelvisUp=low + (high_ - low) * a)
     for q, a in ((0.02, 0.0), (0.16, 1.0), (0.27, 0.0), (0.39, -1.0)):
@@ -170,8 +175,8 @@ def walk(name, v, turn, drop, side, low, high_, ahead, lean, chest, fore, aft, b
         for q, a in ((0.06, 0.0), (0.18, 0.08), (0.34, 0.45), (0.50, 0.92), (0.59, 1.0), (0.72, 0.66), (0.88, 0.16)):
             c.pose(q + half, deg(**{f"elbowBend{s}": bent + (bend - bent) * a * size}), late=0)
         for q, a in ((0.05, 0.0), (0.30, 0.55), (0.56, 1.0), (0.80, 0.45)):
-            c.pose(q + half, deg(**{f"armOut{s}": 2.6 - 1.0 * a, f"armTurn{s}": 4 * a * fore / 16, f"forearmTurn{s}": 5 * a - 2}), late=0)
-            c.key(q + half, 0, **{f"shoulderForward{s}": (a - 0.5) * 0.024 * (fore + aft) / 2, f"shoulderUp{s}": 0.03 * a})
+            c.pose(q + half, deg(**{f"armOut{s}": 4.4 - 1.6 * a, f"armTurn{s}": 4 * a * fore / 16, f"forearmTurn{s}": 5 * a - 2}), late=0)
+            c.key(q + half, 0, **{f"shoulderForward{s}": (a - 0.5) * 0.024 * (fore + aft) / 2, f"shoulderUp{s}": LOW + 0.05 * a})
         # The hand is dragged: bent back as the arm goes ahead, forward as it goes back; the fingers open as it swings out.
         for q, a in ((0.10, -0.5), (0.28, 1.0), (0.44, 0.7), (0.60, -0.4), (0.78, -1.0), (0.93, -0.8)):
             c.pose(q + half, deg(**{f"wristBend{s}": -a * 0.2 * (fore + aft)}), late=0)
@@ -367,9 +372,69 @@ def ripple():
         c.key(t, headNod=nod, headTilt=tilt)
 
 
+# ---- what somebody does who stands and waits: one now and then, never asked for (body_motion.h, `aside`) ---------------------
+def aside(name, length):
+    return Clip(name, "aside", length)
+
+
+def loosen():
+    """The shoulders rolled back, one a little after the other, and the neck stretched."""
+    c = aside("gevset", 4.6)
+    for side, late, size in (("Left", 0.0, 1.0), ("Right", 0.12, 0.92)):
+        for t, up, fore in ((0, 0, 0), (0.45, 0.16, 0.42), (0.85, 0.62, 0.10), (1.25, 0.40, -0.72), (1.75, -0.12, -0.55), (2.5, -0.05, -0.12), (4.5, 0, 0)):
+            c.pose(t + (late if 0 < t < 4.5 else 0), {f"shoulderUp{side}": up * size, f"shoulderForward{side}": fore * size}, deg(**{f"armOut{side}": 9 * max(up, 0), f"elbowBend{side}": 26 * max(up, 0), f"armForward{side}": 8 * fore}))
+    for t, back in ((0, 0), (0.5, 3.5), (1.3, -7), (1.9, -4), (2.9, 0), (4.5, 0)):
+        c.pose(t, deg(backBend=back))
+    for t, tilt, turn_, nod in ((0, 0, 0, 0), (0.9, 0, 0, 3), (1.7, -2, 0, -5), (2.5, 13, 4, 2), (3.0, 14, 5, 3), (3.8, -3, -1, 0), (4.5, 0, 0, 0)):
+        c.key(t, headTilt=tilt, headTurn=turn_, headNod=nod)
+
+
+def clasp():
+    """The hands laid into each other in front, for a while."""
+    c = aside("kavustur", 9.0)
+    r_ = arm("Right", (0.030, -0.590, 0.165), (-0.10, 0.25, -1), (-0.80, -0.60, 0.05), (0.27, -0.44, 0.02))
+    l_ = arm("Left", (0.028, -0.572, 0.198), (-0.10, 0.10, -1), (-0.80, -0.60, 0.05), (0.27, -0.44, 0.02))
+    half = lambda p, k: {n: k * v for n, v in p.items()}
+    round_ = lambda s: fingers(s, 0.20, 0.26, 0.30, 0.34, dict(Across=0.25, Forward=0.10))
+    c.pose(0, NONE, ease("Left"), ease("Right"))
+    c.pose(0.50, half(r_, 0.55), deg(armOutRight=5)); c.pose(0.62, half(l_, 0.50), deg(armOutLeft=6))
+    c.pose(1.05, r_, round_("Right")); c.pose(1.25, l_, round_("Left"))
+    # (now and then the fingers of the upper hand take hold anew)
+    for t, k in ((2.6, 0.0), (2.95, 0.16), (3.4, 0.0), (5.4, 0.0), (5.8, 0.12), (6.3, 0.0)):
+        c.key(t, **{f"{f}CloseLeft": v + k * w for f, v, w in (("index", 0.20, 0.7), ("middle", 0.26, 1.0), ("ring", 0.30, 1.0), ("little", 0.34, 0.8))})
+    c.pose(7.4, r_, round_("Right")); c.pose(7.3, l_, round_("Left"))
+    c.pose(7.95, half(l_, 0.42), deg(armOutLeft=6), open_("Left")); c.pose(8.10, half(r_, 0.42), deg(armOutRight=5), open_("Right"))
+    c.pose(8.8, NONE, ease("Left"), ease("Right"), late=0.5)
+    for t, a in ((0, 0), (1.2, 1), (7.3, 0.9), (8.8, 0)):
+        c.pose(t, deg(backBend=2.2 * a), both(shoulderForward=0.10 * a))
+    for t, turn_, nod in ((0, 0, 0), (0.8, 0, 6), (1.5, 0, 1), (3.2, 7, -1), (4.8, 7, -1), (5.6, -5, 1), (7.0, -4, 0), (8.8, 0, 0)):
+        c.key(t, headTurn=turn_, headNod=nod)
+
+
+def watch():
+    """A look at the watch he has not got."""
+    c, s = aside("saat", 3.8), "Left"
+    p = arm(s, (0.060, -0.345, 0.300), (-0.05, -0.70, -0.70), (-1, 0.12, 0.10), (0.29, -0.45, 0.14))
+    p["wristBendLeft"] *= 0.15
+    c.pose(0, none(s), ease(s)); c.pose(0.42, deg(armForwardLeft=14, elbowBendLeft=64, armOutLeft=9), fingers(s, 0.15, 0.2, 0.25, 0.3))
+    c.pose(0.85, p, fingers(s, 0.18, 0.26, 0.32, 0.36, dict(Close=0.2)))
+    c.pose(1.05, {**p, "forearmTurnLeft": p["forearmTurnLeft"] - 0.06}); c.pose(2.05, p); c.pose(2.55, deg(armForwardLeft=9, elbowBendLeft=44, armOutLeft=7), open_(s)); c.pose(3.35, none(s), ease(s))
+    for t, a in ((0, 0), (0.7, 1), (2.0, 1), (2.8, 0.1), (3.7, 0)):
+        c.key(t, headNod=17 * a, headTurn=9 * a, headTilt=3 * a)
+        c.pose(t, deg(backBend=4 * a, backTurn=4 * a))
+
+
+def breath():
+    """One deep breath: the chest opened, let go with the shoulders."""
+    c = aside("nefes", 5.0)
+    for t, a in ((0, 0), (1.5, 1), (1.95, 1.02), (2.9, -0.30), (3.6, -0.12), (4.9, 0)):
+        c.pose(t, deg(backBend=-7.5 * a), both(shoulderUp=0.30 * a, shoulderForward=-0.42 * a), deg(**both(armOut=5 * max(a, 0), armForward=-5 * a)))
+        c.key(t, headNod=-5 * a, pelvisUp=0.0)
+
+
 # ---- the hands of somebody who talks: 18 seconds, over and over ------------------------------------------------------------
 def talk():
-    c = Clip("konus", "loop", 18.0)
+    c = Clip("konus", "loop", 18.0, (0.0, 1.95, 5.75, 7.60, 10.25, 12.85, 15.90))        # (at a mark both hands are at rest)
     rest = {s: arm(s, (0.15, -0.50, 0.25), (-0.75, 0.45, -0.3), (-0.45, 0.10, 1), (0.25, -0.46, 0.02)) for s in ("Left", "Right")}
     soft = lambda s: fingers(s, 0.02, 0.10, 0.16, 0.20, dict(Across=-0.15))
     P = lambda s, *a: arm(s, *a, start=np.array(list(rest[s].values())))
@@ -444,11 +509,11 @@ def main():
     bpy.context.scene.collection.objects.link(ob)
     idle()
     #     name          v    turn drop  side   up     ahead  lean chest fore aft bent bend roll off  high   hand
-    walk("walkSlow",  0.60, 3.0, 2.6, 0.022, -0.010, 0.000, 0.008, 1.2, 1.6,  7,  10,  9,  15, 14, 52, 0.022, 0.12)
-    walk("walk",      1.15, 4.6, 4.0, 0.018, -0.031, 0.004, 0.010, 2.0, 3.0, 13,  20,  8,  20, 21, 62, 0.027, 0.16)
-    walk("walkFast",  1.75, 6.8, 5.0, 0.014, -0.058, 0.002, 0.014, 4.0, 5.0, 21,  26, 17,  42, 27, 66, 0.032, 0.26)
+    walk("walkSlow",  0.60, 3.4, 3.2, 0.026, -0.016, 0.003, 0.008, 1.0, 2.6,  9,  12, 12,  22, 14, 54, 0.024, 0.12)
+    walk("walk",      1.15, 5.0, 4.8, 0.021, -0.032, 0.006, 0.011, 1.8, 4.4, 17,  22, 13,  32, 21, 62, 0.029, 0.16)
+    walk("walkFast",  1.75, 7.0, 5.6, 0.016, -0.056, 0.004, 0.015, 4.0, 6.4, 25,  29, 22,  54, 27, 66, 0.034, 0.26)
     jump()
-    for make in (wave, point, shrug, count, thumb, okay, think, clap, ripple, talk):
+    for make in (wave, point, shrug, count, thumb, okay, think, clap, ripple, talk, loosen, clasp, watch, breath):
         make()
     OUT.mkdir(parents=True, exist_ok=True)
     lines, data, start = [], [], 0

@@ -22,7 +22,7 @@ struct BodyMoves {
     static constexpr const char* NAMES[FREE] = {"pelvisSide", "pelvisAhead", "pelvisUp", "pelvisTurn", "pelvisLean", "pelvisBend", "headTurn", "headNod",
                                                 "headTilt", "footPitchLeft", "footPitchRight", "footLiftLeft", "footLiftRight"};
     using Frame = std::vector<float>;
-    enum class Kind { Loop, Step, Jump, Once };
+    enum class Kind { Loop, Step, Jump, Once, Aside };
     struct Clip {
         std::string name;
         Kind kind = Kind::Once;
@@ -49,7 +49,7 @@ struct BodyMoves {
             Clip c;
             size_t marks = 0;
             in >> c.name >> word >> c.seconds >> c.moments >> c.start >> marks;
-            c.kind = word == "loop" ? Kind::Loop : word == "step" ? Kind::Step : word == "jump" ? Kind::Jump : Kind::Once;
+            c.kind = word == "loop" ? Kind::Loop : word == "step" ? Kind::Step : word == "jump" ? Kind::Jump : word == "aside" ? Kind::Aside : Kind::Once;
             c.marks.resize(marks);
             for (float& m : c.marks) in >> m;
             while (in >> word) {
@@ -75,29 +75,51 @@ struct BodyMoves {
 
     // Lays a clip at a time (seconds; a step: its share) over a frame. An arm's channels are given over to it by `much`
     // when `takes`, everything else is added to what is there.
-    void lay(const Clip& c, float at, float much, bool takes, Frame& to) const {
+    // mirrored: what the left does the right does; size: how large the arms' part is; late: how much later they are (in the clip's time).
+    void lay(const Clip& c, float at, float much, bool takes, Frame& to, bool mirrored = false, float size = 1, float late = 0) const {
         if (much <= 0) return;
         const bool round = c.kind == Kind::Loop || c.kind == Kind::Step;
-        float place = at / c.seconds * (float) (round ? c.moments : c.moments - 1);
-        if (round) { place = std::fmod(place, (float) c.moments); if (place < 0) place += (float) c.moments; }
-        else place = std::min(std::max(place, 0.0f), (float) (c.moments - 1));
-        const size_t a = std::min((size_t) place, c.moments - 1), b = a + 1 < c.moments ? a + 1 : round ? 0 : a;
-        const float t = place - (float) a;
-        const float *from = values.data() + c.start + a * c.channels.size(), *next = values.data() + c.start + b * c.channels.size();
+        struct Place { const float *from, *next; float t; };
+        auto place = [&](float when) {
+            float p = when / c.seconds * (float) (round ? c.moments : c.moments - 1);
+            if (round) { p = std::fmod(p, (float) c.moments); if (p < 0) p += (float) c.moments; }
+            else p = std::min(std::max(p, 0.0f), (float) (c.moments - 1));
+            const size_t a = std::min((size_t) p, c.moments - 1), b = a + 1 < c.moments ? a + 1 : round ? 0 : a;
+            return Place{values.data() + c.start + a * c.channels.size(), values.data() + c.start + b * c.channels.size(), p - (float) a};
+        };
+        const Place whole = place(at), hands = late == 0 ? whole : place(at - late);
         for (size_t i = 0; i < c.channels.size(); i++) {
-            const size_t k = c.channels[i];
-            const float v = from[i] + (next[i] - from[i]) * t;
-            to[k] = takes && k < controls && arms[k] ? to[k] + (v - to[k]) * much : to[k] + v * much;
+            size_t k = c.channels[i];
+            const bool arm = k < controls && arms[k];
+            const Place& p = arm ? hands : whole;
+            float v = p.from[i] + (p.next[i] - p.from[i]) * p.t;
+            if (arm && !digits[k]) v *= size;
+            if (mirrored) { k = others[k]; if (turns[k]) v = -v; }
+            to[k] = takes && arm ? to[k] + (v - to[k]) * much : to[k] + v * much;
         }
     }
 
     // Which controls are an arm's or a hand's (`arms`), and which only a finger's; which side: 0 left, 1 right.
     std::vector<uint8_t> arms, digits, sides;
+    std::vector<size_t> others;                                          // of every place in a Frame, the same one of his other side (itself where there is none)
 
 private:
     std::vector<float> values;
+    std::vector<uint8_t> turns;                                          // those whose sign is the other way for the other side
 
     void sort(const std::vector<std::string>& names) {
+        others.resize(names.size() + FREE);
+        turns.assign(names.size() + FREE, 0);
+        for (size_t i = 0; i < names.size(); i++) {
+            others[i] = i;
+            const std::string& n = names[i];
+            for (const auto& [a, b] : {std::pair<std::string, std::string>{"Left", "Right"}, {"Right", "Left"}})
+                if (n.size() > a.size() && n.compare(n.size() - a.size(), a.size(), a) == 0)
+                    for (size_t j = 0; j < names.size(); j++) if (names[j] == n.substr(0, n.size() - a.size()) + b) others[i] = j;
+            turns[i] = n == "backTurn" || n == "backLean" || n == "hipsTurn" || n == "hipsLean" || n == "moveLeft";
+        }
+        for (size_t i = 0; i < FREE; i++) others[names.size() + i] = names.size() + (i == FootPitchLeft ? FootPitchRight : i == FootPitchRight ? FootPitchLeft : i == FootLiftLeft ? FootLiftRight : i == FootLiftRight ? FootLiftLeft : i);
+        for (size_t i : {PelvisSide, PelvisTurn, PelvisLean, HeadTurn, HeadTilt}) turns[names.size() + i] = 1;
         for (const std::string& n : names) {
             auto starts = [&](std::initializer_list<const char*> with) { for (const char* w : with) if (n.rfind(w, 0) == 0) return true; return false; };
             const bool digit = starts({"index", "middle", "ring", "little", "thumb"});

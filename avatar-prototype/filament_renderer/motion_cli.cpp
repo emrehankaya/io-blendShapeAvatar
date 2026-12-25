@@ -1,5 +1,6 @@
 // Checks the body's walk and jump (body_motion.h) without drawing anything:
 //
+//   motion_cli <folder of body.txt> clothes
 //   motion_cli <folder of body.txt> [out.csv] [alive.csv] [a place's .place ...]
 //
 // A made-up minute (walking slowly, fast, in long steps, stopping, jumping, going back) at 60 frames a second. The body is
@@ -7,17 +8,21 @@
 // foot goes into the ground, whether he comes to rest as he began. One line a measure: name, value. Then the same minute
 // alive: standing he breathes and shifts his weight, he talks with his hands and makes every gesture (names: alive_...).
 // Then led about as with the keys, jumping on the move (names: led_...), and so over the ground of each place given, running
-// into the things that stand there (names: <place>_...).
+// into the things that stand there (names: <place>_...). With `clothes`, instead: whether a hand comes to be in the clothes.
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <unordered_map>
 
 #include "body_motion.h"
+#include "cloth.h"
 
 using namespace avatar;
 using float3 = Body::float3;
+static float length3(const float3& v) { return length(v); }
 
 static size_t bodyGestures(const std::string& dir, const std::vector<std::string>& controls) {
     BodyMoves moves;
@@ -39,7 +44,7 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     // heel and ball of each foot at rest, as the mover has them
     BodyMotion none;
     none.alive = false;
-    mover.advance(none, {}, 0);
+    const std::vector<float> began = mover.advance(none, {}, 0);
     float3 heel[2], ball[2];
     for (int i = 0; i < 2; i++) { heel[i] = mover.shown[i].heel; ball[i] = mover.shown[i].ball; }
     float floor = 1e9f;
@@ -52,7 +57,8 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     }
     const float dt = 1 / 60.0f;
     float off = 0, slid = 0, sunk = 0, fastest = 0, jerk = 0, highest = 0, leftGround = 0, limit = 0, far = 0;
-    std::string offAt, jerkOf, slidAt, sunkAt;
+    std::string offAt, jerkOf, slidAt, sunkAt, nodsAt;
+    float nod[2][3] = {{0, 0, 0}, {0, 0, 0}}, nods = 0;
     float3 stood[2]{}, was[2]{};
     bool stands[2] = {false, false};
     float misses[2] = {0, 0};
@@ -119,6 +125,13 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
             const float jump = std::fabs(now[c] - 2 * before[c] + before2[c]);
             if (jump > jerk) { jerk = jump; char s[64]; std::snprintf(s, 64, "%s at %.2f s", body.controls[c].c_str(), t); jerkOf = s; }
         }
+        // The head as the renderer is given it: how much its speed changes in one picture, degrees (standing, not jumping).
+        for (int k = 0; k < 3; k++) {
+            const float turned = mover.head[k];
+            if (f > 1 && !m.walk && !ground && hip.y - rest < 0.02f)
+                if (const float jump = std::fabs(turned - 2 * nod[0][k] + nod[1][k]); jump > nods) { nods = jump; char s[64]; std::snprintf(s, 64, "%.2f s, axis %d", t, k); nodsAt = s; }
+            nod[1][k] = nod[0][k]; nod[0][k] = turned;
+        }
         before2 = before; before = now;
         if (csv) {
             std::fprintf(csv, "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.1f,%.1f,%.4f", t, mover.x(), mover.z(), mover.heading(), mover.speed(), hip.y - rest, top.x, top.y, top.z,
@@ -129,8 +142,8 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
         }
     }
     if (csv) std::fclose(csv);
-    float left = 0;
-    for (float w : now) left = std::max(left, std::fabs(w));
+    float left = 0;                                                      // (beside how he stood first: at rest, too, the arms are held off the clothes)
+    for (size_t c = 0; c < now.size(); c++) left = std::max(left, std::fabs(now[c] - began[c]));
     std::printf("%sfoot_from_where_it_should_be_mm %.3f (%s)\n", as, off * 1000, offAt.c_str());
     std::printf("%sstanding_foot_slides_mm %.3f (%s)\n", as, slid * 1000, slidAt.c_str());
     std::printf("%sfoot_in_the_ground_mm %.3f (%s)\n", as, sunk * 1000, sunkAt.c_str());
@@ -139,6 +152,7 @@ static void minute(const Body& body, const std::string& dir, bool alive, const s
     std::printf("%sfastest_m_s %.3f\n", as, fastest);
     std::printf("%sfarthest_m %.3f\n", as, far);
     std::printf("%slargest_step_of_a_weight %.4f (%s)\n", as, jerk, jerkOf.c_str());
+    if (!ground) std::printf("%slargest_step_of_the_head_degrees %.3f (%s)\n", as, nods, nodsAt.c_str());
     std::printf("%slargest_weight %.3f\n", as, limit);
     std::printf("%sleft_at_the_end %.4f\n", as, left);
     if (ground) std::printf("%snearest_thing_m %.3f\n%swalked_m %.1f\n", as, nearest, as, gone);
@@ -203,6 +217,111 @@ static void comesBack(const Body& body, const std::string& dir, const Ground& gr
                 name.c_str(), spots, name.c_str(), nearest, name.c_str(), left, name.c_str(), longest);
 }
 
+// How far the hands and forearms are in the clothes, as they are drawn.
+struct Through {
+    const Body& body;
+    std::vector<uint32_t> hands;                                         // the skin from the elbow down, every fourth point
+    std::vector<uint8_t> trunk;                                          // of the clothes' points: neither sleeve nor turned in
+    float handMost = 0;
+    double handSum = 0; size_t pictures = 0, handPictures = 0;
+    std::string handAt;
+
+    explicit Through(const Body& b) : body(b) {
+        const size_t n = b.foldPoints;
+        auto of = [&](size_t v, std::initializer_list<const char*> with) {
+            float w = 0;
+            for (size_t c = 0; c < 4; c++) for (const char* s : with) if (b.bones[b.boneOf[4 * v + c]].name.compare(1, std::strlen(s), s) == 0) { w += b.weightOf[4 * v + c]; break; }
+            return w;
+        };
+        trunk.assign(n, 0);
+        size_t every = 0;
+        for (size_t v = 0; v < n; v++) trunk[v] = of(v, {"UpperArm", "Forearm"}) < 0.25f;
+        // What is turned in at a hem looks at the body: not the cloth's outside.
+        float calf[2] = {0, 0}, calfZ = 0;
+        for (const auto& q : b.bones) { if (q.name == "LCalf") { calf[0] = q.joint.x; calfZ = q.joint.z; } if (q.name == "RCalf") calf[1] = q.joint.x; }
+        for (size_t v = 0; v < n; v++) {
+            const float3 p = b.points[v], c = v < b.under[0] ? float3{0, 0, -0.06f} : float3{calf[p.x > 0 ? 0 : 1], 0, calfZ};
+            const bool low = v < b.under[0] ? p.y < -0.66f : p.y < b.ground + 0.2f;
+            if (low && (p.x - c.x) * b.normals[v].x + (p.z - c.z) * b.normals[v].z < 0) trunk[v] = 0;
+        }
+        for (size_t v = n; v < b.points.size(); v++) {
+            if (of(v, {"Forearm", "Hand", "Palm", "Finger"}) > 0.9f) { if (every++ % 4 == 0) hands.push_back((uint32_t) v); }
+        }
+    }
+    static float3 at(const Body& b, const std::vector<Body::Placed>& placed, size_t v, const float3& p, bool way = false) {
+        float3 to{0};
+        for (size_t c = 0; c < 4; c++) { const float w = b.weightOf[4 * v + c]; if (w > 0) { const auto& q = placed[b.boneOf[4 * v + c]]; to += (way ? q.turn * p : q.turn * p + q.move) * w; } }
+        return to;
+    }
+    void add(const std::vector<Body::Placed>& placed, const std::vector<float3>& points, const std::vector<float3>& normals, const std::string& when) {
+        constexpr float CELL = 0.02f;
+        std::vector<float3> P(points.size()), N(points.size());
+        std::unordered_map<uint64_t, std::vector<uint32_t>> grid;
+        auto key = [](const std::array<int, 3>& c) { return (uint64_t) (uint32_t) (c[0] + 100000) << 42 ^ (uint64_t) (uint32_t) (c[1] + 100000) << 21 ^ (uint64_t) (uint32_t) (c[2] + 100000); };
+        auto cell = [&](const float3& p) { return std::array<int, 3>{(int) std::floor(p.x / CELL), (int) std::floor(p.y / CELL), (int) std::floor(p.z / CELL)}; };
+        for (size_t v = 0; v < points.size(); v++) {
+            P[v] = at(body, placed, v, points[v]); N[v] = normalize(at(body, placed, v, normals[v], true));
+            if (trunk[v]) grid[key(cell(P[v]))].push_back((uint32_t) v);
+        }
+        auto deep = [&](const float3& p, float reach) {                  // under the cloth's outside; 0: outside
+            const auto c = cell(p);
+            const int r = (int) std::ceil(reach / CELL);
+            float best = reach * reach; int on = -1;
+            for (int x = -r; x <= r; x++) for (int y = -r; y <= r; y++) for (int z = -r; z <= r; z++) {
+                const auto g = grid.find(key({c[0] + x, c[1] + y, c[2] + z}));
+                if (g == grid.end()) continue;
+                for (uint32_t v : g->second) { const float3 d = p - P[v]; const float far = dot(d, d); if (far < best) { best = far; on = (int) v; } }
+            }
+            if (on < 0) return 0.0f;
+            const float3 d = p - P[(size_t) on];
+            const float far = -dot(d, N[(size_t) on]);
+            // (straight under it, not beside an edge; what is turned in at a hem looks the other way and lies next to its outside)
+            return far > 0.8f * std::sqrt(best) && far > 0.0025f ? far : 0.0f;
+        };
+        pictures++;
+        size_t in = 0;
+        for (uint32_t v : hands) { const float d = deep(at(body, placed, v, body.points[v]), 0.05f); if (d > 0.0025f) in++; if (d > handMost) { handMost = d; handAt = when; } }
+        handPictures += in > 2; handSum += (double) in / (double) hands.size();
+    }
+};
+
+// The arms and the clothes: standing, walking at three speeds, turning sharply, talking, jumping, every gesture; one picture in six.
+static void clothes(const Body& body, const std::string& dir) {
+    const int gestures = (int) bodyGestures(dir, body.controls);
+    double seconds = 0; size_t pictures = 0;
+    auto run = [&](const std::string& name, float length, float from, auto set) {
+        BodyMover mover(body, dir);
+        mover.ground = Ground();
+        mover.place(0, from, 0);
+        Cloth cloth(body);
+        Through through(body);
+        std::vector<float3> before;
+        float wildest = 0;
+        for (int k = 0; k < (int) (length * 60); k++) {
+            BodyMotion m;
+            m.alive = true;
+            set(m, (float) k / 60);
+            const auto start = std::chrono::steady_clock::now();
+            const auto placed = body.pose(mover.advance(m, {}, 1 / 60.0f));
+            cloth.advance(placed, body.folded(placed), 1 / 60.0f);
+            seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); pictures++;
+            for (size_t i = 0; i < cloth.points.size() && i < before.size(); i += 7) wildest = std::max(wildest, length3(cloth.points[i] - before[i]));
+            before = cloth.points;
+            char when[32]; std::snprintf(when, sizeof when, "%.2f s", (double) k / 60);
+            if (k % 6 == 0) through.add(placed, cloth.points, cloth.normals, when);
+        }
+        std::printf("clothes_%s_hand_in_mm %.1f (%s)\nclothes_%s_pictures_with_a_hand_in_percent %.1f\nclothes_%s_moves_at_most_mm_a_picture %.1f\n", name.c_str(), through.handMost * 1000, through.handAt.c_str(), name.c_str(),
+                    100.0 * (double) through.handPictures / (double) std::max<size_t>(through.pictures, 1), name.c_str(), wildest * 1000);
+    };
+    run("standing", 40, 0, [](BodyMotion&, float) {});
+    for (float v : {0.6f, 1.15f, 1.75f}) run("walking_" + std::to_string((int) (v * 100 + 0.5f)), 4.7f / v, -2.5f, [v](BodyMotion& m, float) { m.steer[1] = 1; m.speed = v; });
+    run("turning", 20, 0, [](BodyMotion& m, float t) { const float a = 2.4f * std::floor(t / 1.4f); m.steer[0] = std::sin(a); m.steer[1] = std::cos(a); });
+    run("talking", 25, 0, [](BodyMotion& m, float) { m.talk = 0.8f; });
+    run("jumping", 6, 0, [](BodyMotion& m, float t) { m.jumps = (t > 1) + (t > 3.5f); });
+    run("gestures", 5.5f * (float) gestures, 0, [](BodyMotion& m, float t) { m.gestures = (int) (t / 5.5f) + 1; m.gesture = m.gestures - 1; });
+    std::printf("clothes_and_body_ms_a_picture %.2f\n", 1000 * seconds / (double) std::max<size_t>(pictures, 1));
+}
+
 // The ground of a place (assets/core/places/<name>.place), as the renderer has it.
 static Ground groundOf(const std::string& path) {
     std::ifstream about(path);
@@ -230,6 +349,7 @@ int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: motion_cli <folder of body.txt> [out.csv] [alive.csv] [a place's .place ...]\n"); return 1; }
     Body body;
     body.read(argv[1]);
+    if (argc > 2 && std::string(argv[2]) == "clothes") { clothes(body, argv[1]); return 0; }        // (that alone)
     fingers(body);
     minute(body, argv[1], false, argc > 2 ? argv[2] : "");
     minute(body, argv[1], true, argc > 3 ? argv[3] : "");
