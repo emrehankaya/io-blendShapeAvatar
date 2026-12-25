@@ -652,3 +652,22 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Mac'te yapılmış iki avatar (`U2`, `IMG_1221`) iPhone 16'ya kondu; Galeri'de 0,7 saniyede açılıyorlar.
 - iPhone uygulaması TestFlight'a hazırlandı (kullanıcı yükleyecek): simge, gizlilik bildirimi ve şifreleme beyanı eklendi; gerçek bir kişinin yüz ölçümü olan hız testi örneği yayın sürümünden çıkarıldı.
   - Arşiv alındı ve iPhone 16'da açıldı. Apple'a yüklenmedi; uygulamanın adı ve hangi hesaptan çıkacağı kullanıcının kararı.
+- Uygulamanın adı "3dAvatar" oldu. iPhone 16'daki 10 avatar, adları ve sırasıyla uygulamanın içine kondu (kullanıcının isteği): TestFlight'tan indiren aynı listeyi görecek.
+  - Sıfırdan kurulan bir simülatörde denendi: adlar ve sıra telefondakiyle aynı, 10 avatarın hepsi açılıyor. Uygulama yaklaşık 480 MB büyüdü.
+  - Avatarlar git'te değil; dağıtmadan önce kişilerden izin alınması gerekiyor.
+- iPhone'daki geliştirmeler Android'e taşındı (kullanıcının isteği): beden, beş 3D mekân, parmakla dönen ve yaklaşan kamera, "Beden" kartı, resimli sahne seçimi.
+  - Avatar burada da Galeri'de açılıyor; konuşma videosu mekânda, bedenle ve elle çevrilen açıdan çiziliyor. Ad "3dAvatar", simge iPhone'dakiyle aynı.
+  - iPhone'la gelen 10 avatar Android uygulamasının da içinde; ilk açılışta listeye ekleniyor. Telefonda duran avatarlar yerinde kaldı.
+  - Galaxy A56'da denendi (kamera açılmadan): beş mekân, duruşlar, dokunmalar, video. Hız çoğunlukla 50–60 kare/sn, yüze iyice yaklaşınca 41.
+  - Hız için ortak çizicideki bir fazlalık giderildi: başın köşeleri her karede iki kez hesaplanıyordu. İşlemci süresi 22 ms'den 16 ms'ye indi, resim aynı.
+  - Uygulama 904 MB; büyük payı mekânlar ve hazır avatarlar.
+- iPhone'un üç malzemesi (kirpik, gözyaşı, göz kapağının içi) 23 Aralık'taki değişiklikten sonra yeniden derlenmemişti; yenilendi (kullanıcının isteği).
+  - Önce–sonra çizildi (Mac'te, aynı kaynaktan). Düz bakışta tek piksel fark yok; beden dönünce resmin %0,01–0,04'ü değişiyor, hepsi göz çevresinde: alt kapağın ıslak çizgisi kesik kesikti, kesintisiz oldu.
+  - Uygulama simülatörde açılıp çiziyor; iPhone 16'ya kurulmadı.
+- Ses çalarken duygu avatarın üstünden seçiliyor (kullanıcı ikisini birlikte kontrol etmeyi zor buldu): beş yüz, şiddet ve ses çubuğu tek kutuda, iPhone'da ve Android'de, tam ekranda da.
+  - Şeritten seçilen duygu kartın süresinin yarısında geliyor. Ses çubuğu, hangi bölümün hangi duyguyla dinlendiğini renkle gösteriyor. Ses yokken kutu tek bir yüz düğmesine küçülüyor.
+  - Geçiş hızı değişince yüz tek karede atlıyordu (en çok 0,4); ortak kodda giderildi, yeni bir testle denetleniyor. Hız sabitken yüz eskisiyle birebir aynı.
+  - Galaxy A56'da dokunarak denendi. iPhone 16'ya kuruldu, duygular komutla seçtirildi: kartlar açıkken 60, kafede tam ekran ve kamera dönerken 57–58 kare/sn. Konuşma videosu duyguyu henüz kullanmıyor.
+- Telefonlarda ilk kart artık "Konuşma", ardından "Duygu" (kullanıcının isteği). Mac'in sırası değişmedi.
+- Uygulamalarda yalnız yeni konuşma ağı (tcb3) kaldı (kullanıcının kararı): "17 Aralık ağı" ve "İlk ağ" seçenekleri ile dosyaları üç uygulamadan çıkarıldı.
+  - Dosyaların asılları projede duruyor; bir test ve eski–yeni karşılaştırma videosu onları kullanıyor.

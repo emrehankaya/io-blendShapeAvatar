@@ -1706,10 +1706,9 @@ Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köp
 # Bir kez: Filament'in Android yerel paketi (87 MB) assets/filament-android/ altına açılır:
 #   https://github.com/google/filament/releases/download/v1.81.0/filament-v1.81.0-android-native.tgz
 A=android-app/app/src/main/assets
-for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
+for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh body ground place placeleaf; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
 cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
-cp assets/models/speech_v1/speech_model_v1.pack assets/models/speech_v2/speech_model_v2.pack config/speech_model_v1.txt config/speech_model_v2.txt $A/     # karşılaştırma için önceki ses ağları
 
 cd android-app
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -4884,6 +4883,9 @@ MediaPipe ölçeği ARKit'inkinden düşük olabilir. Gerekirse kazanç bu dosya
 
 ### İki ağ Mac uygulamasında, uzun bir sesle (17 Aralık 2026)
 
+> 25 Aralık 2026: uygulamalarda ağ seçimi yok, yalnız tcb3 var (kullanıcının kararı); `prepare`in `model:` parametresi de kalktı. Eski ağların dosyaları
+> `assets/models/speech_v1`, `speech_v2` ve `config/`de durur: `tests/run.py` ve `tools/speech_compare_video.py` kullanır. Aşağısı o günün kaydı.
+
 Mac uygulamasının konuşma kartında **Yeni ağ / Eski ağ (v1)** seçimi var. Eski ağ yalnız ortak C++ koduyla çalışır;
 seçilince Core ML kapanır. Uygulama paketine `assets/models/speech_v1/speech_model_v1.pack` ve `config/speech_model_v1.txt`
 eklendi (yalnız Mac). `SpeechDriver.prepare(..., model:)` paketteki `<model>.pack` / `<model>.txt` adını alır; telefonlarda
@@ -5989,9 +5991,24 @@ iPhone'daki avatar ekranı Mac uygulamasının yapısını taşır. İki uygulam
 Uygulamalar arasında bilerek farklı olanlar: telefonda konuşma varsayılan olarak ortak C++ ile çalışır (Mac'te Core ML), avatar
 çekimden yapılır (Mac'te videodan), saçın USDZ dosyası yoktur, akış seçeneği ve yüz filtreleri yalnız telefondadır.
 
-**TestFlight (25 Aralık 2026).** Simge `ios-capture/Assets.xcassets` (şablonun kafası, kimsenin yüzü değil), gizlilik bildirimi `PrivacyInfo.xcprivacy`, ayarlar
+**Ses çalarken duygu (25 Aralık 2026).** Telefonlarda avatarın üstünde, ses çubuğuyla aynı kutuda beş yüz ve şiddet (`UI/MoodStrip.swift`, Android'de `studio/MoodStrip.kt`). Ses
+başlayınca açılır, bitince kapanır; ses yokken sağ alttaki yüz düğmesiyle açılır. Duygu artık kartta değil `StudioModel.feeling`'de durur, kart ile şerit hep aynı şeyi gösterir.
+Şeritten seçilen duygu, kartın geçiş süresinin yarısında gelir (`Feeling.quickly`). `moodMarks` sesin hangi saniyesinden sonra hangi duygunun olduğunu tutar; ses çubuğu bunu renkle
+gösterir, her yeni seste sıfırlanır. Konuşma videosu bunu henüz kullanmaz. Şiddet satırı yüzlerin üstündedir: duyguyla gelip gider, altta olsa yüzler parmağın altından kayardı.
+Ortak kodda her duygu istendiği andaki geçiş hızını taşır (`control.cpp`, `Feeling::pace`); hız her karede yeniden okunurken yüz 0,4'e kadar atlıyordu. Denetim (kamerasız):
+iPhone'da `-play <ses> -mute -moodat 2:happy,5:sad`, Android'de `--es speech <ses> --ef volume 0 --es moodat 2:happy,5:sad`; `tests/run.py --only moods`.
+
+**Kartların sırası (25 Aralık 2026).** Telefonlarda ilk kart "Konuşma", ekran onunla açılır; gerisi Mac'in sırasında.
+
+**TestFlight (25 Aralık 2026).** Uygulamanın kimliği `com.emrehan.avatar3d` (`com.emrehan.TrueDepthCapture` başka bir takıma kayıtlıydı). Telefonda eski kimlikli geliştirme
+sürümü ayrı bir uygulama olarak durur; avatarları ondadır ve bu belgedeki `devicectl` komutları, `tools/ready_avatars.py` ile `tests/run.py --iphone` hâlâ onu kullanır. Simge `ios-capture/Assets.xcassets` (şablonun kafası, kimsenin yüzü değil), gizlilik bildirimi `PrivacyInfo.xcprivacy`, ayarlar
 `project.yml`. Release derlemesinde `bench_fixture.pack` yoktur (gerçek bir kişinin yüz ölçümü); "Hız testi" düğmesi de o yüzden görünmez. Her yüklemede
 `CURRENT_PROJECT_VERSION` bir artırılır. `xcodegen generate`ten sonra `LANG=en_US.UTF-8 pod install --no-repo-update` gerekir. Arşiv: Xcode'da Product → Archive.
+
+**Uygulamayla gelen avatarlar (25 Aralık 2026).** Uygulamayı ilk kez açan, bir telefondaki avatarları aynı ad ve sırayla görür. `tools/ready_avatars.py <UDID>` onları
+o telefondan `ios-capture/ReadyAvatars/` klasörüne alır (video, fotoğraf ve dosya yolu almaz; avatar başına 47 MB kadar); düzen değişince yeniden çalıştırılıp derlenir.
+Uygulama her birini bir kez `Documents`'a kopyalar (`AvatarLibrary.bringReady`): silinen geri gelmez, telefonda zaten olan eklenmez. Android uygulaması da aynı klasörü paketler. **Klasör depoya girmez**
+(gerçek kişilerin yüzleri); boşsa uygulama avatarsız açılır. İçindeki kişilerden dağıtım için izin alınmalı.
 
 **Avatarlarım (25 Aralık 2026).** Ana ekrandaki "Düzenle" bir liste açar (`ArrangeAvatarsSheet.swift`, Android'de `ArrangeSheet.kt`): tutamaçla sıralama, ada dokunup
 değiştirme. Ad `info.json`'da, sıra uygulamanın ayarlarında (`avatarOrder`; Android'de `order`) klasör adlarıyla durur; sırada olmayan (yeni) avatarlar başta çıkar.
@@ -6015,14 +6032,16 @@ olduğundan görülmedi. Bu hesaplar (ve `mouth.mat`'taki dalgaların açıları
 
 ## Android'de Mac uygulamasının ekranı (21 Aralık 2026)
 
-Android'deki avatar ekranı da aynı dokuz kartı aynı sırayla gösterir. Android'de SwiftUI olmadığı için kartlar Kotlin ile yeniden
+Android'deki avatar ekranı da aynı kartları gösterir (25 Aralık 2026'dan beri on: "Beden" eklendi). Android'de SwiftUI olmadığı için kartlar Kotlin ile yeniden
 yazıldı; yüzü, başı, ışığı ve ağı hesaplayan kod üç uygulamada da aynı C++ dosyalarıdır. **Mac/iPhone kartında yapılan bir
 değişiklik Android'de elle tekrarlanır.**
 
 | Android (`android-app/app/src/main/java/com/emrehan/avatarproto/`) | Mac ve iPhone (`ios-capture/Sources/Studio/`) |
 |---|---|
 | `studio/AvatarDriver.kt` | `AvatarDriver.swift` |
-| `studio/FaceInputs.kt`, `StudioModel.kt`, `SceneLight.kt` | aynı adlar |
+| `studio/FaceInputs.kt`, `StudioModel.kt`, `SceneLight.kt`, `OrbitCamera.kt` | aynı adlar |
+| `studio/BodyCard.kt` (kart ve çizimleri), `BodyGuide.kt` (eklemler, duruşlar, sözleri) | `BodyCard.swift` |
+| `studio/Scenes.kt` (sahneler, mekân dosyaları, kameranın uzaklığı) | `AvatarScene.swift` |
 | `studio/MoodCard.kt` (duygu, konuşurken baş), `SceneCards.kt` (sahne, ışık, baş) | `MoodCard`, `HeadMotionCard`, `SceneCards` |
 | `studio/SpeechCards.kt` (performans, konuşma, blendshape), `MeshPanel.kt` | `PerformanceCard`, `SpeechCard`, `WeightsCard`, `MeshPanel` |
 | `studio/SpeechModel.kt`, `PerformanceModel.kt`, `Parts.kt` | `SpeechModel`, `PerformanceModel`, `StudioParts` |
@@ -6183,7 +6202,7 @@ Kapanma yeniden üretilemedi. Olası açıklama: iPhone 13'te eski kodun 1,72 GB
 iPhone 16 bu Mac'te yalnız HubX takımının profilinde kayıtlı; proje ayarı değişmeden, takım komutta veriliyor:
 
 ```bash
-xcodebuild -workspace ios-capture/TrueDepthCapture.xcworkspace -scheme TrueDepthCapture -configuration Release -destination "id=<UDID>" DEVELOPMENT_TEAM=7JXU9MADZD build
+xcodebuild -workspace ios-capture/TrueDepthCapture.xcworkspace -scheme TrueDepthCapture -configuration Release -destination "id=<UDID>" DEVELOPMENT_TEAM=7JXU9MADZD PRODUCT_BUNDLE_IDENTIFIER=com.emrehan.TrueDepthCapture build   # telefondaki geliştirme sürümü
 ```
 
 ### Mac'in bütün adımları (22 Aralık 2026)
@@ -6338,8 +6357,8 @@ ${=B} tools/body/moves.py                      # hareketler: moves.txt, moves.u8
 - **Yerleştirme** (`filament_renderer/body.h`, `fit`). Beden, kişinin boynuna ve omuzlarına göre taşınıp ölçeklenir. Ellerin rengi kafanın cildinden alınır.
 - **Görünüm.** İş dosyasında `body <klasör>` ve `shot face|half|whole [kat]`. `body` satırı yoksa çizim eskisiyle aynıdır.
 - **Mac uygulaması.** "Beden" kartı (`ios-capture/Sources/Studio/BodyCard.swift`): eklemler, elin çiziminden seçilen parmaklar, sekiz el
-  duruşu, altı beden duruşu, hareketler. iPhone'da da var (24 Aralık 2026; yürüyüş ve zıplama düğmeleri olmadan). Android'de yok: orada
-  `assets/core/body` ile `body` ve `ground` malzemelerinin pakete eklenmesi gerekir.
+  duruşu, altı beden duruşu, hareketler. iPhone'da (24 Aralık 2026) ve Android'de (25 Aralık 2026) de var;
+  telefonlarda yürüyüş ve zıplama düğmeleri yok.
 
 ### Hareketler
 
@@ -6452,5 +6471,17 @@ bunlarda zemin, duvar ve eşya var, avatar içinde yürüyor ve gölgesi zemine 
   - *Eksik.* Gece sokağının karşı tarafı yapılmamış: kamera arkaya dönünce yalnız gökyüzü görünür.
   - Denetim (kamera açılmadan): `-open speak -scene kafe -bodyView whole -orbit 140,5,1 -snap 6` ekranı `tmp/snap_6.png`'ye yazar; `-orbit round` sürekli
     döndürür; `-job "shine 0;msaa 1"` çiziciye satır ekler; `-drawlog` hızı ve çizilen genişliği yazar.
-- **Android.** Beden ve mekânlar yok.
+- **Android (25 Aralık 2026).** Beden, beş mekân ve parmakla kamera iPhone'daki gibi; avatar Galeri'de açılır, konuşma videosu da mekânda ve o açıdan çizilir.
+  - *Paket.* Gradle `assets/core/body`, `assets/core/places` ve `ios-capture/ReadyAvatars` klasörlerini yerinden okur (`build.gradle.kts`, `sourceSets`); kopyalamak
+    gerekmez. Malzemeler yukarıdaki komutla `-a opengl -a vulkan` derlenir. APK 904 MB. C++ dosyaları yoldan okuduğu için bir mekân ilk açılışında paketten
+    çıkarılır (0,2–0,35 sn, `Scenes.ready`); sonra yükleme 2,1–2,7 sn. Bellek kafede 758 MB.
+  - *Hız (Galaxy A56, kafe, konuşurken).* Kartlar açıkken 54–60, tam ekranda kamera dönerken 49–53, yüze iyice yaklaşınca 41 kare/sn; genişliğin %60'ı çizilerek
+    (`adapt 0.6`). İlk hâli tam ekranda 33–39'du. İki şey yavaşlatıyordu:
+    - Çizici başın ve saçın köşelerini her karede iki kez hesaplıyordu (`setWeights` ve `setHeadPose`de ayrı ayrı). Artık çizimden hemen önce bir kez (`handOver`):
+      işlemci kare başına 22 ms'den 16 ms'ye indi, resim bayt bayt aynı (Mac'te iki sahnede 12'şer kare). Ortak kod; iPhone ve Mac de kazanır, orada ölçülmedi.
+    - Yumuşak gölge (PCSS). `farshadows pcf`: baş resimde 330 pikselden küçükken düz gölge, yakında yine yumuşak. Yalnız Android'in ekranında açık (`AvatarView.onScreen`).
+  - *Bilinen.* %60 çizilirken tişörtün örgüsünde hafif harelenme görülür; alt sınır %75 olunca kayboluyor, ama hız yarım boyda 60'tan 51'e düşüyor.
+  - *Hazır avatarlar.* `AvatarLibrary.bringReady` onları ilk açılışta bir kez uygulama klasörüne koyar. Yayın derlemesinde `bench_fixture.pack` yoktur.
+  - Denetim: `--es scene kafe --es bodyview off|face|half|whole --es orbit 25,4,3.2` (`round`: sürekli döndürür), `--es onscreen "adapt 0.6;shadowmap 2048"` ekran çiziminin
+    satırlarını değiştirir; hız ve çizilen genişlik logcat'te `DRAW` satırlarında.
 - **Denetim.** `tests/run.py --only "3D place"`: dosyalar tam mı, yürüdüğü alanda eşya var mı, çizim çıkıyor mu.
