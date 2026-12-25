@@ -136,7 +136,7 @@ int avc_controller_set_mood(avc_controller* controller, int layer, int mood, flo
 // surprise to 3 s for the mouth of sadness; 0.25..4), noise how unevenly (0: every part on its smooth curve in the
 // feeling's order; 1: as made, each part with its own delay of up to half a second and its own pace, faltering half way
 // and wavering by up to a fifth of the change, one side up to a fifth of a second late, the feeling's face then
-// wandering twice as much; 0..2). Returns 0, or 1 for no such layer.
+// wandering twice as much; 0..2). The pace counts from the next change on: one under way goes on as it began. Returns 0, or 1 for no such layer.
 int avc_controller_set_mood_feel(avc_controller* controller, int layer, float pace, float noise);
 // Off again: the face goes back to no mood over a few seconds.
 void avc_controller_clear_mood(avc_controller* controller, int layer);

@@ -46,6 +46,9 @@ struct Feeling {
     float start[AU_COUNT] = {};
     unsigned int seed = 1;
     float side = 0;
+    // How slowly it comes and lives, and how slowly it goes (avc_controller_set_mood_feel): as they were when it was asked for and when
+    // it was let go. Read anew in every picture, a face half way through a change jumped when the pace was changed (25 Dec 2026).
+    float pace = 1, leaving = 1;
 };
 const int IDLE_SMIRK_RIGHT = AVC_IDLE_KIND_COUNT, IDLE_SAD_BROWS = AVC_IDLE_KIND_COUNT + 1, IDLE_LISTS = AVC_IDLE_KIND_COUNT + 2;
 
@@ -680,7 +683,8 @@ void idle_pose(const IdleScript& sc, double u, float gaze[2], float head[3], flo
 
 // The feeling's own moment under way at `now` (see FEELING_MOMENTS): how far in (0..1), when it began, and whether it is
 // a silent laugh. Worked out from the feeling's seed, so the same moments give the same face.
-float feeling_moment(const Feeling& f, int m, double now, float pace, double* began, bool* laugh) {
+float feeling_moment(const Feeling& f, int m, double now, double* began, bool* laugh) {
+    const float pace = f.pace;
     const FeelingMoment& mo = FEELING_MOMENTS[m];
     *began = 0;
     *laugh = false;
@@ -704,7 +708,8 @@ float feeling_moment(const Feeling& f, int m, double now, float pace, double* be
 // How strongly feeling `m` works muscle `a` at `now` (0..1 before the intensity): its curve (from where the muscle was,
 // up to the peak, easing to what it keeps), the feeling's waves and the muscle's own, its moment, and its letting go.
 // `moment`, `began` and `laugh` from feeling_moment.
-float feeling_level(const Feeling& f, int m, int a, double now, float pace, float noise, float moment, double began, bool laugh) {
+float feeling_level(const Feeling& f, int m, int a, double now, float noise, float moment, double began, bool laugh) {
+    const float pace = f.pace;
     if (!f.ever) return 0;
     const FeelingDef& def = FEELINGS[m];
     const AUPart* p = nullptr;
@@ -748,8 +753,8 @@ float feeling_level(const Feeling& f, int m, int a, double now, float pace, floa
     }
     // Letting go: each muscle in its own time.
     if (now > f.off) {
-        const float release = (p ? p->release : 1.2f) * rate * pace;
-        const float wait = hash01(f.seed * 41u + unsigned(a)) * 0.25f * noise * pace;
+        const float release = (p ? p->release : 1.2f) * rate * f.leaving;
+        const float wait = hash01(f.seed * 41u + unsigned(a)) * 0.25f * noise * f.leaving;
         level *= 1 - minimum_jerk(float((now - f.off - wait) / release));
     }
     return std::max(level, 0.0f);
@@ -1625,16 +1630,18 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
                     if (before >= 0 && l.feelings[before].held) {
                         l.feelings[before].held = false;
                         l.feelings[before].off = now;
+                        l.feelings[before].leaving = slow;
                     }
                     if (want_mood >= 0) {
                         Feeling& f = l.feelings[want_mood];
                         float start[AU_COUNT];
                         double began;
                         bool laugh;
-                        float moment = feeling_moment(f, want_mood, now, slow, &began, &laugh);
+                        float moment = feeling_moment(f, want_mood, now, &began, &laugh);
                         for (int a = 0; a < AU_COUNT; ++a)
-                            start[a] = f.ever ? feeling_level(f, want_mood, a, now, slow, nz, moment, began, laugh) : 0.0f;
+                            start[a] = f.ever ? feeling_level(f, want_mood, a, now, nz, moment, began, laugh) : 0.0f;
                         std::copy(start, start + AU_COUNT, f.start);
+                        f.pace = slow;
                         const bool rests = before >= 0 && before != AVC_MOOD_NEUTRAL && before != want_mood;
                         f.on = now + (rests ? double(FEELINGS[want_mood].rest_before * uniform(r, 0.7f, 1.3f + 0.5f * nz) * slow) : 0.0);
                         f.off = 1e18;
@@ -1671,18 +1678,18 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
             bool face_left = false;
             for (int m = 0; m < AVC_MOOD_COUNT; ++m) {
                 const Feeling& f = l.feelings[m];
-                if (!f.ever || (!f.held && now > f.off + 10.0 * l.pace)) continue;
+                if (!f.ever || (!f.held && now > f.off + 10.0 * f.leaving)) continue;
                 double began;
                 bool laugh;
-                float moment = feeling_moment(f, m, now, l.pace, &began, &laugh);
-                if (f.held || now < f.off + 3.0 * l.pace) {
-                    float fade = now > f.off ? 1 - minimum_jerk(float((now - f.off) / (2.0 * l.pace))) : 1.0f;
+                float moment = feeling_moment(f, m, now, &began, &laugh);
+                if (f.held || now < f.off + 3.0 * f.leaving) {
+                    float fade = now > f.off ? 1 - minimum_jerk(float((now - f.off) / (2.0 * f.leaving))) : 1.0f;
                     feeling_pitch += FEELING_MOMENTS[m].head * moment * fade;
                     if (laugh) feeling_pitch += 0.5f * moment * fade * float(0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * 2.1 * (now - began)));
                 }
                 const float lean = f.side + 0.06f * l.noise * wander(now, 3.3f, f.seed + 9u);
                 for (int a = 0; a < AU_COUNT; ++a) {
-                    float v = feeling_level(f, m, a, now, l.pace, l.noise, moment, began, laugh) * l.amount_shown;
+                    float v = feeling_level(f, m, a, now, l.noise, moment, began, laugh) * l.amount_shown;
                     au_side[0][a] += v * (1 + lean);
                     au_side[1][a] += v * (1 - lean);
                     face_left = face_left || v > 1e-4f;
@@ -1822,7 +1829,7 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
                     lid = std::max(lid, v < c ? smoothstep(float(v / c)) : v < c + hold ? 1.0f : 1 - smoothstep(float((v - c - hold) / open)));
                 if (l.change_to >= 0) {
                     const Gesture& gesture = FEELING_GESTURE[l.change_to];
-                    double w = (now - l.change_at) / std::max(l.pace, 0.2f);
+                    double w = (now - l.change_at) / std::max(l.feelings[l.change_to].pace, 0.2f);
                     float e = w < 0 || w > gesture.in + gesture.hold + gesture.out ? 0.0f
                             : w < gesture.in ? minimum_jerk(float(w / gesture.in))
                             : w < gesture.in + gesture.hold ? 1.0f

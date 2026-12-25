@@ -2,7 +2,8 @@
 //
 //     mood_cli <blendshapes.txt> <out.f32> <fps> <script> [<clip.f32>|- [<head style>|none <head.f32>]]
 //
-// script: moods one after another, "neutral:5,happy@0.7:4,sad:5" (name, optional @intensity, seconds; "off" for none).
+// script: moods one after another, "neutral:5,happy@0.7:4,sad:5" (name, optional @intensity, optional ~pace
+// from there on, seconds; "off" for none).
 // The controller is the apps' own stack (avc_controller_create_face): blinks, and the mood on what clip.f32 gives as the
 // speech layer (rows of weights in the avatar's order at `fps`, played from the start; its blinks are its own, so the
 // controller's are turned off when a clip is given; "-" for none). Writes one row of weights per frame at `fps`, float32,
@@ -34,7 +35,7 @@ int main(int argc, char** argv) {
     for (auto& n : names) pointers.push_back(n.c_str());
     const int n = int(names.size());
     const double fps = std::atof(argv[3]);
-    struct Part { int mood; float intensity; double seconds; };
+    struct Part { int mood; float intensity; double seconds; float pace; };
     std::vector<Part> parts;
     const char* known[] = {"neutral", "happy", "sad", "angry", "surprised"};
     std::stringstream script(argv[4]);
@@ -42,13 +43,15 @@ int main(int argc, char** argv) {
         size_t colon = item.rfind(':');
         if (colon == std::string::npos) { std::fprintf(stderr, "no seconds in '%s'\n", item.c_str()); return 2; }
         std::string name = item.substr(0, colon);
-        float intensity = 1;
+        float intensity = 1, slow = 0;
+        size_t wave = name.find('~');
+        if (wave != std::string::npos) { slow = float(std::atof(name.c_str() + wave + 1)); name = name.substr(0, wave); }
         size_t at = name.find('@');
         if (at != std::string::npos) { intensity = float(std::atof(name.c_str() + at + 1)); name = name.substr(0, at); }
         int mood = -1;
         for (int m = 0; m < 5; ++m) if (name == known[m]) mood = m;
         if (mood < 0 && name != "off") { std::fprintf(stderr, "unknown mood '%s'\n", name.c_str()); return 2; }
-        parts.push_back({mood, intensity, std::atof(item.c_str() + colon + 1)});
+        parts.push_back({mood, intensity, std::atof(item.c_str() + colon + 1), slow});
     }
     // Read the clip as floats.
     std::vector<float> frames;
@@ -89,6 +92,7 @@ int main(int argc, char** argv) {
         int want = parts.empty() ? -1 : parts[part].mood;
         if (int(part) != shown) {
             shown = int(part);
+            if (!parts.empty() && parts[part].pace > 0) avc_controller_set_mood_feel(c, AVC_FACE_MOOD, parts[part].pace, noise ? float(std::atof(noise)) : 1.0f);
             if (want < 0) avc_controller_clear_mood(c, AVC_FACE_MOOD);
             else avc_controller_set_mood(c, AVC_FACE_MOOD, want, parts[part].intensity);
         }

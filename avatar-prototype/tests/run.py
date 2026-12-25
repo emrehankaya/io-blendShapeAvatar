@@ -328,6 +328,33 @@ def filmed(steps: list[tuple[float, float, float, float]]) -> tuple[np.ndarray, 
     return t, face
 
 
+@check("repo", "moods: a feeling chosen to come quicker than the last one does not make the face jump")
+def quick_moods(report: Report):
+    # The strip over the phones' avatar halves the pace as it changes the feeling. Until 25 Dec 2026 the pace was read anew in every picture,
+    # and the feeling shown jumped by up to 0.32 of a shape in that one.
+    cli = need(CLI_DIR / "mood_cli")
+    folder = WORK / "moods"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "names.txt").write_text("\n".join(reference.AVATAR_NAMES) + "\n")
+    still = [i for i, n in enumerate(reference.AVATAR_NAMES) if not n.startswith(("eyeLook", "eyeBlink"))]      # a glance and a blink are quick
+    worst, moved = 0.0, 0.0
+    for before in ("happy", "sad", "angry", "surprised"):
+        for after in ("neutral", "happy", "sad", "angry", "surprised"):
+            for at in (0.4, 1.3, 6.2, 9.7, 13.1, 17.0):
+                if after == before:
+                    continue
+                out = folder / "take.f32"
+                done = run([cli, folder / "names.txt", out, 60, f"{before}:{at},{after}~0.5:3"])
+                if done.returncode != 0:
+                    raise Failure(done.stderr.strip()[-300:])
+                rows = np.fromfile(out, np.float32).reshape(-1, len(reference.AVATAR_NAMES))[:, still]
+                change = int(np.ceil(at * 60))
+                worst = max(worst, float(np.abs(np.diff(rows[change - 1:change + 3], axis=0)).max()))
+                moved = max(moved, float(np.abs(rows[-1] - rows[change - 1]).max()))
+    report.at_most("most a shape moves from one picture to the next as the feeling is changed:", worst, 0.08)
+    report.at_least("the feelings do change the face, by up to", moved, 0.3)
+
+
 @check("repo", "filming guide: a whole filming goes through its six parts; what was turned too fast or not at all is asked for again")
 def filming_guide(report: Report):
     whole = [(0, 1, -8, 0), (2, 1, -8, 0), (5, 48, -4, 0), (8, 0, -8, 0), (11, -48, -4, 0), (14, 0, -8, 0), (16, 0, 18, 0), (18, 0, 18, 0),
