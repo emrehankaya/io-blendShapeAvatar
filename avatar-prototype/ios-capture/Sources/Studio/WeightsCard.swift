@@ -76,7 +76,7 @@ struct WeightsCard: View {
 
     var body: some View {
         Card(title: "Blendshape'ler", symbol: "slider.horizontal.3") {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            Ticking(every: 0.1) {
                 let names = AvatarScene.blendshapeNames
                 let w = inputs.lastWeights
                 let top = w.indices.filter { $0 < names.count }.sorted { w[$0] > w[$1] }.prefix(9)

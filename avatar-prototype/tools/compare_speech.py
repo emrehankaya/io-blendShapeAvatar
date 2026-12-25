@@ -33,8 +33,8 @@ def avatar_names():
 
 
 def check_controller(pack, names=None, fps=30):
-    """The layered controller's output against the same thing worked out here: the take's frame for
-    the clip time (nothing while the clip is not playing), with blinks on top.
+    """The layered controller's output against the same thing worked out here: the take between its
+    two frames around the clip time (nothing while the clip is not playing), with blinks on top.
     Returns the largest difference from the expected weights (None when the pack has no controller run)."""
     if "control_weights" not in pack:
         return None
@@ -43,7 +43,11 @@ def check_controller(pack, names=None, fps=30):
     now, heard = pack["control_times"].astype(np.float64), pack["control_clip_times"].astype(np.float64)
     want = np.zeros_like(got)
     playing = heard >= 0
-    want[playing] = frames[np.minimum(np.floor(heard[playing] * fps).astype(int), len(frames) - 1)]
+    at = np.minimum(heard[playing] * fps, len(frames) - 1)
+    first = np.floor(at).astype(int)
+    then = np.minimum(first + 1, len(frames) - 1)
+    on = (at - first)[:, None].astype(np.float32)
+    want[playing] = frames[first] + on * (frames[then] - frames[first])
     phase = np.mod(now, 3.2)
     blink = np.where(phase < 0.16, np.sin(phase / 0.16 * np.pi), 0).astype(np.float32)
     for name in ("eyeBlinkLeft", "eyeBlinkRight"):

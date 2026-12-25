@@ -37,6 +37,12 @@ class SpeechModel(
     companion object {
         const val ENGINE = "Ortak C++"
 
+        /** The sample clips the list begins with, in this order; the others follow by name. The iPhone app has the same list (SpeechDriver.swift). */
+        private val FIRST_CLIPS = listOf("11_af_heart_3", "supertonic_F2_30sn", "supertonic_M1_30sn", "supertonic_F2", "supertonic_M2",
+            "10_Wavenet-F", "03_Chirp3-HD-Sulafat")
+
+        private fun place(clip: File) = FIRST_CLIPS.indexOf(clip.nameWithoutExtension).let { if (it < 0) FIRST_CLIPS.size else it }
+
         /** A WAV's length from its header, or 0. */
         fun length(wav: File): Double = runCatching {
             RandomAccessFile(wav, "r").use { f ->
@@ -69,7 +75,7 @@ class SpeechModel(
         set(value) { if (field != value) { field = value; stop(); problem = null; onChange() } }
     /** One's own sounds first, then the sample clips. */
     var clips: List<Clip> = folders.flatMap { dir ->
-        (dir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) } ?: emptyArray()).sortedBy { it.name }
+        (dir.listFiles { f -> f.isFile && f.name.endsWith(".wav", ignoreCase = true) } ?: emptyArray()).sortedWith(compareBy({ place(it) }, { it.name }))
             .map { Clip(it.nameWithoutExtension, it, length(it)) }
     }.distinctBy { it.id }
         private set

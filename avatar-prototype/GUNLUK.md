@@ -671,3 +671,17 @@ bölümlerde. Yöneticiye giden çalışma raporu (claude.ai belgesi, 7 Aralık 
 - Telefonlarda ilk kart artık "Konuşma", ardından "Duygu" (kullanıcının isteği). Mac'in sırası değişmedi.
 - Uygulamalarda yalnız yeni konuşma ağı (tcb3) kaldı (kullanıcının kararı): "17 Aralık ağı" ve "İlk ağ" seçenekleri ile dosyaları üç uygulamadan çıkarıldı.
   - Dosyaların asılları projede duruyor; bir test ve eski–yeni karşılaştırma videosu onları kullanıyor.
+- Uygulamalardaki örnek sesler değişti (kullanıcının isteği): dört yeni ses eklendi, sekiz eski ses çıkarıldı. Kalan yedi ses, sırasıyla: `11_af_heart_3`, `supertonic_F2_30sn`, `supertonic_M1_30sn`, `supertonic_F2`, `supertonic_M2`, `10_Wavenet-F`, `03_Chirp3-HD-Sulafat`.
+  - Çıkarılan seslerin dosyaları `ios-capture/Resources` içinde duruyor; testler ve video araçları kullanıyor. Android uygulaması güncellenince eskileri telefondan da siliyor.
+  - İki `supertonic_F2` vardı; karışmasınlar diye 30 saniyeliklerin adına `_30sn` eklendi. M/B/P zamanları öteki seslerdeki gibi çıkarıldı.
+  - iPhone sürümü simülatörde, Android sürümü emülatörde açıldı: sıra doğru, yeni ses çalıyor. Mac uygulaması aynı listeyi kullanıyor.
+  - iPhone 16'ya ve Galaxy A56'ya kuruldu, orada da denendi (kamera açılmadan). Aynı sürümle yeni kumaş ve beden hareketi de telefonlara geçti; A56'da konuşurken saniyede 56–60 kare.
+- iPhone'da ses çalarken avatarın takılması giderildi (kullanıcı ekran kaydıyla bildirdi). iPhone 16'da ölçüldü: kaçan resim saniyede 2–4'ten 0'a, en uzun çizim adımı 45–62 ms'den 6–7 ms'ye indi.
+  - Nedeni: her karede ses oynatıcısına sesin yeri soruluyordu ve cevap saniyede bir 43–50 ms gecikiyordu. Artık ayrı bir sırada, saniyede iki kez soruluyor; arası saatle sayılıyor. Dudak ile ses arasındaki fark en çok 4 ms.
+  - Ses çalarken bütün kartlar saniyede 10 kez baştan kuruluyordu; artık yalnız ses çubuğu yenileniyor. Görünmeyen kartlar da kendi kendine yenilenmiyor. Mac uygulaması aynı kodu kullanıyor.
+  - Kullanıcı takılmanın sürdüğünü söyledi; onun ayarlarıyla (Galeri, tam vücut) yeniden ölçüldü ve ikinci neden bulundu: avatarın üstündeki buzlu cam düğmeler. Bulanıklık her karede hareketli resimden yeniden hesaplanıyor, grafik işlemcisinde avatara yer kalmıyordu.
+  - Hafif çizim ayarıyla sınandı: düğmeler açıkken saniyede 14'e kadar resim atlanıyor, kapalıyken hiç. Düğmelerin zemini düz koyu yarı saydam renk oldu (`Theme.overPicture`), görünüm neredeyse aynı.
+  - Sonra: atlanan resim 0 (kartlar açık, büyük ekran, kamera dönerken, duygu değişirken, ses biterken). Ekran kaydı sırasında ve ısınmış telefonda denenmedi.
+  - Takılma yine de görülüyordu. Asıl neden ortak kodda çıktı: konuşma modeli saniyede 30 ağız duruşu veriyor, yüz bir sonrakine kadar olduğu yerde tutuluyordu. 60 kare çizilen ekranda ağız her iki karede bir donuyordu; kare sayan ölçümler bunu göremez.
+  - Artık iki duruşun arasında yumuşakça geçiyor (`core/src/control.cpp`). iPhone 16'da 15 saniyelik konuşmada ağzın donuk kaldığı kare 895'te 448'den 0'a indi; çenenin tek karedeki en büyük adımı yarıya indi (0,25'ten 0,12'ye).
+  - Duruşların kendi anlarındaki değerler aynı, bu yüzden 30 kare/sn üretilen videolar değişmiyor. Konuşma, yüz denetleyicisi ve duygu testleri geçiyor. Android ve Mac aynı kodu kullanıyor; ikisi de yenilendi.

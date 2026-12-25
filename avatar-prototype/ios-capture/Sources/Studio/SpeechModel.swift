@@ -125,12 +125,13 @@ final class SpeechModel: ObservableObject {
         }
     }
 
-    /// Ten times a second while a clip plays: the progress bar moves, and the end is noticed.
+    /// Ten times a second while a clip plays, so that its end is noticed. Nothing is redrawn for it: what shows where the sound is
+    /// asks for `position` by itself (a TimelineView). Telling of a change here had every card worked out anew ten times a second,
+    /// and on a warm iPhone the avatar over them stuttered.
     private func watch() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.objectWillChange.send()
             if !self.inputs.talking && !(self.inputs.speech?.isPaused ?? false) { self.stop() }
         }
     }

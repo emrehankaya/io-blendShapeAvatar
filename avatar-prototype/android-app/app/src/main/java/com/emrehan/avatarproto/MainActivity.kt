@@ -321,6 +321,9 @@ class MainActivity : Activity(), Navigator {
     private fun unpackAssets(): File {
         val stamp = File(filesDir, "assets_${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}")
         if (!stamp.exists()) {
+            // The sample sounds of an earlier version that this one no longer has would stay in the list. (One's own are in Sesler.)
+            val here = (assets.list("") ?: emptyArray()).toSet()
+            filesDir.listFiles { f -> f.isFile && (f.name.endsWith(".wav") || f.name.endsWith(".closures.json")) && f.name !in here }?.forEach { it.delete() }
             for (name in assets.list("") ?: emptyArray()) {
                 if (!name.contains('.')) continue                 // folders: the ready avatars', and the system's "images" and "webkit"
                 if (name == AvatarLibrary.READY_LIST || Scenes.waits(name)) continue

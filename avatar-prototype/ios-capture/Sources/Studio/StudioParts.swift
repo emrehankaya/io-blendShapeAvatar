@@ -24,6 +24,24 @@ struct Card<Content: View>: View {
     }
 }
 
+/// What moves by itself inside a card: worked out anew every so many seconds, but only while it is on the screen. (The cards are all
+/// there at once, most of them scrolled out of sight.)
+struct Ticking<Content: View>: View {
+    let every: Double
+    @ViewBuilder let content: () -> Content
+    @State private var seen = true
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: every, paused: !seen)) { _ in content() }
+            .background {
+                GeometryReader { space in
+                    let inSight = space.bounds(of: .scrollView).map { $0.intersects(CGRect(origin: .zero, size: space.size)) } ?? true
+                    Color.clear.onChange(of: inSight, initial: true) { seen = inSight }
+                }
+            }
+    }
+}
+
 /// One slider of the inspector: the label at a fixed width, the slider taking what is left, the value at a fixed width
 /// on the right, so that every row lines up and none is wider than its card.
 struct SliderRow: View {

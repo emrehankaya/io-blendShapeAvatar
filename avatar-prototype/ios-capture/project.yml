@@ -25,7 +25,9 @@ targets:
       - path: ../core/src          # the fitting core, shared with Android
       - path: ../core/include
       - path: Resources            # models, template pack, drawing data, scenes, materials (see README)
-        excludes: ["david_normal.mlpackage"]   # the normal model is not used on the iPhone: depth does its job (216 MB)
+        # The normal model is not used on the iPhone: depth does its job (216 MB). The numbered sounds are for the tests and the
+        # video tools only: the app's samples are the seven in SpeechDriver.firstClips.
+        excludes: ["david_normal.mlpackage", "01_*", "02_*", "04_*", "05_*", "06_*", "07_*", "08_*", "09_*"]
       - path: ../assets/core/body            # the default body under the heads (tools/body)
         buildPhase: resources
       - path: ../assets/core/places          # the 3D places he stands and walks in (tools/make_places.py)

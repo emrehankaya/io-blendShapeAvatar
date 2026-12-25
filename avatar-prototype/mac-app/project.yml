@@ -50,6 +50,7 @@ targets:
       - path: ../ios-capture/Resources/mel2blendshape.mlpackage
       - path: ../ios-capture/Resources
         includes: ["*.wav", "*.closures.json"]
+        excludes: ["01_*", "02_*", "04_*", "05_*", "06_*", "07_*", "08_*", "09_*"]   # for the tests and the video tools only
         buildPhase: resources
     dependencies:
       - package: PlainPocketFFT

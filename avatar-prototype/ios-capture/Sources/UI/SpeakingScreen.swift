@@ -13,7 +13,8 @@ struct SpeakingScreen: View {
     @StateObject private var speech: SpeechModel
     @StateObject private var face = LiveFace()
     @StateObject private var export = ExportModel()
-    @StateObject private var performance = PerformanceModel()
+    /// Kept, not watched: its card alone is drawn anew each second, not the whole screen.
+    @State private var performance = PerformanceModel()
     @State private var importing = false
     @State private var videoHead = true
     @State private var problem: String?
@@ -265,7 +266,7 @@ struct SpeakingScreen: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                .background { Capsule().fill(Theme.overPicture) }
             }
         }
         .accessibilityLabel("Kaydı bitir")
@@ -294,7 +295,7 @@ struct SpeakingScreen: View {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { moodsOpen.toggle() } } label: {
                         if !moodsOpen, let mood = studio.feeling.shown {
                             MoodFace(mood: mood).frame(width: 28, height: 28).frame(width: 40, height: 40)
-                                .background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }.contentShape(Circle())
+                                .background { Circle().fill(Theme.overPicture) }.contentShape(Circle())
                         } else { RoundSymbol(moodsOpen ? "chevron.down" : "theatermasks") }
                     }
                     .accessibilityLabel(moodsOpen ? "Duyguları kapat" : "Duygular")
@@ -326,8 +327,12 @@ struct SpeakingScreen: View {
             }
             Button { speech.stop() } label: { Image(systemName: "stop.fill").frame(width: 28, height: 32) }
                 .accessibilityLabel("Durdur")
-            MoodLine(marks: studio.moodMarks, position: speech.position, length: length)
-            Text("\(Format.clock(speech.position)) / \(Format.clock(length))").font(.caption.monospacedDigit())
+            TimelineView(.periodic(from: .now, by: 0.1)) { _ in         // (this line alone moves with the sound)
+                HStack(spacing: 12) {
+                    MoodLine(marks: studio.moodMarks, position: speech.position, length: length)
+                    Text("\(Format.clock(speech.position)) / \(Format.clock(length))").font(.caption.monospacedDigit())
+                }
+            }
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -512,7 +517,7 @@ struct RoundSymbol: View {
             .foregroundStyle(filled ? Color.black : Color.white)
             .frame(width: 40, height: 40)
             .background {
-                if filled { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                if filled { Circle().fill(Color.white) } else { Circle().fill(Theme.overPicture) }
             }
             .contentShape(Circle())
     }

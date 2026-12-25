@@ -137,8 +137,12 @@ struct AvatarStudioView: View {
             if speech.playing != nil, let clip = speech.clips.first(where: { $0.id == speech.playing }) {
                 HStack(spacing: 10) {
                     Button { speech.stop() } label: { Image(systemName: "stop.fill") }.buttonStyle(.plain)
-                    ProgressView(value: min(speech.position / max(clip.seconds, 0.01), 1))
-                    Text("\(Format.clock(speech.position)) / \(Format.clock(clip.seconds))").font(.caption.monospacedDigit())
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                        HStack(spacing: 10) {
+                            ProgressView(value: min(speech.position / max(clip.seconds, 0.01), 1))
+                            Text("\(Format.clock(speech.position)) / \(Format.clock(clip.seconds))").font(.caption.monospacedDigit())
+                        }
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 9)

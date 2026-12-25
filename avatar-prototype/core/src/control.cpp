@@ -1587,11 +1587,16 @@ void avc_controller_evaluate(const avc_controller* controller, double now, float
         case Layer::Clip: {
             if (l.frame_count == 0 || l.time < 0) break;
             talking = true;
-            int frame = int(std::min(std::floor(l.time * l.fps), double(l.frame_count - 1)));
+            // Between two frames of the take the face is on its way from one to the other. Held until the next, a take of 30 frames a
+            // second moved the mouth in every other picture of a screen that draws 60: it was seen as a stutter (25 Dec 2026).
+            const double at = std::min(l.time * l.fps, double(l.frame_count - 1));
+            const int frame = int(std::floor(at)), next = std::min(frame + 1, l.frame_count - 1);
+            const float on = float(at - frame);
             const float* row = l.frames.data() + size_t(frame) * size_t(n);
-            if (l.teeth_mm.empty()) { for (int i = 0; i < n; ++i) blend(i, row[i]); break; }
+            const float* to = l.frames.data() + size_t(next) * size_t(n);
             std::vector<float> face(row, row + n);
-            cover_teeth(controller, l, face.data());
+            for (int i = 0; i < n; ++i) face[size_t(i)] += on * (to[i] - row[i]);
+            if (!l.teeth_mm.empty()) cover_teeth(controller, l, face.data());
             for (int i = 0; i < n; ++i) blend(i, face[size_t(i)]);
             break;
         }

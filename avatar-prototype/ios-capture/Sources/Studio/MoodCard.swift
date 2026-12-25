@@ -148,7 +148,7 @@ private struct IdleSection: View {
     let mood: Mood
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+        Ticking(every: 0.2) {
             let clock = inputs.idleClock
             let beats = inputs.idleBeatsOf?.mood == mood.rawValue ? inputs.idleBeats : []
             let talking = inputs.talking

@@ -60,7 +60,9 @@ final class PerformanceRun: ObservableObject {
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
-            guard let clip = SpeechDriver.bundledClips().first else { return fail("pakette ses yok") }
+            // Always the same clip, whatever the list begins with, so that one measurement can be held against another.
+            let clips = SpeechDriver.bundledClips()
+            guard let clip = clips.first(where: { $0.name == "03_Chirp3-HD-Sulafat" }) ?? clips.first else { return fail("pakette ses yok") }
             do {
                 let take = try await SpeechDriver.prepare(wav: clip.wav, closures: clip.closures)
                 let fresh = try SpeechPlayback(take: take, wav: clip.wav, loop: true, volume: 0)

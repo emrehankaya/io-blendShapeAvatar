@@ -145,21 +145,42 @@ enum SpeechDriver {
         return body(copies.map { UnsafePointer($0) })
     }
 
+    /// The sample clips the list begins with, in this order; the others follow by name. The Android app has the same
+    /// list (studio/SpeechModel.kt).
+    private static let firstClips = ["11_af_heart_3", "supertonic_F2_30sn", "supertonic_M1_30sn", "supertonic_F2", "supertonic_M2",
+                                     "10_Wavenet-F", "03_Chirp3-HD-Sulafat"]
+
     /// Speech clips that ship with the app, and the M/B/P timings that come with each.
     static func bundledClips() -> [(name: String, wav: URL, closures: URL?)] {
         (Bundle.main.urls(forResourcesWithExtension: "wav", subdirectory: nil) ?? [])
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            .map { url in
-                let name = url.deletingPathExtension().lastPathComponent
+            .map { (name: $0.deletingPathExtension().lastPathComponent, url: $0) }
+            .sorted { a, b in
+                let place = { (name: String) in firstClips.firstIndex(of: name) ?? firstClips.count }
+                return (place(a.name), a.name) < (place(b.name), b.name)
+            }
+            .map { name, url in
                 return (name, url, Bundle.main.url(forResource: name + ".closures", withExtension: "json"))
             }
     }
 }
 
 /// Plays a clip and tells which row of its take belongs to the current moment of the audio.
+///
+/// Every picture of the avatar asks where the sound is, and the player must not be asked that often from the drawing thread: about
+/// once a second its answer takes some 50 ms on an iPhone, three pictures' time (seen on 25 Dec 2026 as a stutter of the speaking
+/// avatar). So a queue of its own asks the player now and then, and in between the moment is counted on from the last answer.
 final class SpeechPlayback {
     let take: SpeechDriver.Take
+    let duration: Double
     private let player: AVAudioPlayer
+    private let loops: Bool
+    private let queue = DispatchQueue(label: "speech.position", qos: .userInitiated)
+    private let lock = NSLock()
+    // Under the lock. The sound's moment is the clock minus `origin` while it runs, `held` while it stands or has not been heard yet.
+    private var running = false, paused = false
+    private var origin: Double?
+    private var held = 0.0
+    private var turn = 0                    // counted up by every play, pause and stop: an answer asked for before it is dropped
 
     /// loop: start over when the clip ends (the frame index follows the audio, so it starts over too).
     init(take: SpeechDriver.Take, wav: URL, loop: Bool = false, volume: Float = 1) throws {
@@ -172,40 +193,89 @@ final class SpeechPlayback {
         player.numberOfLoops = loop ? -1 : 0
         player.volume = volume
         player.prepareToPlay()
+        duration = player.duration
+        loops = loop
     }
 
-    var isPlaying: Bool { player.isPlaying }
-    private(set) var isPaused = false
-    var duration: Double { player.duration }
+    var isPlaying: Bool { lock.withLock { running } }
+    var isPaused: Bool { lock.withLock { paused } }
     /// Where the clip is, whether it is playing, paused or over (then 0).
-    var position: Double { player.currentTime }
+    var position: Double { lock.withLock { moment } }
 
     /// From the beginning.
     func play() {
-        isPaused = false
         player.currentTime = 0
-        player.play()
+        lock.withLock { held = 0 }
+        start()
     }
 
     func pause() {
-        guard player.isPlaying else { return }
+        guard isPlaying else { return }
+        lock.withLock {
+            held = moment
+            (running, paused, origin) = (false, true, nil)
+            turn += 1
+        }
         player.pause()
-        isPaused = true
     }
 
     func resume() {
         guard isPaused else { return }
-        isPaused = false
-        player.play()
+        start()
     }
 
     func stop() {
-        isPaused = false
+        lock.withLock {
+            (running, paused, origin, held) = (false, false, nil, 0)
+            turn += 1
+        }
         player.stop()
     }
 
     /// Seconds of the clip the face should show: where the sound is while it plays, where it was
     /// paused while it is paused, nil otherwise (the face rests). The controller turns this into the
     /// take's frame: frame i covers audio time [i / fps, (i + 1) / fps), as in the main app.
-    var currentSeconds: Double? { player.isPlaying || isPaused ? player.currentTime : nil }
+    var currentSeconds: Double? { lock.withLock { running || paused ? moment : nil } }
+
+    /// (Under the lock.)
+    private var moment: Double {
+        guard running, let origin else { return held }
+        let heard = max(CACurrentMediaTime() - origin, 0)
+        return loops && duration > 0 ? heard.truncatingRemainder(dividingBy: duration) : min(heard, duration)
+    }
+
+    private func start() {
+        let on = player.play()
+        let now = lock.withLock {
+            (running, paused, origin) = (on, false, nil)
+            turn += 1
+            return turn
+        }
+        if on { queue.async { [weak self] in self?.look(now, looks: 0) } }
+    }
+
+    /// Asks the player where it is: often until the sound has begun, then twice a second (which also notices its end).
+    private func look(_ asked: Int, looks: Int) {
+        let before = CACurrentMediaTime()
+        let on = player.isPlaying, heard = player.currentTime
+        let after = CACurrentMediaTime()
+        let goesOn: Bool = lock.withLock {
+            guard asked == turn else { return false }
+            guard on else {                         // over, or taken away (a call)
+                (running, origin, held) = (false, nil, 0)
+                return false
+            }
+            // An answer that was long in coming does not say which moment it is the answer for.
+            if after - before < 0.004, heard > held || origin != nil {
+                let from = (before + after) / 2 - heard
+                if let origin, abs(from - origin) < 0.1, looks > 12 { self.origin = origin + 0.3 * (from - origin) } else { origin = from }
+            }
+            return true
+        }
+        guard goesOn else { return }
+        // The end is looked for when it is due, not up to half a second later.
+        let left = loops ? .infinity : duration - heard
+        let wait = looks < 12 ? 0.03 : min(0.5, max(left + 0.01, 0.03))
+        queue.asyncAfter(deadline: .now() + wait) { [weak self] in self?.look(asked, looks: looks + 1) }
+    }
 }

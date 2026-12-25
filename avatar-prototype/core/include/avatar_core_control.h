@@ -60,7 +60,8 @@ void avc_controller_set_speech_teeth(avc_controller* controller, int layer, cons
 int avc_controller_set_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps);
 // More frames at the end of the clip, for a take that is still being made (streamed speech). Returns 0 on success.
 int avc_controller_append_clip(avc_controller* controller, int layer, const float* frames, int frame_count, double fps);
-// Where in the clip to be: frame floor(seconds * fps), held at the last frame beyond the end; negative = not playing.
+// Where in the clip to be: frame i at i / fps seconds, on the way from one frame to the next in between, held at the last frame
+// beyond the end; negative = not playing.
 void avc_controller_set_clip_time(avc_controller* controller, int layer, double seconds);
 
 // Blinks: every `period` seconds of the controller's clock both eyes close and open within `duration` seconds.

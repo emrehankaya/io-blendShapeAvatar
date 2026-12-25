@@ -5,6 +5,10 @@ import UIKit
 /// Shared look of the app's screens: spacing, the two button styles, small helpers.
 enum Theme {
     static let corner: CGFloat = 20
+    /// Under a button or a label that lies on the avatar or the camera's picture. A plain colour, not a Material: a blur is worked out
+    /// anew from the moving picture sixty times a second, and that took the graphics chip's time from the avatar, which then lost up to
+    /// 14 pictures a second (iPhone 16, 25 Dec 2026).
+    static let overPicture = Color(white: 0.16).opacity(0.62)
     static let smallCorner: CGFloat = 12
     static let gutter: CGFloat = 20
     /// The one colour that means "this is right" during capture.
@@ -64,7 +68,7 @@ struct OverlayChip: View {
         .padding(.horizontal, compact ? 10 : 14).padding(.vertical, 8)
         .foregroundStyle(filled ? Color.black : tint)
         .background {
-            if filled { Capsule().fill(Color.white) } else { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+            if filled { Capsule().fill(Color.white) } else { Capsule().fill(Theme.overPicture) }
         }
     }
 }

@@ -1708,7 +1708,7 @@ Android'de OpenGL ES 3) NDK ile derlenir; `app/src/main/cpp/native.cpp` JNI köp
 A=android-app/app/src/main/assets
 for m in skin eye mouth lash lidshade tear lidback hair hairscan mesh body ground place placeleaf; do assets/filament/filament/bin/matc -p mobile -a opengl -a vulkan -o $A/$m.filamat filament_renderer/materials/$m.mat; done
 cp assets/core/template_ict.pack assets/core/render_ict/* assets/core/scenes/* ios-capture/Resources/bench_fixture.pack $A/
-cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/*.wav ios-capture/Resources/*.closures.json $A/     # ses modeli, ayar dosyası ve örnek klipler
+cp assets/core/speech_model.pack config/speech_model.txt ios-capture/Resources/{03_,10_,11_,supertonic_}*.{wav,closures.json} $A/     # ses modeli, ayar dosyası ve uygulamanın yedi örnek sesi (ötekiler yalnız testler ve video araçları için)
 
 cd android-app
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
